@@ -1,4 +1,4 @@
-name: Build iOS IPA
+name: Build Native iOS IPA
 
 on:
   push:
@@ -19,132 +19,31 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
-    - name: Prepare Xcode Project (Auto-Detect Type)
+    - name: Generate Xcode Project via XcodeGen
       run: |
-        WORKSPACE=$(find . -name "*.xcworkspace" ! -name "project.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
-        PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
+        brew install xcodegen
+        xcodegen generate
 
-        if [ -z "$WORKSPACE" ] && [ -z "$PROJECT" ]; then
-          if [ -f "package.json" ] || [ -n "$(find . -not -path '*/.*' -name 'index.html' | head -n 1)" ]; then
-            echo "تم اكتشاف مشروع ويب - جاري التحويل إلى تطبيق iOS عبر Capacitor..."
-            if [ ! -f "package.json" ]; then
-              npm init -y
-            else
-              npm install
-              npm run build --if-present
-            fi
-
-            if [ -f "dist/index.html" ]; then
-              SOURCE_DIR="dist"
-            elif [ -f "build/index.html" ]; then
-              SOURCE_DIR="build"
-            elif [ -f "docs/index.html" ]; then
-              SOURCE_DIR="docs"
-            else
-              INDEX_FILE=$(find . -not -path '*/.*' -not -path './node_modules*' -not -path './ios*' -name 'index.html' | awk '{ print length, $0 }' | sort -n | cut -d" " -f2- | head -n 1)
-              SOURCE_DIR=$(dirname "$INDEX_FILE")
-            fi
-
-            echo "مجلد ملفات الويب المكتشف: $SOURCE_DIR"
-            mkdir -p www
-            if [ "$SOURCE_DIR" = "." ]; then
-              rsync -a --exclude='.git' --exclude='.github' --exclude='node_modules' --exclude='www' --exclude='ios' . www/
-            else
-              rsync -a "$SOURCE_DIR/" www/
-            fi
-
-            npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
-            npx cap init "3Eplan" "com.egy3.plan" --web-dir="www"
-            npx cap add ios
-            npx cap sync ios
-
-          elif [ -n "$(find . -name '*.swift' | head -n 1)" ]; then
-            echo "تم اكتشاف ملفات Swift خام - جاري توليد مشروع Xcode عبر XcodeGen..."
-            brew install xcodegen
-            cat << 'EOF' > project.yml
-        name: 3Eplan
-        options:
-          bundleIdPrefix: com.egy3
-        targets:
-          3Eplan:
-            type: application
-            platform: iOS
-            deploymentTarget: "16.0"
-            sources:
-              - path: .
-                excludes:
-                  - ".git/**"
-                  - ".github/**"
-                  - "Package.swift"
-            settings:
-              base:
-                GENERATE_INFOPLIST_FILE: YES
-                PRODUCT_BUNDLE_IDENTIFIER: com.egy3.plan
-                MARKETING_VERSION: "1.0"
-                CURRENT_PROJECT_VERSION: "1"
-        EOF
-            xcodegen generate
-
-          else
-            echo "لم يتم التعرف على بنية المشروع:"
-            find . -maxdepth 3 -not -path '*/.*'
-            exit 1
-          fi
+    - name: Build Native iOS App
+      run: |
+        PROJECT=$(find . -maxdepth 2 -name "*.xcodeproj" | head -n 1)
+        if [ -z "$PROJECT" ]; then
+          echo "لم يتم توليد ملف .xcodeproj من project.yml"
+          exit 1
         fi
 
-    - name: Build iOS App
-      run: |
-        if [ -d "ios/App/App.xcworkspace" ]; then
-          xcodebuild build \
-            -workspace ios/App/App.xcworkspace \
-            -scheme App \
-            -sdk iphoneos \
-            -configuration Release \
-            -derivedDataPath build \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-        elif [ -d "ios/App/App.xcodeproj" ]; then
-          xcodebuild build \
-            -project ios/App/App.xcodeproj \
-            -scheme App \
-            -sdk iphoneos \
-            -configuration Release \
-            -derivedDataPath build \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-        else
-          WORKSPACE=$(find . -name "*.xcworkspace" ! -name "project.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
-          PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
+        SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print}' | grep -v 'Tests$' | head -n 1)
+        echo "Building Project: $PROJECT | Scheme: $SCHEME"
 
-          if [ -n "$WORKSPACE" ]; then
-            SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print; exit}')
-            xcodebuild build \
-              -workspace "$WORKSPACE" \
-              -scheme "${SCHEME:-App}" \
-              -sdk iphoneos \
-              -configuration Release \
-              -derivedDataPath build \
-              CODE_SIGN_IDENTITY="" \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGNING_ALLOWED=NO
-          elif [ -n "$PROJECT" ]; then
-            SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print; exit}')
-            xcodebuild build \
-              -project "$PROJECT" \
-              -scheme "${SCHEME:-App}" \
-              -sdk iphoneos \
-              -configuration Release \
-              -derivedDataPath build \
-              CODE_SIGN_IDENTITY="" \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGNING_ALLOWED=NO
-          else
-            echo "فشل العثور على مشروع Xcode بعد مرحلة التجهيز"
-            exit 1
-          fi
-        fi
+        xcodebuild build \
+          -project "$PROJECT" \
+          -scheme "$SCHEME" \
+          -sdk iphoneos \
+          -configuration Release \
+          -derivedDataPath build \
+          CODE_SIGN_IDENTITY="" \
+          CODE_SIGNING_REQUIRED=NO \
+          CODE_SIGNING_ALLOWED=NO
 
     - name: Package IPA
       run: |
