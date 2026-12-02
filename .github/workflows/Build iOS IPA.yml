@@ -19,10 +19,76 @@ jobs:
     - name: Checkout code
       uses: actions/checkout@v4
 
+    - name: Prepare Xcode Project (Auto-Detect Type)
+      run: |
+        WORKSPACE=$(find . -name "*.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
+        PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
+
+        if [ -z "$WORKSPACE" ] && [ -z "$PROJECT" ]; then
+          # الحالة 1: مشروع ويب (HTML / JS / Node)
+          if [ -f "package.json" ] || [ -n "$(find . -maxdepth 2 -name 'index.html' | head -n 1)" ]; then
+            echo "تم اكتشاف مشروع ويب - جاري التحويل إلى تطبيق iOS عبر Capacitor..."
+            if [ ! -f "package.json" ]; then
+              npm init -y
+            else
+              npm install
+              npm run build --if-present
+            fi
+
+            WEB_DIR="www"
+            if [ -d "dist" ] && [ -f "dist/index.html" ]; then
+              WEB_DIR="dist"
+            elif [ -d "build" ] && [ -f "build/index.html" ]; then
+              WEB_DIR="build"
+            else
+              mkdir -p www
+              rsync -a --exclude='.git' --exclude='.github' --exclude='node_modules' --exclude='www' --exclude='ios' . www/
+            fi
+
+            npm install @capacitor/core @capacitor/cli @capacitor/ios
+            npx cap init "3Eplan" "com.egy3.plan" --web-dir="$WEB_DIR"
+            npx cap add ios
+            npx cap sync ios
+
+          # الحالة 2: ملفات Swift خام بدون مشروع Xcode
+          elif [ -n "$(find . -name '*.swift' | head -n 1)" ]; then
+            echo "تم اكتشاف ملفات Swift خام - جاري توليد مشروع Xcode عبر XcodeGen..."
+            brew install xcodegen
+            cat << 'EOF' > project.yml
+        name: 3Eplan
+        options:
+          bundleIdPrefix: com.egy3
+        targets:
+          3Eplan:
+            type: application
+            platform: iOS
+            deploymentTarget: "16.0"
+            sources:
+              - path: .
+                excludes:
+                  - ".git/**"
+                  - ".github/**"
+                  - "Package.swift"
+            settings:
+              base:
+                GENERATE_INFOPLIST_FILE: YES
+                PRODUCT_BUNDLE_IDENTIFIER: com.egy3.plan
+                MARKETING_VERSION: "1.0"
+                CURRENT_PROJECT_VERSION: "1"
+        EOF
+            xcodegen generate
+
+          else
+            echo "لم يتم التعرف على بنية المشروع. الملفات الموجودة في المستودع هي:"
+            find . -maxdepth 3 -not -path '*/.*'
+            exit 1
+          fi
+        fi
+
     - name: Build iOS App
       run: |
-        WORKSPACE=$(find . -maxdepth 3 -name "*.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
-        PROJECT=$(find . -maxdepth 3 -name "*.xcodeproj" | head -n 1)
+        WORKSPACE=$(find . -name "*.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
+        PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
 
         if [ -n "$WORKSPACE" ]; then
           SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print; exit}')
@@ -47,7 +113,7 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
         else
-          echo "لم يتم العثور على ملف .xcworkspace أو .xcodeproj في المشروع"
+          echo "فشل العثور على مشروع Xcode بعد مرحلة التجهيز"
           exit 1
         fi
 
