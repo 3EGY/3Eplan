@@ -21,7 +21,7 @@ jobs:
 
     - name: Prepare Xcode Project (Auto-Detect Type)
       run: |
-        WORKSPACE=$(find . -name "*.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
+        WORKSPACE=$(find . -name "*.xcworkspace" ! -name "project.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
         PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
 
         if [ -z "$WORKSPACE" ] && [ -z "$PROJECT" ]; then
@@ -53,7 +53,7 @@ jobs:
               rsync -a "$SOURCE_DIR/" www/
             fi
 
-            npm install @capacitor/core @capacitor/cli @capacitor/ios
+            npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
             npx cap init "3Eplan" "com.egy3.plan" --web-dir="www"
             npx cap add ios
             npx cap sync ios
@@ -94,25 +94,10 @@ jobs:
 
     - name: Build iOS App
       run: |
-        WORKSPACE=$(find . -name "*.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
-        PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
-
-        if [ -n "$WORKSPACE" ]; then
-          SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print; exit}')
+        if [ -d "ios/App/App.xcodeproj" ]; then
           xcodebuild build \
-            -workspace "$WORKSPACE" \
-            -scheme "$SCHEME" \
-            -sdk iphoneos \
-            -configuration Release \
-            -derivedDataPath build \
-            CODE_SIGN_IDENTITY="" \
-            CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGNING_ALLOWED=NO
-        elif [ -n "$PROJECT" ]; then
-          SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print; exit}')
-          xcodebuild build \
-            -project "$PROJECT" \
-            -scheme "$SCHEME" \
+            -project ios/App/App.xcodeproj \
+            -scheme App \
             -sdk iphoneos \
             -configuration Release \
             -derivedDataPath build \
@@ -120,8 +105,35 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
         else
-          echo "فشل العثور على مشروع Xcode بعد مرحلة التجهيز"
-          exit 1
+          WORKSPACE=$(find . -name "*.xcworkspace" ! -name "project.xcworkspace" ! -path "*/project.xcworkspace/*" | head -n 1)
+          PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
+
+          if [ -n "$WORKSPACE" ]; then
+            SCHEME=$(xcodebuild -list -workspace "$WORKSPACE" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print; exit}')
+            xcodebuild build \
+              -workspace "$WORKSPACE" \
+              -scheme "${SCHEME:-App}" \
+              -sdk iphoneos \
+              -configuration Release \
+              -derivedDataPath build \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO
+          elif [ -n "$PROJECT" ]; then
+            SCHEME=$(xcodebuild -list -project "$PROJECT" | awk '/Schemes:/{flag=1; next} flag && NF{gsub(/^[ \t]+/, ""); print; exit}')
+            xcodebuild build \
+              -project "$PROJECT" \
+              -scheme "${SCHEME:-App}" \
+              -sdk iphoneos \
+              -configuration Release \
+              -derivedDataPath build \
+              CODE_SIGN_IDENTITY="" \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGNING_ALLOWED=NO
+          else
+            echo "فشل العثور على مشروع Xcode بعد مرحلة التجهيز"
+            exit 1
+          fi
         fi
 
     - name: Package IPA
