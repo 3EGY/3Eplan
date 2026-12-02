@@ -59,5 +59,7 @@ struct FloorPlanView: View {
             }
         }
         .background(Color.white)
+        // Keep the geometric coordinate system and hit-testing unmirrored.
+        .environment(\.layoutDirection, .leftToRight)
     }
 }

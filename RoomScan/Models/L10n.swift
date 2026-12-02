@@ -34,6 +34,12 @@ enum L10n {
     }
 
     /// 当前界面语言是不是中文（简体或繁体）
+    static var isArabic: Bool {
+        (Bundle.main.preferredLocalizations.first ?? "zh-Hans").hasPrefix("ar")
+    }
+
+    static var millimeter: String { String(localized: "mm") }
+
     static var isChinese: Bool {
         (Bundle.main.preferredLocalizations.first ?? "zh-Hans").hasPrefix("zh")
     }

@@ -77,6 +77,7 @@ struct ColumnEditor: View {
                             }
                             Spacer()
                         }
+                        .environment(\.layoutDirection, .leftToRight)
                     } header: {
                         Text("位置")
                     } footer: {
@@ -84,8 +85,8 @@ struct ColumnEditor: View {
                     }
                 } else {
                     Section {
-                        LabeledContent("尺寸", value: "\(Fmt.mm(column.width)) × \(Fmt.mm(column.depth)) mm")
-                        LabeledContent("组成的墙", value: column.wallIds.joined(separator: "、"))
+                        LabeledContent("尺寸", value: "\(Fmt.mm(column.width)) × \(Fmt.mm(column.depth)) \(L10n.millimeter)")
+                        LabeledContent("组成的墙", value: column.wallIds.joined(separator: L10n.isArabic ? "، " : "、"))
                     } footer: {
                         Text("这根柱子是根据扫描的墙自动认出来的，尺寸跟着墙走。如果它其实不是柱子（比如是墙上的凹凸），可以取消标记，墙不会被删除。")
                     }

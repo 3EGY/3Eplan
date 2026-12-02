@@ -94,11 +94,15 @@ enum ExportPackager {
     }
 
     /// 给 AI 的说明：界面是中文时用中文模板，其他语言用英文模板
-    static func readme(_ plan: FloorPlanData, chinese: Bool = L10n.isChinese) -> String {
+    static func readme(_ plan: FloorPlanData, chinese: Bool = L10n.isChinese, arabic: Bool = L10n.isArabic) -> String {
         struct Words {
             var tableHeader, noText, photosLabel, noteLabel, measureLabel, noNotes, scanned, measured, noMeasured: String
         }
-        let w = chinese
+        let w = arabic
+            ? Words(tableHeader: "| معرّف الغرفة | الاسم | المساحة م² | ارتفاع السقف مم | الجدران |", noText: "(بدون نص)", photosLabel: " الصور: ",
+                    noteLabel: "ملاحظة", measureLabel: "القياس", noNotes: "- (لا توجد ملاحظات)", scanned: "بالمسح", measured: "فعلي",
+                    noMeasured: "- (لا توجد قياسات فعلية)")
+            : chinese
             ? Words(tableHeader: "| 房间 id | 名称 | 面积 ㎡ | 层高 mm | 墙 |", noText: "（无文字）", photosLabel: " 照片：",
                     noteLabel: "备注", measureLabel: "测距", noNotes: "- （没有标注）", scanned: "扫描", measured: "实测",
                     noMeasured: "- （没有填写实测值）")
@@ -130,7 +134,7 @@ enum ExportPackager {
             .joined(separator: "\n")
 
         let template: String
-        if let url = Bundle.main.url(forResource: chinese ? "AI_README" : "AI_README_en", withExtension: "md"),
+        if let url = Bundle.main.url(forResource: arabic ? "AI_README_ar" : (chinese ? "AI_README" : "AI_README_en"), withExtension: "md"),
            let s = try? String(contentsOf: url, encoding: .utf8) {
             template = s
         } else {

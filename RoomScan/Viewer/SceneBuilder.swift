@@ -244,6 +244,41 @@ enum SceneBuilder {
 
     /// 始终朝向镜头、始终显示在最前面的文字标签
     static func label(_ text: String, at p: Vec3, color: UIColor, fontSize: CGFloat) -> SCNNode {
+        // UIKit shapes Arabic and mixed-direction strings before they are placed in 3D.
+        // Keep the original geometry-based labels for all other strings.
+        if text.range(of: #"\p{Arabic}"#, options: .regularExpression) != nil {
+            let font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
+            let paragraph = NSMutableParagraphStyle()
+            paragraph.alignment = .center
+            paragraph.baseWritingDirection = .natural
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: color, .paragraphStyle: paragraph]
+            let size = (text as NSString).size(withAttributes: attrs)
+            let bounds = CGRect(x: 0, y: 0, width: ceil(size.width) + 8, height: ceil(size.height) + 6)
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 3
+            format.opaque = false
+            let image = UIGraphicsImageRenderer(size: bounds.size, format: format).image { context in
+                UIColor.systemBackground.withAlphaComponent(0.85).setFill()
+                UIBezierPath(roundedRect: bounds, cornerRadius: bounds.height / 4).fill()
+                (text as NSString).draw(in: bounds.insetBy(dx: 4, dy: 3), withAttributes: attrs)
+            }
+            let plane = SCNPlane(width: bounds.width, height: bounds.height)
+            let material = flatMaterial(.white)
+            material.diffuse.contents = image
+            material.readsFromDepthBuffer = false
+            material.writesToDepthBuffer = false
+            plane.materials = [material]
+            let node = SCNNode(geometry: plane)
+            node.scale = SCNVector3(0.01 * labelScale, 0.01 * labelScale, 0.01 * labelScale)
+            node.renderingOrder = 101
+            node.categoryBitMask = labelCategory
+            let holder = SCNNode()
+            holder.position = p.scn
+            holder.constraints = [SCNBillboardConstraint()]
+            holder.categoryBitMask = labelCategory
+            holder.addChildNode(node)
+            return holder
+        }
         let geo = SCNText(string: text, extrusionDepth: 0)
         geo.font = UIFont.systemFont(ofSize: fontSize, weight: .semibold)
         geo.flatness = 0.2

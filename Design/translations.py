@@ -386,8 +386,18 @@ LANGS = ["en", "es", "zh-Hant", "ja"]
 def main():
     with open(CATALOG, encoding="utf-8") as f:
         catalog = json.load(f)
+    with open(os.path.join(HERE, "translations_ar.json"), encoding="utf-8") as f:
+        arabic = json.load(f)
+    missing_ar = []
     missing = []
     for key, entry in catalog["strings"].items():
+        if key in arabic:
+            value = arabic[key]
+            if value.count("%") != key.count("%"):
+                sys.exit(f"Arabic placeholder mismatch: {key!r}")
+            entry.setdefault("localizations", {})["ar"] = {"stringUnit": {"state": "translated", "value": value}}
+        else:
+            missing_ar.append(key)
         tr = T.get(key)
         if tr is None:
             missing.append(key)
@@ -406,6 +416,8 @@ def main():
     print(f"已翻译 {len(catalog['strings']) - len(missing)} / {len(catalog['strings'])}")
     if missing:
         print("还没有翻译：", *missing, sep="\n  ")
+    if missing_ar:
+        print("Missing Arabic translations:", *missing_ar, sep="\n  ")
     if unused:
         print("翻译表里多余的 key：", *unused, sep="\n  ")
 

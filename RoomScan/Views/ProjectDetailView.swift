@@ -548,8 +548,7 @@ struct ProjectDetailView: View {
     }
 
     private func saveMeasured() {
-        let digits = measuredInput.filter(\.isNumber)
-        guard let mm = Double(digits), mm > 0 else { return }
+        guard let mm = Fmt.positiveMillimeters(measuredInput) else { return }
         setMeasured(mm / 1000)
     }
 

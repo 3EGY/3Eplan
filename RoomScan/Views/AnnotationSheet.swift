@@ -28,7 +28,7 @@ struct AnnotationSheet: View {
             Form {
                 if annotation.kind == .measurement, let d = annotation.distance {
                     Section("测距") {
-                        LabeledContent("距离", value: "\(Fmt.mm(d)) mm")
+                        LabeledContent("距离", value: "\(Fmt.mm(d)) \(L10n.millimeter)")
                     }
                 }
 

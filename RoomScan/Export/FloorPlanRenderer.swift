@@ -133,14 +133,16 @@ enum FloorPlanRenderer {
         let selectColor = UIColor.systemOrange
         func pt(_ p: Vec2) -> CGPoint { layout.pt(p) }
 
-        // 标题
-        text(plan.meta.projectName, at: CGPoint(x: rect.minX + margin, y: rect.minY + 30 * k),
-             font: .systemFont(ofSize: 24 * k, weight: .semibold), color: .black, align: .left, ctx: ctx)
+        // Align only the heading; preserve all plan coordinates.
+        let titleX = L10n.isArabic ? rect.maxX - margin : rect.minX + margin
+        let titleAlign: Align = L10n.isArabic ? .right : .left
+        text(plan.meta.projectName, at: CGPoint(x: titleX, y: rect.minY + 30 * k),
+             font: .systemFont(ofSize: 24 * k, weight: .semibold), color: .black, align: titleAlign, ctx: ctx)
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd"
         let sub = String(localized: "\(plan.rooms.count) 个房间 · 总面积 \(Fmt.area(plan.totalArea)) ㎡ · 尺寸单位 mm · \(df.string(from: plan.meta.createdAt))")
-        text(sub, at: CGPoint(x: rect.minX + margin, y: rect.minY + 58 * k),
-             font: .systemFont(ofSize: 13 * k), color: .darkGray, align: .left, ctx: ctx)
+        text(sub, at: CGPoint(x: titleX, y: rect.minY + 58 * k),
+             font: .systemFont(ofSize: 13 * k), color: .darkGray, align: titleAlign, ctx: ctx)
 
         // 房间底色
         for room in plan.rooms where room.floorPolygon.count >= 3 {
@@ -391,12 +393,12 @@ enum FloorPlanRenderer {
         ctx.move(to: CGPoint(x: barX, y: barY))
         ctx.addLine(to: CGPoint(x: barX + s, y: barY))
         ctx.strokePath()
-        text("1 m", at: CGPoint(x: barX + s / 2, y: barY - 10 * k), font: .systemFont(ofSize: 10 * k), color: .black, ctx: ctx)
+        text(L10n.isArabic ? "1 م" : "1 m", at: CGPoint(x: barX + s / 2, y: barY - 10 * k), font: .systemFont(ofSize: 10 * k), color: .black, ctx: ctx)
     }
 
     // MARK: - 文字
 
-    private enum Align { case center, left }
+    private enum Align { case center, left, right }
 
     private static func readableAngle(_ a: CGPoint, _ b: CGPoint) -> CGFloat {
         var angle = atan2(b.y - a.y, b.x - a.x)
@@ -412,7 +414,7 @@ enum FloorPlanRenderer {
         ctx.saveGState()
         ctx.translateBy(x: p.x, y: p.y)
         ctx.rotate(by: angle)
-        let x = align == .center ? -size.width / 2 : 0
+        let x = align == .center ? -size.width / 2 : (align == .right ? -size.width : 0)
         let r = CGRect(x: x, y: -size.height / 2, width: size.width, height: size.height)
         if let background {
             ctx.setFillColor(background.cgColor)

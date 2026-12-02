@@ -88,6 +88,7 @@ struct OpeningEditor: View {
                             Text("右边").tag(FloorPlanData.HingeSide.right)
                         }
                         .pickerStyle(.segmented)
+                        .environment(\.layoutDirection, .leftToRight)
                     }
                     if opening.kind == .door && (opening.style == nil || opening.style == .swingDoor) {
                         Picker("开向", selection: Binding(
@@ -112,7 +113,7 @@ struct OpeningEditor: View {
                         }
                     }
                     if let gaps = plan.cornerGaps(of: opening) {
-                        LabeledContent("离右侧墙角", value: "\(Fmt.mm(gaps.right)) mm")
+                        LabeledContent("离右侧墙角", value: "\(Fmt.mm(gaps.right)) \(L10n.millimeter)")
                     }
                 }
 
@@ -126,7 +127,7 @@ struct OpeningEditor: View {
 
                 if let wall {
                     Section {
-                        LabeledContent("所在的墙", value: "\(wall.id) · \(Fmt.mm(wall.length)) × \(Fmt.mm(wall.height)) mm")
+                        LabeledContent("所在的墙", value: "\(wall.id) · \(Fmt.mm(wall.length)) × \(Fmt.mm(wall.height)) \(L10n.millimeter)")
                     }
                 }
 

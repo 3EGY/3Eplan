@@ -318,6 +318,12 @@ extension FloorPlanData {
 }
 
 enum Fmt {
+    static func positiveMillimeters(_ text: String) -> Double? {
+        let digits = text.compactMap { $0.wholeNumberValue }.filter { (0...9).contains($0) }.map { String($0) }.joined()
+        guard let value = Double(digits), value.isFinite, value > 0 else { return nil }
+        return value
+    }
+
     static func mm(_ meters: Double) -> String { String(Int((meters * 1000).rounded())) }
     static func area(_ a: Double) -> String { String(format: "%.1f", a) }
 }

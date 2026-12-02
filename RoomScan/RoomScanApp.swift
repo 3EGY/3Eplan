@@ -14,6 +14,7 @@ struct RoomScanApp: App {
         WindowGroup {
             ProjectListView()
                 .environmentObject(store)
+                .environment(\.layoutDirection, L10n.isArabic ? .rightToLeft : .leftToRight)
                 .preferredColorScheme(DemoMode.isActive ? .light : nil)
         }
     }

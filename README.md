@@ -99,3 +99,7 @@ Build: `brew install xcodegen && xcodegen generate`, then open the project in Xc
 ## 许可证 License
 
 [MIT](LICENSE) © 2026 ming zeng
+
+## Arabic localization / العربية
+
+See [README_AR.md](README_AR.md) for Arabic setup, build and translation maintenance.
