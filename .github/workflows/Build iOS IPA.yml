@@ -25,8 +25,7 @@ jobs:
         PROJECT=$(find . -name "*.xcodeproj" | head -n 1)
 
         if [ -z "$WORKSPACE" ] && [ -z "$PROJECT" ]; then
-          # الحالة 1: مشروع ويب (HTML / JS / Node)
-          if [ -f "package.json" ] || [ -n "$(find . -maxdepth 2 -name 'index.html' | head -n 1)" ]; then
+          if [ -f "package.json" ] || [ -n "$(find . -not -path '*/.*' -name 'index.html' | head -n 1)" ]; then
             echo "تم اكتشاف مشروع ويب - جاري التحويل إلى تطبيق iOS عبر Capacitor..."
             if [ ! -f "package.json" ]; then
               npm init -y
@@ -35,22 +34,30 @@ jobs:
               npm run build --if-present
             fi
 
-            WEB_DIR="www"
-            if [ -d "dist" ] && [ -f "dist/index.html" ]; then
-              WEB_DIR="dist"
-            elif [ -d "build" ] && [ -f "build/index.html" ]; then
-              WEB_DIR="build"
+            if [ -f "dist/index.html" ]; then
+              SOURCE_DIR="dist"
+            elif [ -f "build/index.html" ]; then
+              SOURCE_DIR="build"
+            elif [ -f "docs/index.html" ]; then
+              SOURCE_DIR="docs"
             else
-              mkdir -p www
+              INDEX_FILE=$(find . -not -path '*/.*' -not -path './node_modules*' -not -path './ios*' -name 'index.html' | awk '{ print length, $0 }' | sort -n | cut -d" " -f2- | head -n 1)
+              SOURCE_DIR=$(dirname "$INDEX_FILE")
+            fi
+
+            echo "مجلد ملفات الويب المكتشف: $SOURCE_DIR"
+            mkdir -p www
+            if [ "$SOURCE_DIR" = "." ]; then
               rsync -a --exclude='.git' --exclude='.github' --exclude='node_modules' --exclude='www' --exclude='ios' . www/
+            else
+              rsync -a "$SOURCE_DIR/" www/
             fi
 
             npm install @capacitor/core @capacitor/cli @capacitor/ios
-            npx cap init "3Eplan" "com.egy3.plan" --web-dir="$WEB_DIR"
+            npx cap init "3Eplan" "com.egy3.plan" --web-dir="www"
             npx cap add ios
             npx cap sync ios
 
-          # الحالة 2: ملفات Swift خام بدون مشروع Xcode
           elif [ -n "$(find . -name '*.swift' | head -n 1)" ]; then
             echo "تم اكتشاف ملفات Swift خام - جاري توليد مشروع Xcode عبر XcodeGen..."
             brew install xcodegen
@@ -79,7 +86,7 @@ jobs:
             xcodegen generate
 
           else
-            echo "لم يتم التعرف على بنية المشروع. الملفات الموجودة في المستودع هي:"
+            echo "لم يتم التعرف على بنية المشروع:"
             find . -maxdepth 3 -not -path '*/.*'
             exit 1
           fi
