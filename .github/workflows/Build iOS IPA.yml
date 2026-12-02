@@ -94,7 +94,17 @@ jobs:
 
     - name: Build iOS App
       run: |
-        if [ -d "ios/App/App.xcodeproj" ]; then
+        if [ -d "ios/App/App.xcworkspace" ]; then
+          xcodebuild build \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+        elif [ -d "ios/App/App.xcodeproj" ]; then
           xcodebuild build \
             -project ios/App/App.xcodeproj \
             -scheme App \
