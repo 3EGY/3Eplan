@@ -2,6 +2,10 @@ name: RoomScan
 options:
   bundleIdPrefix: com.mingzeng
   developmentLanguage: zh-Hans
+  knownRegions:
+    - zh-Hans
+    - en
+    - ar
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
@@ -28,12 +32,12 @@ targets:
     info:
       path: RoomScan/Info.plist
       properties:
-        CFBundleDisplayName: AI 装修底图
+        CFBundleDisplayName: 3Eplan
         CFBundleDevelopmentRegion: $(DEVELOPMENT_LANGUAGE)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: 用于 LiDAR 扫描房间，以及给标注位置拍照
-        NSPhotoLibraryUsageDescription: 用于从相册选择照片附加到备注
+        NSCameraUsageDescription: تُستخدم الكاميرا لمسح الغرف بتقنية LiDAR والتقاط الصور لإرفاقها بالملاحظات.
+        NSPhotoLibraryUsageDescription: تُستخدم مكتبة الصور لاختيار صور وإرفاقها بالملاحظات.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UILaunchScreen: {}
