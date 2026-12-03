@@ -217,7 +217,7 @@ private struct ElectricalCanvas: View {
     private struct Key:Equatable { var plan:FloorPlanData;var design:ElectricalDesign;var layers:Set<ElectricalLayer>;var draft:[Vec2];var layer:ElectricalLayer;var size:CGSize;var zoom:CGFloat }
     var body:some View {
         GeometryReader { geo in
-            let scale=min(max(zoom*pinch,1),5)
+            let scale: CGFloat = min(max(zoom*pinch,1),5)
             let size=CGSize(width:max(geo.size.width,120),height:max(geo.size.height,150))
             ScrollView([.horizontal,.vertical],showsIndicators:false) {
                 Group { if let image { Image(uiImage:image).resizable().interpolation(.high) } else { Color.white } }
@@ -225,7 +225,8 @@ private struct ElectricalCanvas: View {
                     .onTapGesture { loc in
                         let layout=FloorPlanRenderer.screenLayout(plan,size:size)
                         let p=layout.planPoint(CGPoint(x:loc.x/scale,y:loc.y/scale))
-                        onTap(p, max(0.035,18/(layout.s*scale)))
+                        let tolerance: Double = 18.0 / Double(layout.s * scale)
+                        onTap(p, max(0.035, tolerance))
                     }
             }
             .simultaneousGesture(MagnificationGesture().updating($pinch){ value,state,_ in state=value }.onEnded { zoom=min(max(zoom*$0,1),5) })

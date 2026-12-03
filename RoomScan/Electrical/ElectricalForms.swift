@@ -134,18 +134,20 @@ struct ElectricalWallView:View {
                 Text(kind.title).font(.headline)
                 Text(EL("Tap the elevation to set distance and height")).font(.caption).foregroundStyle(.secondary)
                 GeometryReader { geo in
-                    let scale=max(1,min((geo.size.width-48)/length,(geo.size.height-64)/height))
-                    let rect=CGRect(x:(geo.size.width-length*scale)/2,y:(geo.size.height-height*scale)/2,width:length*scale,height:height*scale)
+                    let wallWidth = CGFloat(length)
+                    let wallHeight = CGFloat(height)
+                    let scale: CGFloat = max(1, min((geo.size.width - 48) / wallWidth, (geo.size.height - 64) / wallHeight))
+                    let rect = CGRect(x: (geo.size.width - wallWidth * scale) / 2, y: (geo.size.height - wallHeight * scale) / 2, width: wallWidth * scale, height: wallHeight * scale)
                     Canvas { context,_ in
                         context.fill(Path(rect),with:.color(Color(white:0.95)))
                         context.stroke(Path(rect),with:.color(.gray),lineWidth:2)
                         for o in plan.openings(on:wall.id) {
-                            let r=CGRect(x:rect.minX+(o.centerOffset-o.width/2)*scale,y:rect.maxY-(o.sillHeight+o.height)*scale,width:o.width*scale,height:o.height*scale)
+                            let r=CGRect(x:rect.minX+CGFloat(o.centerOffset-o.width/2)*scale,y:rect.maxY-CGFloat(o.sillHeight+o.height)*scale,width:CGFloat(o.width)*scale,height:CGFloat(o.height)*scale)
                             context.fill(Path(r),with:.color(.gray.opacity(0.3)));context.stroke(Path(r),with:.color(.gray),lineWidth:1)
                         }
                         for p in design.points where p.wallId==wall.id {
                             let x=(p.position.xy-wall.start).dot(wall.direction)
-                            let center=CGPoint(x:rect.minX+x*scale,y:rect.maxY-p.position.z*scale)
+                            let center=CGPoint(x:rect.minX+CGFloat(x)*scale,y:rect.maxY-CGFloat(p.position.z)*scale)
                             let r=CGRect(x:center.x-11,y:center.y-11,width:22,height:22)
                             context.fill(Path(ellipseIn:r),with:.color(.white));context.stroke(Path(ellipseIn:r),with:.color(Color(uiColor:p.layer.ink)),lineWidth:2)
                             context.draw(Text(p.kind.symbol).font(.system(size:9,weight:.bold)).foregroundColor(Color(uiColor:p.layer.ink)),at:center)
