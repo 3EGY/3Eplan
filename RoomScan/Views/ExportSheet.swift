@@ -19,6 +19,14 @@ struct ExportSheet: View {
                     item("doc.richtext", "尺寸平面图 PNG / PDF", "单位 mm，含房间名、面积、门窗尺寸")
                     item("curlybraces", "scene.json 结构数据", "\(project.plan.rooms.count) 个房间 · \(project.plan.walls.count) 面墙 · \(project.plan.openings.count) 个门窗")
                     item("photo.on.rectangle", "照片 \(project.photoCount) 张", "带拍摄位置，对应到备注")
+                    if let electrical = project.electrical, !electrical.isEmpty {
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(EL("Electrical design"))
+                                Text(EL("Electrical export help")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: { Image(systemName: "bolt.circle") }
+                    }
                     item("chevron.left.forwardslash.chevron.right", "Blender 重建脚本 + AI 说明", "build_whitebox.py · AI_README.md")
                 } header: {
                     Text("导出包内容")

@@ -1,0 +1,13 @@
+import Foundation
+var d=ElectricalDesign()
+let a=ElectricalPoint(code:d.newPointCode(),kind:.panel,layer:.power,position:Vec3(0,0,1),wallId:nil,roomId:nil);d.put(a)
+var b=ElectricalPoint(code:d.newPointCode(),kind:.socket,layer:.power,position:Vec3(3,4,0.5),wallId:nil,roomId:nil);d.put(b)
+let r=ElectricalRoute(code:d.newRouteCode(),layer:.power,startId:a.id,endId:b.id,waypoints:[Vec2(3,0)],elevation:2.5,diameterMM:20,quantity:2);d.put(r)
+assert(r.length(in:d)==10.5);assert(r.bendCount(in:d)==3);assert(d.totalPipeMeters==21);assert(d.warning(r));assert(d.canConnect(a,b,layer:.power));assert(!d.canConnect(a,b,layer:.data));assert(!d.canConnect(a,a,layer:.power));assert(ElectricalDesign.millimeters("٤١٨٠")==4180);assert(ElectricalDesign.millimeters("۰")==0);assert(ElectricalDesign.millimeters("-12")==nil);assert(ElectricalDesign.millimeters("1.2")==nil)
+let date=Date(timeIntervalSince1970:0)
+let plan=FloorPlanData(schemaVersion:1,meta:.make(projectName:"Test"),rooms:[],walls:[],openings:[],fixtures:[],annotations:[])
+var p=Project(id:UUID(),name:"Test",createdAt:date,updatedAt:date,plan:plan)
+let old=try JSONCoding.encoder.encode(p);let restoredOld=try JSONCoding.decoder.decode(Project.self,from:old);assert(restoredOld.electrical==nil)
+p.electrical=d;let restored=try JSONCoding.decoder.decode(Project.self,from:JSONCoding.encoder.encode(p));assert(restored.electrical==d);assert(restored.plan==restoredOld.plan)
+assert(d.routeCSV().contains("10.500"));assert(d.quantitiesCSV().contains("21.000"));b.position.z=1.5;b.notes="=1+1";d.put(b);assert(d.pointCSV().contains("'=1+1"));assert(r.length(in:d)==9.5);assert(d.points.count==2);d.removePoint(b.id);assert(d.routes.isEmpty)
+print("PASS: length, bend count, quantity, layer compatibility, Arabic digits, legacy decoding, roundtrip, CSV, edit, cascade deletion")

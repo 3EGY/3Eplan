@@ -38,12 +38,13 @@ final class ProjectStore: ObservableObject {
         .sorted { $0.updatedAt > $1.updatedAt }
     }
 
-    func save(_ project: Project) {
+    func save(_ project: Project) { try? saveChecked(project) }
+
+    func saveChecked(_ project: Project) throws {
         let dir = directory(for: project.id)
-        try? fm.createDirectory(at: dir.appendingPathComponent("photos"), withIntermediateDirectories: true)
-        if let data = try? JSONCoding.encoder.encode(project) {
-            try? data.write(to: dir.appendingPathComponent("project.json"), options: .atomic)
-        }
+        try fm.createDirectory(at: dir.appendingPathComponent("photos"), withIntermediateDirectories: true)
+        let data = try JSONCoding.encoder.encode(project)
+        try data.write(to: dir.appendingPathComponent("project.json"), options: .atomic)
         if let i = projects.firstIndex(where: { $0.id == project.id }) {
             projects[i] = project
         } else {

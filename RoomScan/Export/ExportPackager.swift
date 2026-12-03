@@ -32,6 +32,10 @@ enum ExportPackager {
         try FloorPlanRenderer.image(plan, width: 3000).pngData()?.write(to: dir.appendingPathComponent("floorplan.png"))
         try FloorPlanRenderer.pdfData(plan).write(to: dir.appendingPathComponent("floorplan.pdf"))
 
+        if let electrical = project.electrical, !electrical.isEmpty {
+            _ = try ElectricalExport.write(plan: plan, design: electrical, to: dir)
+        }
+
         for rel in plan.annotations.flatMap(\.photos) + plan.sitePhotos.map(\.path) {
             let src = projectDir.appendingPathComponent(rel)
             let dst = dir.appendingPathComponent(rel)

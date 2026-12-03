@@ -7,6 +7,7 @@ struct Project: Codable, Identifiable, Equatable {
     var createdAt: Date
     var updatedAt: Date
     var plan: FloorPlanData
+    var electrical: ElectricalDesign? = nil
 
     var photoCount: Int { Set(plan.annotations.flatMap(\.photos) + plan.sitePhotos.map(\.path)).count }
 }
@@ -14,6 +15,7 @@ struct Project: Codable, Identifiable, Equatable {
 /// 扫描结束时交给 ProjectStore 的结果。workDir 里有 photos/ 和 roomplan_original.usdz（如果有）
 struct ScanOutput {
     var plan: FloorPlanData
+    var electrical: ElectricalDesign? = nil
     var workDir: URL
 }
 

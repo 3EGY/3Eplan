@@ -34,6 +34,7 @@ struct ProjectDetailView: View {
     @State private var measureStart: Vec3?
     @State private var editingAnnotation: FloorPlanData.Annotation?
     @State private var showExport = false
+    @State private var showElectrical = false
 
     @State private var showMeasuredAlert = false
     @State private var measuredInput = ""
@@ -90,6 +91,11 @@ struct ProjectDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
+                Button { showElectrical = true } label: {
+                    Image(systemName: "bolt.circle").accessibilityLabel(EL("Electrical design"))
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("重命名户型", systemImage: "pencil") {
                         renameText = project.name
@@ -104,6 +110,15 @@ struct ProjectDetailView: View {
                 } label: {
                     Image(systemName: "square.and.arrow.up")
                 }
+            }
+        }
+        .fullScreenCover(isPresented: $showElectrical) {
+            ElectricalEditor(plan: plan, design: project.electrical ?? ElectricalDesign()) { design in
+                var updated = project
+                updated.electrical = design
+                updated.updatedAt = Date()
+                try store.saveChecked(updated)
+                project = updated
             }
         }
         .sheet(isPresented: $showGallery) {
