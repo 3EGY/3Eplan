@@ -8,5 +8,5 @@ sed '/^import UIKit$/d; /^\/\/\/ 扫描/,$d' RoomScan/Models/Project.swift > "$t
 cat >> "$tmp/Project.swift" <<'SWIFT'
 enum DeviceInfo { static let model="Test"; static let appVersion="1" }
 SWIFT
-swiftc RoomScan/Models/FloorPlanData.swift RoomScan/Geometry/Geo.swift RoomScan/Electrical/ElectricalDesign.swift "$tmp/Project.swift" TestsLinux/main.swift -o "$tmp/test"
+swiftc RoomScan/Models/FloorPlanData.swift RoomScan/Geometry/Geo.swift RoomScan/Electrical/ElectricalDesign.swift RoomScan/Electrical/ElectricalGeometry.swift "$tmp/Project.swift" TestsLinux/main.swift -o "$tmp/test"
 "$tmp/test"

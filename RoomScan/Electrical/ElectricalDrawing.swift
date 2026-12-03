@@ -75,13 +75,48 @@ enum ElectricalDrawing {
     }
 
     static func image(plan: FloorPlanData, design: ElectricalDesign, size: CGSize, scale: CGFloat,
-                      layers: Set<ElectricalLayer>, draft: [Vec2], draftLayer: ElectricalLayer) -> UIImage {
+                      layers: Set<ElectricalLayer>, draft: [Vec2], draftLayer: ElectricalLayer, handles: [Vec2] = [], selectedVertex: Int = -1, gridStep: Double = 0) -> UIImage {
         let format = UIGraphicsImageRendererFormat(); format.scale = scale; format.opaque = true
         return UIGraphicsImageRenderer(size:size,format:format).image { c in
             let layout = FloorPlanRenderer.screenLayout(plan,size:size)
             FloorPlanRenderer.draw(plan,in:c.cgContext,layout:layout,highlightRoomId:nil)
+            drawGrid(layout:layout,ctx:c.cgContext,step:gridStep)
             overlay(design,layout:layout,ctx:c.cgContext,layers:layers,draft:draft,draftLayer:draftLayer)
+            for (i,v) in handles.enumerated() {
+                let p=layout.pt(v)
+                let radius: CGFloat = i == selectedVertex ? 10 : 8
+                let rect=CGRect(x:p.x-radius,y:p.y-radius,width:radius*2,height:radius*2)
+                c.cgContext.setFillColor((i == selectedVertex ? UIColor.systemBlue : UIColor.white).cgColor)
+                c.cgContext.fillEllipse(in:rect)
+                c.cgContext.setStrokeColor(UIColor.systemBlue.cgColor)
+                c.cgContext.setLineWidth(1.5);c.cgContext.strokeEllipse(in:rect)
+                label(String(i+1),at:p,font:.boldSystemFont(ofSize:10),color:i == selectedVertex ? .white : .systemBlue,background:false)
+            }
         }
+    }
+
+    // Hide dense visual grids rather than drawing thousands of sub-pixel lines.
+    // Snapping still uses the exact configured step even when the grid is not visible.
+    private static func drawGrid(layout: PlanLayout, ctx: CGContext, step: Double) {
+        guard step.isFinite, step > 0, Double(layout.s) * step >= 6 else { return }
+        let lo=layout.bmin, hi=layout.bmax
+        let nx=(hi.x-lo.x)/step, ny=(hi.y-lo.y)/step
+        guard nx.isFinite, ny.isFinite, nx>=0, ny>=0, nx<=250, ny<=250 else{return}
+        ctx.saveGState(); defer {ctx.restoreGState()}
+        ctx.setStrokeColor(UIColor.systemGray.withAlphaComponent(0.20).cgColor)
+        ctx.setLineWidth(0.5)
+        ctx.beginPath()
+        var x=(lo.x/step).rounded(.up)*step
+        for _ in 0...Int(nx)+1 {
+            guard x<=hi.x+1e-8 else{break}
+            ctx.move(to:layout.pt(Vec2(x,lo.y)));ctx.addLine(to:layout.pt(Vec2(x,hi.y)));x += step
+        }
+        var y=(lo.y/step).rounded(.up)*step
+        for _ in 0...Int(ny)+1 {
+            guard y<=hi.y+1e-8 else{break}
+            ctx.move(to:layout.pt(Vec2(lo.x,y)));ctx.addLine(to:layout.pt(Vec2(hi.x,y)));y += step
+        }
+        ctx.strokePath()
     }
 
     static func pdf(plan: FloorPlanData, design: ElectricalDesign) -> Data {

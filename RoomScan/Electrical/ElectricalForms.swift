@@ -5,13 +5,14 @@ struct ElectricalPointForm: View {
     let canChangeLayer:Bool
     let onSave:(ElectricalPoint)->Void
     let onDelete:(()->Void)?
+    let onMove:((ElectricalPoint)->Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var point:ElectricalPoint
     @State private var height:String
     @State private var offset:String
     @State private var showDelete=false
-    init(plan:FloorPlanData,point:ElectricalPoint,canChangeLayer:Bool,onSave:@escaping(ElectricalPoint)->Void,onDelete:(()->Void)?) {
-        self.plan=plan;self.canChangeLayer=canChangeLayer;self.onSave=onSave;self.onDelete=onDelete
+    init(plan:FloorPlanData,point:ElectricalPoint,canChangeLayer:Bool,onSave:@escaping(ElectricalPoint)->Void,onDelete:(()->Void)?,onMove:((ElectricalPoint)->Void)? = nil) {
+        self.plan=plan;self.canChangeLayer=canChangeLayer;self.onSave=onSave;self.onDelete=onDelete;self.onMove=onMove
         _point=State(initialValue:point);_height=State(initialValue:Fmt.mm(point.position.z))
         let w=point.wallId.flatMap { plan.wall($0) }
         _offset=State(initialValue:w.map{Fmt.mm(max(0,(point.position.xy-$0.start).dot($0.direction)))} ?? "0")
@@ -52,6 +53,8 @@ struct ElectricalPointForm: View {
                     }
                     if proposed == nil {Text(EL("Enter values within the scanned dimensions")).foregroundStyle(.red).font(.caption)}
                     if inOpening {Label(EL("Point overlaps a door or window"),systemImage:"exclamationmark.triangle").foregroundStyle(.red)}
+                    if let onMove { Button(EL("Move element")) { onMove(proposed ?? point) } }
+                    if !canChangeLayer { Text(EL("Moving a connected element changes route lengths; review route geometry")).font(.caption).foregroundStyle(.orange) }
                     Text(EL("Suggested heights are editable; verify finished floor on site")).font(.caption).foregroundStyle(.secondary)
                 }
                 Section(EL("Electrical notes")) {TextField(EL("Electrical notes"),text:$point.notes,axis:.vertical).lineLimit(2...5)}
@@ -71,14 +74,15 @@ struct ElectricalRouteForm:View {
     let design:ElectricalDesign
     let onSave:(ElectricalRoute)->Void
     let onDelete:(()->Void)?
+    let onGeometry:((ElectricalRoute)->Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var route:ElectricalRoute
     @State private var height:String
     @State private var diameter:String
     @State private var count:String
     @State private var showDelete=false
-    init(design:ElectricalDesign,route:ElectricalRoute,onSave:@escaping(ElectricalRoute)->Void,onDelete:(()->Void)?) {
-        self.design=design;self.onSave=onSave;self.onDelete=onDelete
+    init(design:ElectricalDesign,route:ElectricalRoute,onSave:@escaping(ElectricalRoute)->Void,onDelete:(()->Void)?,onGeometry:((ElectricalRoute)->Void)? = nil) {
+        self.design=design;self.onSave=onSave;self.onDelete=onDelete;self.onGeometry=onGeometry
         _route=State(initialValue:route);_height=State(initialValue:Fmt.mm(route.elevation));_diameter=State(initialValue:String(route.diameterMM));_count=State(initialValue:String(route.quantity))
     }
     private var proposed:ElectricalRoute? {
@@ -94,6 +98,7 @@ struct ElectricalRouteForm:View {
                     LabeledContent(EL("Start element"),value:design.point(route.startId)?.code ?? "—")
                     LabeledContent(EL("End element"),value:design.point(route.endId)?.code ?? "—")
                     LabeledContent(EL("Intermediate vertices"),value:String(route.waypoints.count))
+                    if let onGeometry { Button(EL("Edit route geometry")) { if let r=proposed {onGeometry(r)} }.disabled(proposed==nil) }
                 }
                 Section(EL("Conduit properties")) {
                     LabeledContent(EL("Route elevation (mm)")){TextField("0",text:$height).keyboardType(.numberPad).multilineTextAlignment(.trailing)}
@@ -124,6 +129,7 @@ struct ElectricalWallView:View {
     let wall:FloorPlanData.Wall
     let design:ElectricalDesign
     let kind:ElectricalKind
+    let gridStep: Double
     let onPick:(Double,Double)->Void
     @Environment(\.dismiss) private var dismiss
     private var length:Double {max(0.001,(wall.end-wall.start).length)}
@@ -155,7 +161,10 @@ struct ElectricalWallView:View {
                         context.draw(Text(Fmt.mm(length)+" mm").font(.caption).foregroundColor(Color.gray),at:CGPoint(x:rect.midX,y:rect.maxY+14))
                         context.draw(Text(Fmt.mm(height)+" mm").font(.caption).foregroundColor(Color.gray),at:CGPoint(x:rect.midX,y:rect.minY-14))
                     }.contentShape(Rectangle()).onTapGesture { p in
-                        guard rect.contains(p) else{return};onPick(Double((p.x-rect.minX)/scale),Double((rect.maxY-p.y)/scale))
+                        guard rect.contains(p) else{return}
+                        let raw = Vec2(Double((p.x-rect.minX)/scale),Double((rect.maxY-p.y)/scale))
+                        let snapped=ElectricalGeometry.grid(raw,step:gridStep)
+                        onPick(min(max(snapped.x,0),length),min(max(snapped.y,0),height))
                     }.environment(\.layoutDirection,.leftToRight)
                 }.background(Color.white)
                 Text(EL("Horizontal origin is the stored wall start, not necessarily the physical left corner")).font(.caption).foregroundStyle(.secondary).padding()
