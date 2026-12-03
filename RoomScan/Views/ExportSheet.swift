@@ -58,7 +58,7 @@ struct ExportSheet: View {
                 .padding()
                 .background(.bar)
             }
-            .navigationTitle("导出给 AI")
+            .navigationTitle(EL("Workspace.export"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

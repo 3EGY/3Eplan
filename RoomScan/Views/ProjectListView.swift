@@ -4,7 +4,16 @@ import SwiftUI
 struct ProjectListView: View {
     @EnvironmentObject private var store: ProjectStore
     @State private var path: [UUID] = []
+    @State private var search = ""
+
+    private var filteredProjects: [Project] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ? store.projects : store.projects.filter { $0.name.localizedCaseInsensitiveContains(term) }
+    }
     @State private var showScanner = false
+    @State private var showNewProject = false
+    @State private var pendingScan = false
+    @State private var scanName = ""
     @State private var pendingDelete: Project?
     @State private var showOnboarding = false
     @AppStorage("didShowOnboarding") private var didShowOnboarding = false
@@ -13,38 +22,44 @@ struct ProjectListView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if store.projects.isEmpty {
-                    ContentUnavailableView {
-                        Label("扫描你的第一个户型", systemImage: "cube.transparent")
-                    } description: {
-                        Text("用 LiDAR 一个房间一个房间地扫，自动拼成全屋白模，并标好尺寸。")
-                    }
-                } else {
-                    List {
-                        ForEach(store.projects) { project in
-                            NavigationLink(value: project.id) {
-                                ProjectRow(project: project)
-                            }
-                            .swipeActions {
-                                Button("删除") { pendingDelete = project }
-                                    .tint(.red)
-                            }
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: "3Eplan").font(.system(.largeTitle, design: .rounded).weight(.bold))
+                            .environment(\.layoutDirection, .leftToRight)
+                        Text(EL("Workspace.home.subtitle")).font(.subheadline).foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            Label("\(store.projects.count)", systemImage: "folder")
+                            Text(EL("Workspace.projects")).foregroundStyle(.secondary)
+                        }.font(.caption)
+                    }.padding(.vertical, 8)
+                }
+                Section(EL("Workspace.projects")) {
+                    if store.projects.isEmpty {
+                        ContentUnavailableView(EL("Workspace.empty"), systemImage: "folder.badge.plus", description: Text(EL("Workspace.empty.help")))
+                    } else if filteredProjects.isEmpty {
+                        ContentUnavailableView.search(text: search)
+                    } else {
+                        ForEach(filteredProjects) { project in
+                            NavigationLink(value: project.id) { ProjectRow(project: project) }
+                                .swipeActions { Button("删除") { pendingDelete = project }.tint(.red) }
                         }
                     }
-                    .listStyle(.insetGrouped)
                 }
             }
-            .navigationTitle("我的户型")
+            .listStyle(.insetGrouped)
+            .navigationTitle(Text(verbatim: "3Eplan"))
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text(EL("Workspace.search")))
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("加载示例户型", systemImage: "square.stack.3d.up") { loadSample() }
                         Button("使用说明", systemImage: "questionmark.circle") { showOnboarding = true }
-                        Link(destination: URL(string: "https://github.com/srmming/Shellplan/issues")!) {
+                        Link(destination: URL(string: "https://github.com/3EGY/3Eplan/issues")!) {
                             Label("反馈问题", systemImage: "exclamationmark.bubble")
                         }
-                        Link(destination: URL(string: "https://github.com/srmming/Shellplan")!) {
+                        Link(destination: URL(string: "https://github.com/3EGY/3Eplan")!) {
                             Label("源代码（开源）", systemImage: "chevron.left.forwardslash.chevron.right")
                         }
                     } label: {
@@ -76,8 +91,34 @@ struct ProjectListView: View {
                 showOnboarding = true
             }
         }
+        .sheet(isPresented: $showNewProject, onDismiss: {
+            if pendingScan { pendingScan = false; showScanner = true }
+        }) {
+            NavigationStack {
+                Form {
+                    Section(EL("Workspace.project.name")) {
+                        TextField(EL("Workspace.project.name"), text: $scanName)
+                    }
+                    Text(EL("Workspace.project.name.help")).font(.footnote).foregroundStyle(.secondary)
+                }
+                .navigationTitle(EL("Workspace.new.project"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(EL("Electrical cancel")) { showNewProject = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(EL("Workspace.start.scan")) {
+                            scanName = scanName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            pendingScan = true
+                            showNewProject = false
+                        }.disabled(scanName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }.presentationDetents([.medium])
+        }
         .fullScreenCover(isPresented: $showScanner) {
-            ScanScreen(projectName: defaultProjectName) { output in
+            ScanScreen(projectName: scanName) { output in
                 let project = store.createProject(from: output)
                 showScanner = false
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { path.append(project.id) }
@@ -95,9 +136,11 @@ struct ProjectListView: View {
     private var scanBar: some View {
         VStack(spacing: 8) {
             Button {
-                showScanner = true
+                scanName = defaultProjectName
+                pendingScan = false
+                showNewProject = true
             } label: {
-                Label("开始扫描", systemImage: "viewfinder")
+                Label(EL("Workspace.new.project"), systemImage: "viewfinder")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 6)
@@ -106,6 +149,10 @@ struct ProjectListView: View {
             .controlSize(.large)
             .disabled(!scanSupported)
 
+            Button { loadSample() } label: {
+                Label(EL("Workspace.sample"), systemImage: "square.stack.3d.up")
+                    .frame(maxWidth: .infinity).padding(.vertical, 3)
+            }.buttonStyle(.bordered)
             Text(scanSupported ? String(localized: "一个房间一个房间扫，最后自动拼成全屋") : String(localized: "这台设备没有 LiDAR，不能扫描。可以先从右上角加载示例户型看看效果"))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -118,13 +165,17 @@ struct ProjectListView: View {
     private var defaultProjectName: String {
         let df = DateFormatter()
         df.dateFormat = "MM-dd"
-        return String(localized: "我的户型 \(df.string(from: Date()))")
+        return EL("Workspace.projects") + " " + df.string(from: Date())
     }
 
     private func loadSample() {
         let now = Date()
-        let project = Project(id: UUID(), name: String(localized: "示例户型"), createdAt: now, updatedAt: now, plan: SampleData.plan())
+        let name = String(localized: "示例户型")
+        var plan = SampleData.plan()
+        plan.meta.projectName = name
+        let project = Project(id: UUID(), name: name, createdAt: now, updatedAt: now, plan: plan)
         store.save(project)
+        search = ""
         path.append(project.id)
     }
 }
@@ -144,6 +195,12 @@ private struct ProjectRow: View {
                 Text("\(project.plan.rooms.count) 个房间 · \(Fmt.area(project.plan.totalArea)) ㎡ · 层高 \(String(format: "%.2f", project.plan.maxHeight))m")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
+                if let electrical = project.electrical, !electrical.isEmpty {
+                    HStack(spacing: 12) {
+                        Label("\(electrical.points.count)", systemImage: "bolt.circle")
+                        Label(String(format: "%.1f m", electrical.totalPipeMeters), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
+                    }.font(.caption).foregroundStyle(Color.accentColor)
+                }
                 Text("\(project.updatedAt.formatted(date: .abbreviated, time: .omitted)) · \(project.plan.annotations.count) 条标注 · \(project.photoCount) 张照片")
                     .font(.caption)
                     .foregroundStyle(.tertiary)

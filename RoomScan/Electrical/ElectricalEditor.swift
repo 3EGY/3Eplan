@@ -5,7 +5,8 @@ struct ElectricalEditor: View {
     let onSave: (ElectricalDesign) throws -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var design: ElectricalDesign
-    private let initial: ElectricalDesign
+    @State private var savedDesign: ElectricalDesign
+    @State private var entryPending: Bool
     @State private var history: [ElectricalDesign] = []
     @State private var redo: [ElectricalDesign] = []
     @State private var layers = Set(ElectricalLayer.allCases)
@@ -41,12 +42,23 @@ struct ElectricalEditor: View {
         return copy
     }
 
+    enum Entry { case drawing, quantities }
     enum Mode: String, CaseIterable { case select, point, route, wall
         var title: String { EL("Electrical.mode.\(rawValue)") }
+        var icon: String {
+            switch self {
+            case .select: return "cursorarrow"
+            case .point: return "plus.circle"
+            case .route: return "point.topleft.down.to.point.bottomright.curvepath"
+            case .wall: return "rectangle.split.3x1"
+            }
+        }
     }
-    init(plan: FloorPlanData, design: ElectricalDesign, onSave: @escaping (ElectricalDesign) throws -> Void) {
-        self.plan = plan; self.initial = design; self.onSave = onSave
+    init(plan: FloorPlanData, design: ElectricalDesign, entry: Entry = .drawing, onSave: @escaping (ElectricalDesign) throws -> Void) {
+        self.plan = plan; self.onSave = onSave
         _design = State(initialValue: design)
+        _savedDesign = State(initialValue: design)
+        _entryPending = State(initialValue: entry == .quantities)
     }
     private var draftPath: [Vec2] {
         if let r = reshapingRoute, let a = design.point(r.startId), let b = design.point(r.endId) {
@@ -60,16 +72,19 @@ struct ElectricalEditor: View {
         r.waypoints=ElectricalGeometry.waypoints(start:a.position.xy,vertices:waypoints,end:b.position.xy,orthogonal:orthogonal)
         return r
     }
+    private var hasDraft: Bool { start != nil || editingGeometry }
+    private var hasChanges: Bool { design != savedDesign }
     private var defaultElevation: Double { max(0, plan.maxHeight - 0.15) }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 8) {
-                Picker(EL("Electrical tool"),selection:$mode) {
-                    ForEach(Mode.allCases,id:\.self) { Text($0.title).tag($0) }
-                }.pickerStyle(.segmented).padding(.horizontal).disabled(editingGeometry)
-                toolOptions.padding(.horizontal)
-                drawingOptions.padding(.horizontal)
+                if mode != .select || editingGeometry {
+                    toolOptions.padding(.horizontal)
+                }
+                if mode == .point || mode == .route || editingGeometry {
+                    drawingOptions.padding(.horizontal)
+                }
                 if design.points.contains(where: { p in
                     guard let id = p.wallId else { return false }
                     guard let w = plan.wall(id) else { return true }
@@ -81,38 +96,23 @@ struct ElectricalEditor: View {
                 ElectricalCanvas(plan:plan,design:canvasDesign,layers:layers,draft:draftPath,draftLayer:reshapingRoute?.layer ?? routeLayer, gridStep:gridStep, handles:reshapingRoute == nil ? [] : waypoints, selectedVertex:selectedVertex,onTap:handleTap)
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                 Text(hint).font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(.horizontal)
-                HStack {
-                    Label("\(design.points.count)",systemImage:"mappin.circle")
-                    Spacer()
-                    Label("\(design.routes.count)",systemImage:"point.topleft.down.to.point.bottomright.curvepath")
-                    Spacer()
-                    Text(String(format:"%.2f",design.totalPipeMeters) + " m").monospacedDigit()
-                }.font(.subheadline).padding(.horizontal)
-                HStack {
-                    Button { showList = true } label: { Label(EL("Quantities & elements"),systemImage:"list.bullet.rectangle") }.disabled(editingGeometry)
-                    Spacer()
-                    Button { exportFiles() } label: { Image(systemName:"square.and.arrow.up").accessibilityLabel(EL("Export electrical files")) }.disabled(design.isEmpty || editingGeometry)
-                    Button { showSettings = true } label: { Image(systemName:"gearshape").accessibilityLabel(EL("Route settings")) }.disabled(editingGeometry)
-                    Menu {
-                        ForEach(ElectricalLayer.allCases) { layer in
-                            Toggle(isOn:Binding(get:{layers.contains(layer)},set:{ visible in
-                                if visible { layers.insert(layer) } else { layers.remove(layer) }
-                            })) { Label(layer.title,systemImage:"circle.fill").foregroundStyle(Color(uiColor:layer.ink)) }
-                        }
-                    } label: { Image(systemName:"square.3.layers.3d").accessibilityLabel(EL("Electrical layers")) }.disabled(editingGeometry)
-                }.buttonStyle(.bordered).padding([.horizontal,.bottom])
+                statusStrip
+                bottomTools
             }
             .navigationTitle(EL("Electrical design"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement:.cancellationAction) {
-                    Button(EL("Electrical cancel")) { if design != initial || editingGeometry || start != nil { confirmExit = true } else { dismiss() } }
+                    Button(EL("Electrical close")) { if hasChanges || hasDraft { confirmExit = true } else { dismiss() } }
                 }
                 ToolbarItemGroup(placement:.topBarTrailing) {
-                    Button { undoChange() } label: { Image(systemName:"arrow.uturn.backward") }.disabled(history.isEmpty || editingGeometry).accessibilityLabel(EL("Undo change"))
-                    Button { redoChange() } label: { Image(systemName:"arrow.uturn.forward") }.disabled(redo.isEmpty || editingGeometry).accessibilityLabel(EL("Redo change"))
-                    Button(EL("Electrical save")) { guard start == nil && !editingGeometry else { message = EL("Complete or clear the route draft before saving"); return }; do { try onSave(design); dismiss() } catch { message = EL("Could not save electrical design") + "\n" + error.localizedDescription } }.fontWeight(.semibold)
+                    Button { undoChange() } label: { Image(systemName:"arrow.uturn.backward") }.disabled(history.isEmpty || hasDraft).accessibilityLabel(EL("Undo change"))
+                    Button { redoChange() } label: { Image(systemName:"arrow.uturn.forward") }.disabled(redo.isEmpty || hasDraft).accessibilityLabel(EL("Redo change"))
+                    Button(EL("Electrical save")) { saveDesign() }.fontWeight(.semibold).disabled(!hasChanges || hasDraft)
                 }
+            }
+            .onAppear {
+                if entryPending { entryPending = false; showList = true }
             }
             .onChange(of:mode) { _,_ in clearRoute() }
             .onChange(of:routeLayer) { _,_ in clearRoute(); layers.insert(routeLayer) }
@@ -143,6 +143,9 @@ struct ElectricalEditor: View {
                 ElectricalSettingsView(design:design,onSave:{ length,bends in change { $0.maxRunMeters=length; $0.maxBends=bends };showSettings=false })
             }
             .confirmationDialog(EL("Discard unsaved electrical changes?"),isPresented:$confirmExit,titleVisibility:.visible) {
+                if hasChanges && !hasDraft {
+                    Button(EL("Workspace.save.close")) { if saveDesign() { dismiss() } }
+                }
                 Button(EL("Discard changes"),role:.destructive) { dismiss() }
                 Button(EL("Electrical cancel"),role:.cancel) {}
             }
@@ -151,6 +154,59 @@ struct ElectricalEditor: View {
     }
     @State private var pendingPoint: ElectricalPoint?
     @State private var pendingRoute: ElectricalRoute?
+
+    @discardableResult private func saveDesign() -> Bool {
+        guard !hasDraft else { message = EL("Complete or clear the route draft before saving"); return false }
+        do { try onSave(design); savedDesign = design; return true }
+        catch { message = EL("Could not save electrical design") + "\n" + error.localizedDescription; return false }
+    }
+
+    private var statusStrip: some View {
+        HStack(spacing: 8) {
+            Label("\(design.points.count)",systemImage:"mappin.circle").accessibilityLabel(EL("Workspace.points") + " \(design.points.count)")
+            Spacer(minLength: 2)
+            Label("\(design.routes.count)",systemImage:"point.topleft.down.to.point.bottomright.curvepath").accessibilityLabel(EL("Workspace.routes") + " \(design.routes.count)")
+            Spacer(minLength: 2)
+            Text(String(format:"%.2f m",design.totalPipeMeters)).monospacedDigit()
+            Spacer(minLength: 2)
+            Label(EL(hasChanges || hasDraft ? "Workspace.unsaved" : "Workspace.saved"),systemImage:hasChanges || hasDraft ? "circle.dashed" : "checkmark.circle")
+                .foregroundStyle(hasChanges || hasDraft ? Color.orange : Color.secondary).lineLimit(1).minimumScaleFactor(0.75)
+        }.font(.caption).padding(.horizontal, 12).padding(.vertical, 6)
+    }
+
+    private var bottomTools: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 4) {
+                ForEach(Mode.allCases,id:\.self) { item in
+                    Button { mode = item } label: {
+                        VStack(spacing: 4) {
+                            Image(systemName: item.icon).font(.title3)
+                            Text(item.title).font(.caption2).lineLimit(1).minimumScaleFactor(0.65)
+                        }.frame(maxWidth: .infinity, minHeight: 50)
+                            .foregroundStyle(mode == item ? Color.accentColor : Color.primary)
+                            .background(mode == item ? Color.accentColor.opacity(0.13) : Color.clear, in: RoundedRectangle(cornerRadius: 10))
+                    }.buttonStyle(.plain).accessibilityAddTraits(mode == item ? .isSelected : [])
+                }
+            }.disabled(hasDraft)
+            Divider()
+            HStack(spacing: 12) {
+                Button { showList = true } label: { Label(EL("Workspace.quantities"),systemImage:"list.bullet.rectangle") }
+                Spacer(minLength: 0)
+                Menu {
+                    ForEach(ElectricalLayer.allCases) { layer in
+                        Toggle(isOn:Binding(get:{layers.contains(layer)},set:{ visible in
+                            if visible { layers.insert(layer) } else { layers.remove(layer) }
+                        })) { Label(layer.title,systemImage:"circle.fill").foregroundStyle(Color(uiColor:layer.ink)) }
+                    }
+                } label: { Label(EL("Workspace.layers"),systemImage:"square.3.layers.3d") }
+                Spacer(minLength: 0)
+                Menu {
+                    Button { exportFiles() } label: { Label(EL("Export electrical files"),systemImage:"square.and.arrow.up") }.disabled(design.isEmpty)
+                    Button { showSettings = true } label: { Label(EL("Route settings"),systemImage:"gearshape") }
+                } label: { Image(systemName:"ellipsis.circle").font(.title3).accessibilityLabel(EL("Workspace.more")) }
+            }.font(.subheadline).disabled(hasDraft)
+        }.padding(.horizontal, 12).padding(.vertical, 8).background(.bar)
+    }
 
     @ViewBuilder private var toolOptions: some View {
         if let p = movingPoint {
@@ -193,7 +249,7 @@ struct ElectricalEditor: View {
             Picker(EL("Element type"),selection:$kind) { ForEach(ElectricalKind.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu)
         case .route:
             HStack {
-                Picker(EL("Electrical layer"),selection:$routeLayer) { ForEach(ElectricalLayer.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu)
+                Picker(EL("Electrical layer"),selection:$routeLayer) { ForEach(ElectricalLayer.allCases) { Text($0.title).tag($0) } }.pickerStyle(.menu).disabled(start != nil)
                 Spacer()
                 if start != nil {
                     Button { if !waypoints.isEmpty { waypoints.removeLast() } else { clearRoute() } } label: { Image(systemName:"delete.left") }.accessibilityLabel(EL("Remove last vertex"))

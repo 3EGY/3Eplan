@@ -82,7 +82,7 @@ enum GLBExporter {
              "pbrMetallicRoughness": ["baseColorFactor": [c, c, c, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.85]]
         }
         let json: [String: Any] = [
-            "asset": ["version": "2.0", "generator": "Shellplan / AI 装修底图"],
+            "asset": ["version": "2.0", "generator": "3Eplan"],
             "scene": 0,
             "scenes": [["name": plan.meta.projectName, "nodes": Array(nodes.indices)]],
             "nodes": nodes,

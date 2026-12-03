@@ -29,7 +29,8 @@ targets:
     info:
       path: RoomScan/Info.plist
       properties:
-        CFBundleDisplayName: AI 装修底图
+        CFBundleDisplayName: 3Eplan
+        CFBundleName: 3Eplan
         CFBundleDevelopmentRegion: $(DEVELOPMENT_LANGUAGE)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)

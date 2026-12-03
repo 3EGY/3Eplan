@@ -20,6 +20,7 @@ struct OnboardingView: View {
              text: "扫描时手机拿稳就会自动拍照，并记下拍摄的位置和朝向。想拍清楚的细节，点「这里拍照」。"),
         Page(icon: "ruler", title: "白模和尺寸自动标好",
              text: "墙长、层高、门窗尺寸都会标出来。可以测距、加备注和照片；用卷尺量过的墙，可以填上实测值。"),
+        Page(icon: "bolt.circle", title: "Workspace.onboard.title", text: "Workspace.onboard.help"),
         Page(icon: "square.and.arrow.up", title: "一键导出给 AI",
              text: "打包白模（OBJ / USD）、尺寸平面图、照片和 Blender 重建脚本，发到电脑上交给 AI 做室内设计。"),
     ]
@@ -30,6 +31,7 @@ struct OnboardingView: View {
                 ForEach(pages.indices, id: \.self) { i in
                     VStack(spacing: 20) {
                         Spacer()
+                        Text(verbatim: "3Eplan").font(.headline).environment(\.layoutDirection, .leftToRight)
                         Image(systemName: pages[i].icon)
                             .font(.system(size: 64, weight: .regular))
                             .foregroundStyle(Color.accentColor)

@@ -8,37 +8,37 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 装修底图"
+            "value": "3Eplan"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "AI 裝修底圖"
+            "value": "3Eplan"
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shellplan"
+            "value": "3Eplan"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shellplan"
+            "value": "3Eplan"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shellplan"
+            "value": "3Eplan"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shellplan – مخطط المنزل"
+            "value": "3Eplan"
           }
         }
       }
@@ -121,6 +121,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "تُرفق الصور التي تختارها من مكتبة الصور بملاحظاتك."
+          }
+        }
+      }
+    },
+    "CFBundleName": {
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3Eplan"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3Eplan"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3Eplan"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3Eplan"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3Eplan"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3Eplan"
           }
         }
       }

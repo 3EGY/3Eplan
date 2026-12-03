@@ -9,6 +9,15 @@ final class ArabicLocalizationTests: XCTestCase {
         XCTAssertEqual(bundle.localizedString(forKey: "取消", value: nil, table: nil), "إلغاء")
     }
 
+    func testBrandInAllBundledLanguages() throws {
+        for language in ["ar", "en", "es", "ja", "zh-Hans", "zh-Hant"] {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: language, ofType: "lproj"))
+            let bundle = try XCTUnwrap(Bundle(path: path))
+            XCTAssertEqual(bundle.localizedString(forKey: "CFBundleDisplayName", value: nil, table: "InfoPlist"), "3Eplan", language)
+            XCTAssertEqual(bundle.localizedString(forKey: "CFBundleName", value: nil, table: "InfoPlist"), "3Eplan", language)
+        }
+    }
+
     func testArabicExportGuide() {
         let result = ExportPackager.readme(SampleData.plan(), chinese: false, arabic: true)
         XCTAssertTrue(result.contains("الإحداثيات والوحدات"))

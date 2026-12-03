@@ -35,6 +35,8 @@ struct ProjectDetailView: View {
     @State private var editingAnnotation: FloorPlanData.Annotation?
     @State private var showExport = false
     @State private var showElectrical = false
+    @State private var electricalEntry: ElectricalEditor.Entry = .drawing
+    @State private var showOverview = true
 
     @State private var showMeasuredAlert = false
     @State private var measuredInput = ""
@@ -44,6 +46,7 @@ struct ProjectDetailView: View {
 
     init(project: Project) {
         _project = State(initialValue: project)
+        if DemoMode.screen != nil { _showOverview = State(initialValue: false) }
         switch DemoMode.screen {
         case "model": _selectedRoomId = State(initialValue: project.plan.rooms.first?.id)
         case "plan", "door": _mode = State(initialValue: .plan)
@@ -61,37 +64,17 @@ struct ProjectDetailView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("视图", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.title) }
-            }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            .padding(.top, 8)
-
-            roomChips
-
-            ZStack(alignment: .bottom) {
-                switch mode {
-                case .model:
-                    ModelViewer(plan: plan, options: viewOptions, onTap: handleHit)
-                case .plan:
-                    FloorPlanView(plan: plan, highlightRoomId: selectedRoomId, selectedOpeningId: editingOpening?.id,
-                                  selectedWallId: selectedWallId, selectedColumnId: editingColumn?.id, onTap: handlePlanHit)
-                }
-                VStack(spacing: 8) {
-                    if let hint { hintBubble(hint) }
-                    if let wall = selectedWall { wallCard(wall) }
-                }
-                .padding()
-            }
-
-            if mode == .model { toolBar } else { planBar }
+            HStack(spacing: 10) {
+                workspaceTab(EL("Workspace.overview"), icon: "square.grid.2x2", selected: showOverview) { showOverview = true }
+                workspaceTab(EL("Workspace.survey"), icon: "ruler", selected: !showOverview) { showOverview = false }
+            }.padding(.horizontal).padding(.vertical, 8)
+            if showOverview { overview } else { surveyView }
         }
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { showElectrical = true } label: {
+                Button { openElectrical(.drawing) } label: {
                     Image(systemName: "bolt.circle").accessibilityLabel(EL("Electrical design"))
                 }
             }
@@ -108,12 +91,12 @@ struct ProjectDetailView: View {
                     }
                     Button("导出给 AI", systemImage: "square.and.arrow.up") { showExport = true }
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    Image(systemName: "ellipsis.circle")
                 }
             }
         }
         .fullScreenCover(isPresented: $showElectrical) {
-            ElectricalEditor(plan: plan, design: project.electrical ?? ElectricalDesign()) { design in
+            ElectricalEditor(plan: plan, design: project.electrical ?? ElectricalDesign(), entry: electricalEntry) { design in
                 var updated = project
                 updated.electrical = design
                 updated.updatedAt = Date()
@@ -199,6 +182,103 @@ struct ProjectDetailView: View {
             measureStart = nil
             selectedWallId = nil
         }
+    }
+
+    private var surveyView: some View {
+        VStack(spacing: 0) {
+            Picker("视图", selection: $mode) {
+                ForEach(Mode.allCases, id: \.self) { Text($0.title) }
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal)
+            .padding(.top, 8)
+
+            roomChips
+
+            ZStack(alignment: .bottom) {
+                switch mode {
+                case .model:
+                    ModelViewer(plan: plan, options: viewOptions, onTap: handleHit)
+                case .plan:
+                    FloorPlanView(plan: plan, highlightRoomId: selectedRoomId, selectedOpeningId: editingOpening?.id,
+                                  selectedWallId: selectedWallId, selectedColumnId: editingColumn?.id, onTap: handlePlanHit)
+                }
+                VStack(spacing: 8) {
+                    if let hint { hintBubble(hint) }
+                    if let wall = selectedWall { wallCard(wall) }
+                }
+                .padding()
+            }
+
+            if mode == .model { toolBar } else { planBar }
+        }
+    }
+
+    private var overview: some View {
+        let design = project.electrical ?? ElectricalDesign()
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack(spacing: 8) {
+                    metric(EL("Workspace.rooms"), value: String(plan.rooms.count), icon: "square.split.2x2")
+                    metric(EL("Workspace.area"), value: Fmt.area(plan.totalArea) + " m²", icon: "ruler")
+                    metric(EL("Workspace.photos"), value: String(project.photoCount), icon: "camera")
+                }
+                Text(EL("Workspace.workflow")).font(.headline)
+                workflowRow(EL("Workspace.survey"), detail: EL("Workspace.survey.help"), icon: "cube.transparent", color: .blue) { showOverview = false }
+                workflowRow(EL("Workspace.electricity"), detail: EL("Workspace.electricity.help"), icon: "bolt.circle", color: .orange) { openElectrical(.drawing) }
+                HStack(spacing: 8) {
+                    metric(EL("Workspace.points"), value: String(design.points.count), icon: "mappin.circle")
+                    metric(EL("Workspace.routes"), value: String(design.routes.count), icon: "point.topleft.down.to.point.bottomright.curvepath")
+                    metric(EL("Workspace.conduit"), value: String(format: "%.1f m", design.totalPipeMeters), icon: "ruler")
+                }
+                if design.routes.contains(where: { design.warning($0) }) {
+                    Label(EL("Workspace.review"), systemImage: "exclamationmark.triangle")
+                        .font(.footnote).foregroundStyle(.orange)
+                }
+                workflowRow(EL("Workspace.quantities"), detail: EL("Workspace.quantities.help"), icon: "list.bullet.rectangle", color: .teal) { openElectrical(.quantities) }
+                workflowRow(EL("Workspace.photos"), detail: EL("Workspace.photos.help"), icon: "photo.on.rectangle", color: .indigo) { showGallery = true }
+                workflowRow(EL("Workspace.export"), detail: EL("Workspace.export.help"), icon: "square.and.arrow.up", color: .blue) { showExport = true }
+            }.padding()
+        }.background(Color(.systemGroupedBackground))
+    }
+
+    private func openElectrical(_ entry: ElectricalEditor.Entry) {
+        electricalEntry = entry
+        showElectrical = true
+    }
+
+    private func workspaceTab(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon).font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 40)
+                .foregroundStyle(selected ? Color.accentColor : Color.secondary)
+                .background(selected ? Color.accentColor.opacity(0.13) : Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func metric(_ title: String, value: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Image(systemName: icon).foregroundStyle(Color.accentColor).font(.caption)
+            Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func workflowRow(_ title: String, detail: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.title2).foregroundStyle(color)
+                    .frame(width: 46, height: 46).background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.headline).foregroundStyle(.primary)
+                    Text(detail).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.forward").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14))
+        }.buttonStyle(.plain)
     }
 
     // MARK: - 房间切换

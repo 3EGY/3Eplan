@@ -10,7 +10,7 @@ enum USDAExporter {
             defaultPrim = "Whitebox"
             metersPerUnit = 1
             upAxis = "Z"
-            doc = "Shellplan whitebox: \(plan.meta.projectName.replacingOccurrences(of: "\"", with: "'"))"
+            doc = "3Eplan whitebox: \(plan.meta.projectName.replacingOccurrences(of: "\"", with: "'"))"
         )
 
         def Xform "Whitebox"
