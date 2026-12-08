@@ -16,6 +16,11 @@ enum Geo {
 
     static func ensureCCW(_ p: [Vec2]) -> [Vec2] { signedArea(p) < 0 ? p.reversed() : p }
 
+    static func perimeter(_ p: [Vec2]) -> Double {
+        guard p.count > 1 else { return 0 }
+        return zip(p, p.dropFirst() + [p[0]]).reduce(0) { $0 + ($1.1 - $1.0).length }
+    }
+
     static func centroid(_ p: [Vec2]) -> Vec2 {
         guard !p.isEmpty else { return Vec2(0, 0) }
         let a = signedArea(p)

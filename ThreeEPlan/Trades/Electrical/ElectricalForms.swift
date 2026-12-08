@@ -163,7 +163,7 @@ struct ElectricalWallView:View {
                     }.contentShape(Rectangle()).onTapGesture { p in
                         guard rect.contains(p) else{return}
                         let raw = Vec2(Double((p.x-rect.minX)/scale),Double((rect.maxY-p.y)/scale))
-                        let snapped=ElectricalGeometry.grid(raw,step:gridStep)
+                        let snapped=PlanGeometry.grid(raw,step:gridStep)
                         onPick(min(max(snapped.x,0),length),min(max(snapped.y,0),height))
                     }.environment(\.layoutDirection,.leftToRight)
                 }.background(Color.white)

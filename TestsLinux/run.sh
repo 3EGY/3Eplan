@@ -12,13 +12,18 @@ enum DeviceInfo { static let model = "Test"; static let appVersion = "1" }
 SWIFT
 
 swiftc \
+  ThreeEPlan/Core/Model/AppText.swift \
+  ThreeEPlan/Core/Model/Catalog.swift \
   ThreeEPlan/Core/Model/FloorPlanData.swift \
+  ThreeEPlan/Core/Model/PlacementEngine.swift \
   ThreeEPlan/Core/Model/Project.swift \
+  ThreeEPlan/Core/Model/Takeoff.swift \
+  ThreeEPlan/Core/Model/TradeDesign.swift \
+  ThreeEPlan/Core/Model/TradeSettings.swift \
   ThreeEPlan/Core/Geometry/Geo.swift \
+  ThreeEPlan/Core/Geometry/PlanGeometry.swift \
   ThreeEPlan/Core/Geometry/WallCleanup.swift \
   ThreeEPlan/Core/Geometry/WhiteboxBuilder.swift \
-  ThreeEPlan/Trades/Electrical/ElectricalDesign.swift \
-  ThreeEPlan/Trades/Electrical/ElectricalGeometry.swift \
   "$tmp/DeviceInfoStub.swift" \
   TestsLinux/main.swift \
   -o "$tmp/test"

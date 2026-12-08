@@ -62,14 +62,14 @@ struct ElectricalEditor: View {
     }
     private var draftPath: [Vec2] {
         if let r = reshapingRoute, let a = design.point(r.startId), let b = design.point(r.endId) {
-            return ElectricalGeometry.path([a.position.xy] + waypoints + [b.position.xy], orthogonal: orthogonal)
+            return PlanGeometry.path([a.position.xy] + waypoints + [b.position.xy], orthogonal: orthogonal)
         }
         guard let id = start, let a = design.point(id) else { return [] }
-        return ElectricalGeometry.path([a.position.xy] + waypoints, orthogonal: orthogonal)
+        return PlanGeometry.path([a.position.xy] + waypoints, orthogonal: orthogonal)
     }
     private var reshapedPreview: ElectricalRoute? {
         guard var r=reshapingRoute, let a=design.point(r.startId), let b=design.point(r.endId) else {return nil}
-        r.waypoints=ElectricalGeometry.waypoints(start:a.position.xy,vertices:waypoints,end:b.position.xy,orthogonal:orthogonal)
+        r.waypoints=PlanGeometry.waypoints(start:a.position.xy,vertices:waypoints,end:b.position.xy,orthogonal:orthogonal)
         return r
     }
     private var hasDraft: Bool { start != nil || editingGeometry }
@@ -306,10 +306,10 @@ struct ElectricalEditor: View {
         clearRoute();routeDraft=r
     }
     private func gridPosition(_ p: Vec2) -> Vec2 {
-        ElectricalGeometry.clamp(ElectricalGeometry.grid(p,step:gridStep),bounds:plan.bounds)
+        PlanGeometry.clamp(PlanGeometry.grid(p,step:gridStep),bounds:plan.bounds)
     }
     private func placedPosition(_ p: Vec2, kind: ElectricalKind, nearWall: FloorPlanData.Wall?) -> (Vec2,FloorPlanData.Wall?) {
-        if snapWalls, kind.wallMounted, let wall=nearWall { return (ElectricalGeometry.project(p,onto:wall,step:gridStep),wall) }
+        if snapWalls, kind.wallMounted, let wall=nearWall { return (PlanGeometry.project(p,onto:wall,step:gridStep),wall) }
         return (gridPosition(p),nil)
     }
     private func move(_ point: ElectricalPoint, to p: Vec2, wall: FloorPlanData.Wall?) -> ElectricalPoint {
@@ -327,7 +327,7 @@ struct ElectricalEditor: View {
     }
     private func handleTap(_ p:Vec2,_ tolerance:Double) {
         let nearest = design.points.filter { layers.contains($0.layer) && ($0.position.xy-p).length <= tolerance }.min { ($0.position.xy-p).length < ($1.position.xy-p).length }
-        let nearWall = ElectricalGeometry.nearestWall(p,in:plan.walls,tolerance:tolerance)
+        let nearWall = PlanGeometry.nearestWall(p,in:plan.walls,tolerance:tolerance)
         let bounds = plan.bounds
         let inBounds = p.x >= bounds.min.x-0.1 && p.x <= bounds.max.x+0.1 && p.y >= bounds.min.y-0.1 && p.y <= bounds.max.y+0.1
         if let point=movingPoint {
@@ -363,7 +363,7 @@ struct ElectricalEditor: View {
             if let nearest {
                 if let start,let a=design.point(start) {
                     guard design.canConnect(a,nearest,layer:routeLayer) else { message=EL("Choose a different point in the same system");return }
-                    routeDraft=ElectricalRoute(code:design.newRouteCode(),layer:routeLayer,startId:a.id,endId:nearest.id,waypoints:ElectricalGeometry.waypoints(start:a.position.xy,vertices:waypoints,end:nearest.position.xy,orthogonal:orthogonal),elevation:defaultElevation,diameterMM:20)
+                    routeDraft=ElectricalRoute(code:design.newRouteCode(),layer:routeLayer,startId:a.id,endId:nearest.id,waypoints:PlanGeometry.waypoints(start:a.position.xy,vertices:waypoints,end:nearest.position.xy,orthogonal:orthogonal),elevation:defaultElevation,diameterMM:20)
                 } else {
                     guard nearest.layer == routeLayer || (nearest.kind == .panel && !routeLayer.isLowVoltage && !nearest.layer.isLowVoltage) else { message=EL("Choose a point in the selected system");return }
                     start=nearest.id

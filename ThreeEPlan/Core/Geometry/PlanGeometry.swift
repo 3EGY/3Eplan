@@ -1,7 +1,7 @@
 import Foundation
 
 // Pure geometry in metres. No view coordinates or UIKit dependencies.
-enum ElectricalGeometry {
+enum PlanGeometry {
     static func grid(_ p: Vec2, step: Double) -> Vec2 {
         guard step.isFinite, step > 0 else { return p }
         return Vec2((p.x / step).rounded() * step, (p.y / step).rounded() * step)
