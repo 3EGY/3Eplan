@@ -13,6 +13,8 @@ struct ViewOptions: Equatable {
     var selectedColumnId: String?
     /// The ceiling is translucent in the 3D viewer and opaque when rendering AI images
     var ceilingOpacity: CGFloat = 0.55
+    /// Trade elements drawn in the model (empty = none)
+    var items: [PlanItem] = []
 }
 
 extension Vec3 {
@@ -81,6 +83,10 @@ enum SceneBuilder {
             addDimensionLabels(root, plan: plan, options: options)
         }
 
+        if !options.items.isEmpty {
+            addItems(root, plan: plan, items: options.items, roomFilter: options.selectedRoomId)
+        }
+
         if options.includeAnnotations && options.showPhotos {
             addSitePhotos(root, plan: plan, roomFilter: options.selectedRoomId)
         }
@@ -93,6 +99,36 @@ enum SceneBuilder {
                 s.position = p.scn
                 root.addChildNode(s)
             }
+        }
+    }
+
+    // MARK: - Trade elements
+
+    /// Furniture and floor fixtures as translucent boxes; wall and ceiling points as small coloured markers.
+    private static func addItems(_ root: SCNNode, plan: FloorPlanData, items: [PlanItem], roomFilter: String?) {
+        for item in items where roomFilter == nil || item.roomId == roomFilter {
+            let color = item.ink
+            let node: SCNNode
+            if item.catalog.mount == .floor {
+                let s = item.resolvedSize
+                let box = SCNBox(width: CGFloat(s.x), height: CGFloat(s.y), length: CGFloat(s.z), chamferRadius: 0.015)
+                box.firstMaterial = material(color.withAlphaComponent(0.55))
+                node = SCNNode(geometry: box)
+                node.position = SCNVector3(Float(item.position.x), Float(item.position.y), Float(s.z / 2))
+                node.eulerAngles.z = Float(item.rotation * .pi / 180)
+            } else {
+                let marker = SCNBox(width: 0.09, height: 0.09, length: 0.09, chamferRadius: 0.02)
+                marker.firstMaterial = flatMaterial(color)
+                node = SCNNode(geometry: marker)
+                node.position = item.position.scn
+                if let id = item.wallId, let wall = plan.wall(id) {
+                    // Sit on the wall face, facing into the room
+                    node.eulerAngles.z = Float(atan2(wall.direction.y, wall.direction.x))
+                }
+            }
+            node.name = "item:\(item.id.uuidString)"
+            node.categoryBitMask = labelCategory
+            root.addChildNode(node)
         }
     }
 

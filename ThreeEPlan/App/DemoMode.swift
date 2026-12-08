@@ -36,7 +36,8 @@ enum DemoMode {
         var home = full
         home.meta.projectName = homeName
         return [
-            Project(id: UUID(), name: homeName, createdAt: base, updatedAt: base.addingTimeInterval(3 * 86_400), plan: home),
+            Project(id: UUID(), name: homeName, createdAt: base, updatedAt: base.addingTimeInterval(3 * 86_400), plan: home,
+                    design: SampleData.design(for: home)),
             Project(id: UUID(), name: studioName, createdAt: base, updatedAt: base.addingTimeInterval(2 * 86_400),
                     plan: subset(["R1"], name: studioName)),
             Project(id: UUID(), name: bathName, createdAt: base, updatedAt: base.addingTimeInterval(86_400),

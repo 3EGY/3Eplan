@@ -13,8 +13,8 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "5"
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: "6"
 targets:
   ThreeEPlan:
     type: application
@@ -33,7 +33,7 @@ targets:
         CFBundleDevelopmentRegion: $(DEVELOPMENT_LANGUAGE)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: The camera is used to scan rooms with LiDAR and to take photos for your notes.
+        NSCameraUsageDescription: The camera is used to scan rooms with LiDAR, to record sockets, switches and fixtures at their real position, and to take photos for your notes.
         NSPhotoLibraryUsageDescription: Photos you choose from your library are attached to your notes.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true

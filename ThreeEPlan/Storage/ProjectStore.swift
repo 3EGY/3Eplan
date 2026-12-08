@@ -72,10 +72,15 @@ final class ProjectStore: ObservableObject {
         if fm.fileExists(atPath: srcUSDZ.path) {
             try? fm.moveItem(at: srcUSDZ, to: dir.appendingPathComponent("roomplan_original.usdz"))
         }
+        if let map = output.spatial?.worldMapFile {
+            let src = output.workDir.appendingPathComponent(map)
+            if fm.fileExists(atPath: src.path) { try? fm.moveItem(at: src, to: dir.appendingPathComponent(map)) }
+        }
         try? fm.removeItem(at: output.workDir)
 
         let now = Date()
-        let project = Project(id: id, name: output.plan.meta.projectName, createdAt: now, updatedAt: now, plan: output.plan)
+        let project = Project(id: id, name: output.plan.meta.projectName, createdAt: now, updatedAt: now, plan: output.plan,
+                              design: output.design, spatial: output.spatial)
         save(project)
         return project
     }

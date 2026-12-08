@@ -2,6 +2,74 @@ import Foundation
 
 /// Sample plan: living room + master bedroom + bathroom. Used on devices without LiDAR, in the simulator and in unit tests.
 enum SampleData {
+    /// Elements of every trade for the sample plan, placed with the same rules as the editor.
+    static func design(for plan: FloorPlanData) -> TradeDesign {
+        var d = TradeDesign()
+        let s = TradeSettings()
+
+        @discardableResult
+        func onWall(_ type: String, _ wallId: String, _ offset: Double, _ status: ItemStatus = .proposed, height: Double? = nil) -> PlanItem? {
+            guard let wall = plan.wall(wallId) else { return nil }
+            var (draft, question) = PlacementEngine.begin(typeId: type, status: status, wall: wall, tapOffset: offset, tapHeight: height,
+                                                          design: d, plan: plan, settings: s, source: "sample")
+            if let q = question, case .nearDoor = q {
+                (draft, question) = PlacementEngine.answerDoor(draft, snap: true, question: q, wall: wall, design: d, settings: s)
+            }
+            if let q = question, case .socketNearSwitch(let id, _) = q, let sw = d.item(id) {
+                draft = PlacementEngine.answerSocket(draft, action: .shiftRight, switchItem: sw, wall: wall, settings: s)
+            }
+            guard case .success(let item) = PlacementEngine.finalize(draft, design: d, plan: plan, settings: s) else { return nil }
+            PlacementEngine.commit(item, into: &d, partner: draft.groupWith)
+            return item
+        }
+
+        func free(_ type: String, _ p: Vec2, _ status: ItemStatus = .proposed, rotation: Double = 0) {
+            var item = PlacementEngine.makeFreeItem(typeId: type, status: status, at: p, design: d, plan: plan, source: "sample")
+            item.rotation = rotation
+            d.put(item)
+        }
+
+        // Living room: switch beside the door, sockets, TV point, split AC, panel and a 2×2 spot grid
+        onWall("el.sw2", "W02", 2.3)
+        let socket = onWall("el.so2", "W01", 0.7)
+        onWall("el.so1", "W01", 3.6, .existing, height: 0.35)
+        onWall("el.tv", "W04", 2.5)
+        onWall("el.so2", "W04", 2.9)
+        onWall("el.acsplit", "W03", 1.4)
+        let panel = onWall("el.db", "W04", 3.3)
+        if let room = plan.room("R1") {
+            for p in PlacementEngine.lightGrid(room: room, rows: 2, columns: 2, angle: 0) { free("el.lspot", p) }
+        }
+        free("fu.sofa", Vec2(2.1, 3.05), .existing, rotation: 180)
+        free("fu.coffeetable", Vec2(2.1, 2.1))
+        free("cp.tvunit", Vec2(0.3, 2.5), .proposed, rotation: 90)
+
+        // Bedroom
+        onWall("el.sw1", "W07", 2.0)
+        onWall("el.so1", "W06", 0.8)
+        onWall("el.so1", "W06", 2.8)
+        free("el.lceil", Vec2(5.8, 1.8))
+        free("fu.bed", Vec2(6.4, 1.8), .proposed, rotation: 90)
+        free("cp.wardrobe", Vec2(5.0, 3.3))
+
+        // Bathroom
+        free("pl.wc", Vec2(0.45, 5.15), .existing)
+        onWall("pl.basin", "W08", 0.6, .existing)
+        onWall("pl.heater", "W10", 0.6)
+        onWall("pl.cold", "W08", 1.4)
+        free("pl.floordrain", Vec2(0.9, 4.6))
+
+        if let panel, let socket {
+            d.put(TradeRoute(code: d.newRouteCode(for: .power), layer: .power, startId: panel.id, endId: socket.id,
+                             waypoints: [Vec2(0.15, 0.15)], elevation: 2.55, diameterMM: 20))
+        }
+
+        d.put(RoomFinish(roomId: "R1", walls: "fin.plastic", ceiling: "fin.ceilpaint", floor: "fin.floortile"))
+        d.put(RoomFinish(roomId: "R2", walls: "fin.plastic", ceiling: "fin.gypsum", floor: "fin.parquet"))
+        d.put(RoomFinish(roomId: "R3", walls: "fin.walltile", ceiling: "fin.ceilpaint", floor: "fin.floortile"))
+        return d
+    }
+
     static func plan() -> FloorPlanData {
         typealias W = FloorPlanData.Wall
         func wall(_ id: String, _ rooms: [String], _ a: Vec2, _ b: Vec2) -> W {

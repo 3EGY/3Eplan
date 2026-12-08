@@ -13,20 +13,28 @@ struct PendingPhoto {
     var createdAt: Date
 }
 
+/// Result of a scan: the plan, the furniture and fixtures RoomPlan recognised (as existing elements)
+/// and the floor height that links the plan to the AR session.
+struct ScanResult {
+    var plan: FloorPlanData
+    var design: TradeDesign
+    var floorY: Double
+}
+
 /// RoomPlan CapturedStructure / CapturedRoom → FloorPlanData.
 /// ARKit is Y up; everything is converted to Z up here: (x, y, z)ᴬᴿ → (x, -z, y - floor height)
 enum RoomPlanAdapter {
     static let defaultWallThickness = 0.12
 
     static func makePlan(structure: CapturedStructure, scannedRooms: [CapturedRoom], roomNames: [String],
-                         photos: [PendingPhoto], projectName: String) -> FloorPlanData {
+                         photos: [PendingPhoto], projectName: String) -> ScanResult {
         let rooms = structure.rooms.count == scannedRooms.count ? structure.rooms : scannedRooms
         return make(walls: structure.walls, doors: structure.doors, windows: structure.windows,
                     openings: structure.openings, objects: structure.objects, rooms: rooms,
                     roomNames: roomNames, photos: photos, projectName: projectName)
     }
 
-    static func makePlan(room: CapturedRoom, roomName: String, photos: [PendingPhoto], projectName: String) -> FloorPlanData {
+    static func makePlan(room: CapturedRoom, roomName: String, photos: [PendingPhoto], projectName: String) -> ScanResult {
         make(walls: room.walls, doors: room.doors, windows: room.windows, openings: room.openings,
              objects: room.objects, rooms: [room], roomNames: [roomName], photos: photos, projectName: projectName)
     }
@@ -62,7 +70,7 @@ enum RoomPlanAdapter {
 
     private static func make(walls: [CapturedRoom.Surface], doors: [CapturedRoom.Surface], windows: [CapturedRoom.Surface],
                              openings: [CapturedRoom.Surface], objects: [CapturedRoom.Object], rooms: [CapturedRoom],
-                             roomNames: [String], photos: [PendingPhoto], projectName: String) -> FloorPlanData {
+                             roomNames: [String], photos: [PendingPhoto], projectName: String) -> ScanResult {
         let floorY = walls.map { $0.transform.columns.3.y - $0.dimensions.y / 2 }.min() ?? 0
 
         func conv(_ p: simd_float3) -> Vec3 { Vec3(Double(p.x), Double(-p.z), Double(p.y - floorY)) }
@@ -180,13 +188,77 @@ enum RoomPlanAdapter {
             }
         }
 
-        // Furniture and fixtures are dropped (recognition is error-prone and the whitebox doesn't need them); only walls, openings and columns are kept
+        // The whitebox keeps only walls, openings and columns; recognised furniture and fixtures
+        // become existing elements of the furnishing and plumbing trades, which the user can review.
         var plan = FloorPlanData(schemaVersion: 1, meta: .make(projectName: projectName), rooms: planRooms,
                                  walls: planWalls, openings: planOpenings, fixtures: [], annotations: annotations,
                                  sitePhotos: sitePhotos)
         plan.recomputeDerived()
         WallCleanup.run(&plan)
-        return plan
+        let design = scannedItems(objects, plan: plan, conv: { conv(position($0)) })
+        return ScanResult(plan: plan, design: design, floorY: Double(floorY))
+    }
+
+    /// RoomPlan objects → existing elements. Wall-hung fixtures (basins, sinks) are attached to the nearest wall.
+    private static func scannedItems(_ objects: [CapturedRoom.Object], plan: FloorPlanData,
+                                     conv: (simd_float4x4) -> Vec3) -> TradeDesign {
+        var design = TradeDesign()
+        let wet = Set(objects.compactMap { o -> String? in
+            let key = objectKey(o.category)
+            guard key == "toilet" || key == "bathtub" else { return nil }
+            let c = conv(o.transform)
+            return plan.rooms.first { Geo.pointInPolygon(c.xy, $0.floorPolygon) }?.id
+        })
+        for o in objects {
+            let key = objectKey(o.category)
+            let c = conv(o.transform)
+            let roomId = plan.rooms.first { Geo.pointInPolygon(c.xy, $0.floorPolygon) }?.id
+            let bathroom = roomId.map { id in wet.contains(id) || plan.room(id)?.category == "bathroom" } ?? false
+            let typeId = Catalog.typeId(forScanned: key, inBathroom: bathroom)
+            let type = Catalog.item(typeId)
+            let size = Vec3(Double(o.dimensions.x), Double(o.dimensions.z), Double(o.dimensions.y))
+            let axis = o.transform.columns.0
+            let rotation = atan2(Double(-axis.z), Double(axis.x)) * 180 / .pi
+            var item = PlanItem(code: design.newCode(for: type.trade), typeId: typeId, status: .existing,
+                                position: Vec3(c.x, c.y, 0), roomId: roomId, rotation: rotation,
+                                size: type.mount == .floor ? size : nil, source: "scan")
+            if type.mount == .wall,
+               let wall = PlanGeometry.nearestWall(c.xy, in: plan.walls, tolerance: 0.9) {
+                let x = PlacementEngine.clampOffset(PlacementEngine.offset(of: c.xy, on: wall), wall: wall,
+                                                    halfWidth: min(type.size.x, PlacementEngine.wallLength(wall)) / 2)
+                let p = PlacementEngine.point(on: wall, offset: x)
+                let z = type.rule == .fixed ? type.height : max(0.1, c.z)
+                item.position = Vec3(p.x, p.y, min(z, wall.height))
+                item.wallId = wall.id
+                if item.roomId == nil { item.roomId = wall.roomIds.first }
+            } else if type.mount == .wall {
+                continue
+            }
+            design.put(item)
+        }
+        return design
+    }
+
+    static func objectKey(_ c: CapturedRoom.Object.Category) -> String {
+        switch c {
+        case .storage: return "storage"
+        case .refrigerator: return "refrigerator"
+        case .stove: return "stove"
+        case .bed: return "bed"
+        case .sink: return "sink"
+        case .washerDryer: return "washerDryer"
+        case .toilet: return "toilet"
+        case .bathtub: return "bathtub"
+        case .oven: return "oven"
+        case .dishwasher: return "dishwasher"
+        case .table: return "table"
+        case .sofa: return "sofa"
+        case .chair: return "chair"
+        case .fireplace: return "fireplace"
+        case .television: return "television"
+        case .stairs: return "stairs"
+        @unknown default: return "other"
+        }
     }
 
     /// A wall belongs to every room whose outline is close enough to its midpoint

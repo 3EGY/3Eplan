@@ -3,6 +3,7 @@ import SwiftUI
 @main
 struct ThreeEPlanApp: App {
     @StateObject private var store = ProjectStore()
+    @StateObject private var settings = SettingsStore()
 
     init() {
         #if DEBUG
@@ -14,6 +15,7 @@ struct ThreeEPlanApp: App {
         WindowGroup {
             ProjectListView()
                 .environmentObject(store)
+                .environmentObject(settings)
                 .environment(\.layoutDirection, L10n.isArabic ? .rightToLeft : .leftToRight)
                 .preferredColorScheme(DemoMode.isActive ? .light : nil)
         }
@@ -33,7 +35,9 @@ enum SelfTest {
             }
             let store = ProjectStore()
             let now = Date()
-            var projects = [Project(id: UUID(), name: "Self-test sample", createdAt: now, updatedAt: now, plan: SampleData.plan())]
+            let sample = SampleData.plan()
+            var projects = [Project(id: UUID(), name: "Self-test sample", createdAt: now, updatedAt: now, plan: sample,
+                                    design: SampleData.design(for: sample))]
             projects += store.projects
             for p in projects {
                 do {

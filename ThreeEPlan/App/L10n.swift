@@ -41,6 +41,9 @@ enum L10n {
     static var millimeter: String { String(localized: "mm") }
 }
 
+/// Workspace strings kept in Localizable.xcstrings under stable keys (e.g. "Workspace.overview").
+func EL(_ key: String) -> String { NSLocalizedString(key, comment: "") }
+
 /// Room names: suggestions and common presets when naming a room after scanning
 enum RoomName {
     static var living: String { String(localized: "Living room") }

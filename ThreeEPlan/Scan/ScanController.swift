@@ -48,6 +48,9 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
 
     var currentRoomNumber: Int { capturedRooms.count + 1 }
 
+    /// The AR session of the scan; it keeps running after the scan so elements can be placed with the camera.
+    var arSession: ARSession { captureView.captureSession.arSession }
+
     // MARK: - Flow control
 
     func start() {
@@ -81,15 +84,25 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         guard !capturedRooms.isEmpty else { return }
         phase = .building
         stopAutoTimer()
-        captureView.captureSession.arSession.pause()
+        // The AR session is kept running: the camera placement right after the scan uses the same coordinates.
+        let session = captureView.captureSession.arSession
         let rooms = capturedRooms, names = roomNames, photos = self.photos, workDir = self.workDir
         let queue = photoQueue
 
         Task {
             // Wait for photos still being written in the background
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async { c.resume() } }
+            // Save the room map so the camera can find this room again later
+            let mapURL = workDir.appendingPathComponent(ScanController.worldMapFile)
+            let savedMap = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                session.getCurrentWorldMap { map, _ in
+                    guard let map, let data = try? NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true),
+                          (try? data.write(to: mapURL, options: .atomic)) != nil else { c.resume(returning: false); return }
+                    c.resume(returning: true)
+                }
+            }
             let original = workDir.appendingPathComponent("roomplan_original.usdz")
-            var plan: FloorPlanData?
+            var plan: ScanResult?
             var failure: String?
             do {
                 let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms)
@@ -108,7 +121,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
             let result = plan, message = failure
             await MainActor.run {
                 if let result {
-                    self.output = ScanOutput(plan: result, workDir: workDir)
+                    self.output = ScanOutput(plan: result.plan, design: result.design, workDir: workDir,
+                                             spatial: SpatialAnchor(floorY: result.floorY, worldMapFile: savedMap ? ScanController.worldMapFile : nil))
                     self.phase = .done
                 } else {
                     self.phase = .failed(message ?? String(localized: "Couldn’t merge the rooms"))
@@ -116,6 +130,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
             }
         }
     }
+
+    static let worldMapFile = "worldmap.arexperience"
 
     func shutdown() {
         stopAutoTimer()

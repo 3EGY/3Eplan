@@ -6,8 +6,12 @@ struct ScanScreen: View {
     var onFinish: (ScanOutput) -> Void
 
     @StateObject private var controller = ScanController()
+    @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirmCancel = false
+    @State private var showCamera = false
+    /// Elements recognised by the scan plus those recorded with the camera
+    @State private var design: TradeDesign?
 
     var body: some View {
         ZStack {
@@ -28,11 +32,29 @@ struct ScanScreen: View {
                     .tint(.white)
                     .foregroundStyle(.white)
             }
+
+            if controller.phase == .done, let output = controller.output {
+                Color.black.opacity(0.45).ignoresSafeArea()
+                ScanDonePanel(output: output, design: design ?? output.design,
+                              cameraAvailable: output.spatial != nil,
+                              onCamera: { showCamera = true },
+                              onOpen: { finish(output) })
+                    .padding()
+            }
         }
         .onAppear { controller.start() }
         .onDisappear { controller.shutdown() }
         .onChange(of: controller.phase) { _, phase in
-            if phase == .done, let output = controller.output { onFinish(output) }
+            if phase == .done, let output = controller.output { design = output.design }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            if let output = controller.output {
+                ARPlacementScreen(plan: output.plan, floorY: output.spatial?.floorY ?? 0, source: .live(controller.arSession),
+                                  design: design ?? output.design,
+                                  onSave: { design = $0 },
+                                  onClose: { showCamera = false; finish(output) })
+                    .environmentObject(settingsStore)
+            }
         }
         .sheet(isPresented: Binding(get: { controller.phase == .naming }, set: { _ in })) {
             RoomNameSheet(roomNumber: controller.roomNames.count + 1,
@@ -54,6 +76,12 @@ struct ScanScreen: View {
         } message: {
             Text("Rooms you’ve scanned won’t be saved.")
         }
+    }
+
+    private func finish(_ output: ScanOutput) {
+        var result = output
+        if let design { result.design = design }
+        onFinish(result)
     }
 
     private var failureMessage: String? {
@@ -251,5 +279,52 @@ struct RoomNameSheet: View {
             }
         }
         .onAppear { name = suggested }
+    }
+}
+
+
+/// Shown when the home is built: offers to record the existing elements with the camera straight away,
+/// while the scan session still knows exactly where every wall is.
+private struct ScanDonePanel: View {
+    let output: ScanOutput
+    let design: TradeDesign
+    let cameraAvailable: Bool
+    let onCamera: () -> Void
+    let onOpen: () -> Void
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.seal.fill").font(.system(size: 44)).foregroundStyle(.green)
+            Text(tr("The plan is ready", "المخطط جاهز")).font(.title2.bold())
+            HStack(spacing: 18) {
+                stat("\(output.plan.rooms.count)", tr("rooms", "غرف"))
+                stat(Units.area(output.plan.totalArea), tr("m²", "م²"))
+                stat("\(output.plan.openings.count)", tr("openings", "فتحات"))
+                stat("\(design.items.count)", tr("elements", "عناصر"))
+            }
+            if cameraAvailable {
+                Text(tr("Now walk around and tap the real sockets, switches, lights and fixtures to record them on the plan.",
+                        "الآن تجوّل واضغط على البرايز والمفاتيح والإنارة والأدوات الصحية الموجودة فعلًا لتسجيلها على المخطط."))
+                    .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Button(action: onCamera) {
+                    Label(tr("Record elements with the camera", "سجّل العناصر بالكاميرا"), systemImage: "camera.viewfinder")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+            }
+            Button(action: onOpen) {
+                Label(tr("Open the project", "افتح المشروع"), systemImage: "folder").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered).controlSize(.large)
+        }
+        .padding(22)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))
+    }
+
+    private func stat(_ value: String, _ title: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.headline.monospacedDigit())
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+        }
     }
 }

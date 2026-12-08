@@ -34,8 +34,13 @@ struct ProjectDetailView: View {
     @State private var measureStart: Vec3?
     @State private var editingAnnotation: FloorPlanData.Annotation?
     @State private var showExport = false
-    @State private var showElectrical = false
-    @State private var electricalEntry: ElectricalEditor.Entry = .drawing
+    @State private var editingTrade: Trade?
+    @State private var showTakeoff = false
+    @State private var showTradeSettings = false
+    @State private var showCamera = false
+    @State private var cameraMessage: String?
+    @State private var showItems = true
+    @EnvironmentObject private var settingsStore: SettingsStore
     @State private var showOverview = true
 
     @State private var showMeasuredAlert = false
@@ -59,7 +64,8 @@ struct ProjectDetailView: View {
     private var viewOptions: ViewOptions {
         ViewOptions(showCeiling: showCeiling, showDimensions: showDimensions,
                     selectedRoomId: selectedRoomId, selectedWallId: selectedWallId, pendingPoint: measureStart,
-                    showPhotos: showPhotos, selectedColumnId: editingColumn?.id)
+                    showPhotos: showPhotos, selectedColumnId: editingColumn?.id,
+                    items: showItems ? project.design.items : [])
     }
 
     var body: some View {
@@ -74,8 +80,8 @@ struct ProjectDetailView: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button { openElectrical(.drawing) } label: {
-                    Image(systemName: "bolt.circle").accessibilityLabel(EL("Electrical design"))
+                Button { editingTrade = .electrical } label: {
+                    Image(systemName: "square.stack.3d.up").accessibilityLabel(tr("Trades", "التخصصات"))
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -95,15 +101,28 @@ struct ProjectDetailView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showElectrical) {
-            ElectricalEditor(plan: plan, design: project.electrical ?? ElectricalDesign(), entry: electricalEntry) { design in
-                var updated = project
-                updated.electrical = design
-                updated.updatedAt = Date()
-                try store.saveChecked(updated)
-                project = updated
+        .fullScreenCover(item: $editingTrade) { trade in
+            TradeEditor(plan: plan, design: project.design, trade: trade,
+                        onCamera: { editingTrade = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openCamera() } },
+                        onSave: saveDesign)
+                .environmentObject(settingsStore)
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            if let url = worldMapURL, let spatial = project.spatial {
+                ARPlacementScreen(plan: plan, floorY: spatial.floorY, source: .saved(url), design: project.design,
+                                  onSave: { try? saveDesign($0) })
+                    .environmentObject(settingsStore)
             }
         }
+        .sheet(isPresented: $showTakeoff) {
+            TakeoffView(plan: plan, design: project.design).environmentObject(settingsStore)
+        }
+        .sheet(isPresented: $showTradeSettings) {
+            TradeSettingsView().environmentObject(settingsStore)
+        }
+        .alert(tr("Camera placement", "التسجيل بالكاميرا"), isPresented: Binding(get: { cameraMessage != nil }, set: { if !$0 { cameraMessage = nil } })) {
+            Button(tr("OK", "حسنًا")) {}
+        } message: { Text(cameraMessage ?? "") }
         .sheet(isPresented: $showGallery) {
             SitePhotoGallery(projectId: project.id, plan: plan, onDelete: deleteSitePhoto)
         }
@@ -215,36 +234,91 @@ struct ProjectDetailView: View {
     }
 
     private var overview: some View {
-        let design = project.electrical ?? ElectricalDesign()
+        let design = project.design
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 8) {
                     metric(EL("Workspace.rooms"), value: String(plan.rooms.count), icon: "square.split.2x2")
                     metric(EL("Workspace.area"), value: Fmt.area(plan.totalArea) + " m²", icon: "ruler")
-                    metric(EL("Workspace.photos"), value: String(project.photoCount), icon: "camera")
+                    metric(tr("Elements", "العناصر"), value: String(design.items.count), icon: "square.stack.3d.up")
                 }
-                Text(EL("Workspace.workflow")).font(.headline)
-                workflowRow(EL("Workspace.survey"), detail: EL("Workspace.survey.help"), icon: "cube.transparent", color: .blue) { showOverview = false }
-                workflowRow(EL("Workspace.electricity"), detail: EL("Workspace.electricity.help"), icon: "bolt.circle", color: .orange) { openElectrical(.drawing) }
-                HStack(spacing: 8) {
-                    metric(EL("Workspace.points"), value: String(design.points.count), icon: "mappin.circle")
-                    metric(EL("Workspace.routes"), value: String(design.routes.count), icon: "point.topleft.down.to.point.bottomright.curvepath")
-                    metric(EL("Workspace.conduit"), value: String(format: "%.1f m", design.totalPipeMeters), icon: "ruler")
+                HStack {
+                    Text(tr("Trades", "التخصصات")).font(.headline)
+                    Spacer()
+                    Button { showTradeSettings = true } label: {
+                        Label(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3").font(.caption)
+                    }
+                }
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    ForEach(Trade.allCases) { trade in tradeTile(trade, design: design) }
+                    quickTile(tr("Camera", "بالكاميرا"), detail: tr("Tap real elements", "سجّل العناصر الحقيقية"),
+                              icon: "camera.viewfinder", color: .pink) { openCamera() }
                 }
                 if design.routes.contains(where: { design.warning($0) }) {
-                    Label(EL("Workspace.review"), systemImage: "exclamationmark.triangle")
+                    Label(tr("Some routes exceed your review limits", "بعض المسارات تتجاوز حدود المراجعة"), systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(.orange)
                 }
-                workflowRow(EL("Workspace.quantities"), detail: EL("Workspace.quantities.help"), icon: "list.bullet.rectangle", color: .teal) { openElectrical(.quantities) }
+                Text(EL("Workspace.workflow")).font(.headline)
+                workflowRow(tr("Quantities", "الحصر"), detail: tr("Counts, lengths and areas of every trade, with Excel export",
+                                                                  "أعداد وأطوال ومساحات كل التخصصات مع تصدير Excel"),
+                            icon: "list.bullet.rectangle", color: .teal) { showTakeoff = true }
+                workflowRow(EL("Workspace.survey"), detail: EL("Workspace.survey.help"), icon: "cube.transparent", color: .blue) { showOverview = false }
                 workflowRow(EL("Workspace.photos"), detail: EL("Workspace.photos.help"), icon: "photo.on.rectangle", color: .indigo) { showGallery = true }
                 workflowRow(EL("Workspace.export"), detail: EL("Workspace.export.help"), icon: "square.and.arrow.up", color: .blue) { showExport = true }
             }.padding()
         }.background(Color(.systemGroupedBackground))
     }
 
-    private func openElectrical(_ entry: ElectricalEditor.Entry) {
-        electricalEntry = entry
-        showElectrical = true
+    private func tradeTile(_ trade: Trade, design: TradeDesign) -> some View {
+        let items = design.items(for: trade)
+        let detail: String
+        if trade == .finishes {
+            detail = tr("\(design.finishes.count) of \(plan.rooms.count) rooms", "\(design.finishes.count) من \(plan.rooms.count) غرف")
+        } else if items.isEmpty {
+            detail = tr("Not started", "لم يبدأ")
+        } else {
+            let existing = items.filter { $0.status == .existing }.count
+            detail = tr("\(existing) existing · \(items.count - existing) proposed", "\(existing) قائم · \(items.count - existing) مقترح")
+        }
+        return quickTile(trade.title, detail: detail, icon: trade.icon, color: trade.color) { editingTrade = trade }
+    }
+
+    private func quickTile(_ title: String, detail: String, icon: String, color: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Image(systemName: icon).font(.title2).foregroundStyle(color)
+                    .frame(width: 44, height: 44).background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 12))
+                Text(title).font(.headline).foregroundStyle(.primary).lineLimit(1).minimumScaleFactor(0.8)
+                Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, minHeight: 128, alignment: .topLeading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private var worldMapURL: URL? {
+        guard let file = project.spatial?.worldMapFile else { return nil }
+        let url = store.directory(for: project.id).appendingPathComponent(file)
+        return FileManager.default.fileExists(atPath: url.path) ? url : nil
+    }
+
+    private func openCamera() {
+        if worldMapURL != nil, project.spatial != nil {
+            showCamera = true
+        } else {
+            cameraMessage = tr("This project has no saved room map (it was scanned with an older version or the map could not be saved). Scan the room again to record elements with the camera; you can still add them on the plan or on a wall.",
+                               "هذا المشروع لا يحتوي على خريطة مكانية محفوظة (تم مسحه بإصدار أقدم أو تعذّر حفظ الخريطة). امسح الغرفة من جديد لتسجيل العناصر بالكاميرا، ويمكنك دائمًا إضافتها على المخطط أو على الحائط.")
+        }
+    }
+
+    private func saveDesign(_ design: TradeDesign) throws {
+        var updated = project
+        updated.design = design
+        updated.updatedAt = Date()
+        try store.saveChecked(updated)
+        project = updated
     }
 
     private func workspaceTab(_ title: String, icon: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -327,6 +401,7 @@ struct ProjectDetailView: View {
                 Toggle("Dimension labels", isOn: $showDimensions)
                 Toggle("Ceiling", isOn: $showCeiling)
                 Toggle("Photo positions (\(plan.sitePhotos.count))", isOn: $showPhotos)
+                Toggle(tr("Trade elements (\(project.design.items.count))", "عناصر التخصصات (\(project.design.items.count))"), isOn: $showItems)
             } label: {
                 toolLabel("Layers", "square.3.layers.3d", active: false)
             }
@@ -574,6 +649,7 @@ struct ProjectDetailView: View {
             try? data.write(to: cleanupBackupURL, options: .atomic)
         }
         let r = WallCleanup.run(&project.plan)
+        PlacementEngine.reattach(&project.design, plan: project.plan)
         persist()
         cleanupMessage = String(localized: "Straightened: \(r.snapped) · merged: \(r.merged) · noise removed: \(r.removed) · columns found: \(r.pilasters + r.freestanding).")
     }
@@ -582,6 +658,7 @@ struct ProjectDetailView: View {
         guard let data = try? Data(contentsOf: cleanupBackupURL),
               let original = try? JSONCoding.decoder.decode(FloorPlanData.self, from: data) else { return }
         project.plan = original
+        PlacementEngine.reattach(&project.design, plan: project.plan)
         try? FileManager.default.removeItem(at: cleanupBackupURL)
         persist()
     }

@@ -16,6 +16,7 @@ struct ProjectListView: View {
     @State private var scanName = ""
     @State private var pendingDelete: Project?
     @State private var showOnboarding = false
+    @State private var showSettings = false
     @AppStorage("didShowOnboarding") private var didShowOnboarding = false
 
     private let scanSupported = RoomCaptureSession.isSupported
@@ -55,6 +56,7 @@ struct ProjectListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Load sample floor plan", systemImage: "square.stack.3d.up") { loadSample() }
+                        Button(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3") { showSettings = true }
                         Button("How to use", systemImage: "questionmark.circle") { showOnboarding = true }
                         Link(destination: URL(string: "https://github.com/3EGY/3Eplan/issues")!) {
                             Label("Send feedback", systemImage: "exclamationmark.bubble")
@@ -76,7 +78,8 @@ struct ProjectListView: View {
                 }
             }
         }
-        .fullScreenCover(isPresented: $showOnboarding) {
+        .sheet(isPresented: $showSettings) { TradeSettingsView() }
+            .fullScreenCover(isPresented: $showOnboarding) {
             OnboardingView {
                 didShowOnboarding = true
                 showOnboarding = false
@@ -173,7 +176,8 @@ struct ProjectListView: View {
         let name = String(localized: "Sample floor plan")
         var plan = SampleData.plan()
         plan.meta.projectName = name
-        let project = Project(id: UUID(), name: name, createdAt: now, updatedAt: now, plan: plan)
+        let project = Project(id: UUID(), name: name, createdAt: now, updatedAt: now, plan: plan,
+                              design: SampleData.design(for: plan))
         store.save(project)
         search = ""
         path.append(project.id)
@@ -195,11 +199,17 @@ private struct ProjectRow: View {
                 Text("Rooms: \(project.plan.rooms.count) · \(Fmt.area(project.plan.totalArea)) m² · Height \(String(format: "%.2f", project.plan.maxHeight)) m")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
-                if let electrical = project.electrical, !electrical.isEmpty {
-                    HStack(spacing: 12) {
-                        Label("\(electrical.points.count)", systemImage: "bolt.circle")
-                        Label(String(format: "%.1f m", electrical.totalPipeMeters), systemImage: "point.topleft.down.to.point.bottomright.curvepath")
-                    }.font(.caption).foregroundStyle(Color.accentColor)
+                if !project.design.isEmpty {
+                    HStack(spacing: 10) {
+                        ForEach(Trade.allCases) { trade in
+                            let n = trade == .finishes ? project.design.finishes.count : project.design.items(for: trade).count
+                            if n > 0 {
+                                Label("\(n)", systemImage: trade.icon).foregroundStyle(trade.color)
+                            }
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .labelStyle(.titleAndIcon)
                 }
                 Text("\(project.updatedAt.formatted(date: .abbreviated, time: .omitted)) · Notes: \(project.plan.annotations.count) · Photos: \(project.photoCount)")
                     .font(.caption)

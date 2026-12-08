@@ -19,13 +19,15 @@ struct ExportSheet: View {
                     item("doc.richtext", "Floor plan PNG / PDF", "In mm, with room names, areas and door/window sizes")
                     item("curlybraces", "scene.json structured data", "Rooms: \(project.plan.rooms.count) · Walls: \(project.plan.walls.count) · Doors & windows: \(project.plan.openings.count)")
                     item("photo.on.rectangle", "Photos: \(project.photoCount)", "With camera positions, linked to notes")
-                    if let electrical = project.electrical, !electrical.isEmpty {
+                    if !project.design.isEmpty {
                         Label {
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(EL("Electrical design"))
-                                Text(EL("Electrical export help")).font(.caption).foregroundStyle(.secondary)
+                                Text(tr("Trades: elements, routes and quantities", "التخصصات: العناصر والمسارات والحصر"))
+                                Text(tr("trades/ folder: takeoff.xlsx, elements.csv, routes.csv, trades_plan.pdf",
+                                        "مجلد trades: حصر Excel وقائمة العناصر والمسارات ورسومات التخصصات PDF"))
+                                    .font(.caption).foregroundStyle(.secondary)
                             }
-                        } icon: { Image(systemName: "bolt.circle") }
+                        } icon: { Image(systemName: "square.stack.3d.up") }
                     }
                     item("chevron.left.forwardslash.chevron.right", "Blender script + AI guide", "build_whitebox.py · AI_README.md")
                 } header: {
