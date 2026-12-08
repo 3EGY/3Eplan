@@ -28,7 +28,8 @@ final class ExportTests: XCTestCase {
         let url = try ProjectStore.writePackage(project, from: dir)
         XCTAssertEqual(url.lastPathComponent, "مشروع-تجربة- A.3EQTO")
         let data = try Data(contentsOf: url)
-        XCTAssertLessThan(data.count, backup.count, "text files are compressed")
+        // Unpacked, the package holds project.json (bigger than the backup), the backup and the photo
+        XCTAssertLessThan(data.count, backup.count + photo.count, "text files are compressed")
 
         let opened = try ProjectPackage.open(data)
         XCTAssertEqual(opened.project.id, project.id)
