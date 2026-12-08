@@ -1,3 +1,4 @@
+import RoomPlan
 import SwiftUI
 
 struct ProjectDetailView: View {
@@ -48,6 +49,10 @@ struct ProjectDetailView: View {
     @State private var renamingRoomId: String?
     @State private var renameText = ""
     @State private var showRenameProject = false
+    @State private var showAddRooms = false
+    @State private var pendingAddition: PendingAddition?
+    @State private var addRoomsMessage: String?
+    @State private var confirmUndoAddRooms = false
 
     init(project: Project) {
         _project = State(initialValue: project)
@@ -76,6 +81,7 @@ struct ProjectDetailView: View {
             }.padding(.horizontal).padding(.vertical, 8)
             if showOverview { overview } else { surveyView }
         }
+        .background(addRoomsLayer)
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -96,6 +102,12 @@ struct ProjectDetailView: View {
                         Button("Restore original walls", systemImage: "arrow.uturn.backward") { confirmRestore = true }
                     }
                     Button(tr("Export center", "مركز التصدير"), systemImage: "square.and.arrow.up") { showExport = true }
+                    Button(tr("Add rooms", "إضافة غرف"), systemImage: "plus.viewfinder") { startAddRooms() }
+                    if hasAddRoomsBackup {
+                        Button(tr("Undo adding rooms", "التراجع عن إضافة الغرف"), systemImage: "arrow.uturn.backward") {
+                            confirmUndoAddRooms = true
+                        }
+                    }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
@@ -255,6 +267,7 @@ struct ProjectDetailView: View {
                               icon: "camera.viewfinder", color: .pink) { openCamera() }
                 }
                 exportCard
+                addRoomsCard
                 if design.routes.contains(where: { design.warning($0) }) {
                     Label(tr("Some routes exceed your review limits", "بعض المسارات تتجاوز حدود المراجعة"), systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(.orange)
@@ -317,6 +330,115 @@ struct ProjectDetailView: View {
             .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: - Adding rooms
+
+    /// Wide card under the export center: scan more rooms into this project
+    private var addRoomsCard: some View {
+        Button { startAddRooms() } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "plus.viewfinder").font(.title2).foregroundStyle(.white)
+                    .frame(width: 48, height: 48).background(Color.green.gradient, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("Add rooms", "إضافة غرف")).font(.headline).foregroundStyle(.primary)
+                    Text(worldMapURL != nil
+                         ? tr("Scan more rooms; the saved room map puts them in place", "امسح غرفًا أخرى؛ الخريطة المحفوظة تضعها في مكانها")
+                         : tr("Scan more rooms and join them at a shared door", "امسح غرفًا أخرى واربطها بالمخطط عند باب مشترك"))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// The add-rooms flow (scan → place → merge), kept out of `body` so the compiler checks it separately
+    private var addRoomsLayer: some View {
+        Color.clear
+            .fullScreenCover(isPresented: $showAddRooms) {
+                ScanScreen(projectName: project.name, extending: addRoomsExtension) { output in
+                    showAddRooms = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { pendingAddition = PendingAddition(output: output) }
+                }
+                .environmentObject(settingsStore)
+            }
+            .fullScreenCover(item: $pendingAddition) { addition in
+                RoomAlignScreen(base: project.plan, baseDesign: project.design, output: addition.output,
+                                onMerge: { plan, design, report in
+                                    applyAddition(addition.output, plan: plan, design: design, report: report)
+                                },
+                                onCancel: {
+                                    store.discardScan(addition.output)
+                                    pendingAddition = nil
+                                })
+            }
+            .alert(tr("Rooms added", "تمت إضافة الغرف"),
+                   isPresented: Binding(get: { addRoomsMessage != nil }, set: { if !$0 { addRoomsMessage = nil } })) {
+                Button(tr("OK", "حسنًا")) {}
+            } message: {
+                Text(addRoomsMessage ?? "")
+            }
+            .confirmationDialog(tr("Undo adding rooms?", "التراجع عن إضافة الغرف؟"), isPresented: $confirmUndoAddRooms,
+                                titleVisibility: .visible) {
+                Button(tr("Undo", "تراجع"), role: .destructive) { undoAddRooms() }
+                Button(tr("Cancel", "إلغاء"), role: .cancel) {}
+            } message: {
+                Text(tr("The project goes back to how it was before the last rooms were added. Changes made since then are lost.",
+                        "يرجع المشروع كما كان قبل إضافة آخر غرف، وتضيع أي تعديلات تمت بعدها."))
+            }
+    }
+
+    private var addRoomsExtension: ScanExtension {
+        ScanExtension(worldMapURL: worldMapURL, floorY: project.spatial?.floorY, existingRoomNames: plan.rooms.map(\.name))
+    }
+
+    private var addRoomsBackupURL: URL {
+        store.directory(for: project.id).appendingPathComponent(ProjectStore.addRoomsBackupFile)
+    }
+
+    private var hasAddRoomsBackup: Bool { FileManager.default.fileExists(atPath: addRoomsBackupURL.path) }
+
+    private func startAddRooms() {
+        guard RoomCaptureSession.isSupported else {
+            cameraMessage = tr("Adding rooms needs an iPhone or iPad with a LiDAR scanner.",
+                               "إضافة الغرف تحتاج آيفون أو آيباد فيه ماسح LiDAR.")
+            return
+        }
+        showAddRooms = true
+    }
+
+    private func applyAddition(_ output: ScanOutput, plan merged: FloorPlanData, design: TradeDesign, report: PlanMerge.Report) {
+        // Keep the project as it was, so adding the rooms can be undone
+        if let data = try? JSONCoding.encoder.encode(project) {
+            try? data.write(to: addRoomsBackupURL, options: .atomic)
+        }
+        let hadMap = worldMapURL != nil
+        store.absorbScan(output, into: project.id)
+        project.plan = merged
+        project.design = design
+        if output.placedByMap, let file = output.spatial?.worldMapFile {
+            project.spatial = SpatialAnchor(floorY: project.spatial?.floorY ?? output.spatial?.floorY ?? 0, worldMapFile: file)
+        }
+        persist()
+        selectedRoomId = nil
+        pendingAddition = nil
+        var text = tr("Rooms added: \(report.rooms) · walls shared with the old rooms: \(report.sharedWalls) · doors joined: \(report.sharedOpenings) · elements: \(report.items).",
+                      "غرف مضافة: \(report.rooms) · حوائط مشتركة مع الغرف القديمة: \(report.sharedWalls) · أبواب مدمجة: \(report.sharedOpenings) · عناصر: \(report.items).")
+        if !output.placedByMap && hadMap {
+            text += "\n" + tr("Recording with the camera works in the old rooms; the new rooms were placed by hand.",
+                               "التسجيل بالكاميرا يعمل في الغرف القديمة؛ الغرف الجديدة وُضعت يدويًا.")
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { addRoomsMessage = text }
+    }
+
+    private func undoAddRooms() {
+        guard let restored = store.undoAddingRooms(project.id) else { return }
+        project = restored
+        selectedRoomId = nil
     }
 
     private var worldMapURL: URL? {

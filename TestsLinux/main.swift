@@ -265,4 +265,110 @@ check((sceneObject?["_exportInfo"] as? [String: Any])?["app"] as? String == "3Ep
 let emptyObject = try JSONSerialization.jsonObject(with: stamp.json([String: Int]())) as? [String: Any]
 check(emptyObject?.count == 1, "stamp on an empty object")
 print("PASS exports")
+// MARK: - Adding rooms scanned later
+var mergeBase = testPlan()
+mergeBase.openings.append(FloorPlanData.Opening(id: "D2", kind: .door, wallId: "W2", centerOffset: 2.5, width: 0.8, height: 2.1,
+                                                sillHeight: 0, isOpen: nil, style: .swingDoor, hinge: .left))
+
+func addedWall(_ id: String, _ a: Vec2, _ b: Vec2) -> FloorPlanData.Wall {
+    FloorPlanData.Wall(id: id, roomIds: ["R1"], start: a, end: b, length: 0, height: 2.6, thickness: 0.12,
+                       outward: Vec2(0, 0), measuredLength: nil, isCurved: false)
+}
+
+/// A 3 × 3 m room east of the test room, behind its east wall (12 cm thick), in plan coordinates
+func eastRoom() -> (FloorPlanData, TradeDesign) {
+    let x0 = 4.12, x1 = 7.12
+    let room = FloorPlanData.Room(id: "R1", name: "Bedroom 2", category: "bedroom",
+                                  floorPolygon: [Vec2(x0, 0), Vec2(x1, 0), Vec2(x1, 3), Vec2(x0, 3)], height: 2.6, area: 0)
+    let walls = [addedWall("W01", Vec2(x0, 0), Vec2(x1, 0)), addedWall("W02", Vec2(x1, 0), Vec2(x1, 3)),
+                 addedWall("W03", Vec2(x1, 3), Vec2(x0, 3)), addedWall("W04", Vec2(x0, 3), Vec2(x0, 0))]
+    let openings = [
+        FloorPlanData.Opening(id: "D1", kind: .door, wallId: "W04", centerOffset: 0.5, width: 0.8, height: 2.1, sillHeight: 0, isOpen: nil),
+        FloorPlanData.Opening(id: "WIN1", kind: .window, wallId: "W02", centerOffset: 1.5, width: 1.0, height: 1.2, sillHeight: 0.9, isOpen: nil),
+    ]
+    var plan = FloorPlanData(schemaVersion: 1, meta: .make(projectName: "Added"), rooms: [room], walls: walls,
+                             openings: openings, fixtures: [], annotations: [])
+    plan.recomputeDerived()
+    var d = TradeDesign()
+    d.put(PlanItem(code: d.newCode(for: .furniture), typeId: "fu.sofa", status: .existing, position: Vec3(5.6, 1.5, 0),
+                   roomId: "R1", rotation: 30, source: "scan"))
+    let p = PlacementEngine.point(on: plan.wall("W04")!, offset: 2.0)
+    d.put(PlanItem(code: d.newCode(for: .electrical), typeId: "el.so1", status: .existing, position: Vec3(p.x, p.y, 0.3),
+                   wallId: "W04", roomId: "R1", source: "camera"))
+    return (plan, d)
+}
+
+let (eastPlan, eastDesign) = eastRoom()
+// The later scan has its own frame: turned and moved
+let scanFrame = PlanTransform(angle: 0.7, offset: Vec2(-3, 5))
+let back = scanFrame.apply(scanFrame.inverse.apply(Vec2(1.5, -2)))
+check(close(back.x, 1.5) && close(back.y, -2), "transform inverse")
+let (localPlan, localDesign) = PlanMerge.transformed(eastPlan, eastDesign, by: scanFrame.inverse)
+check(!close(localPlan.wall("W04")!.start.x, 4.12, 1e-3), "the new scan has its own frame")
+
+// Placing by the shared door brings it back exactly
+let placed = PlanMerge.alignByDoors(base: mergeBase, baseDoorId: "D2", addition: localPlan, additionDoorId: "D1")!
+check(close(placed.angle, 0.7, 1e-9) && close(placed.offset.x, -3, 1e-9) && close(placed.offset.y, 5, 1e-9), "door alignment: \(placed)")
+let (alignedPlan, alignedDesign) = PlanMerge.transformed(localPlan, localDesign, by: placed)
+let a4 = alignedPlan.wall("W04")!
+check(close(a4.start.x, 4.12, 1e-6) && close(a4.start.y, 3, 1e-6) && close(a4.end.x, 4.12, 1e-6) && close(a4.end.y, 0, 1e-6),
+      "aligned by the shared door: \(a4.start) \(a4.end)")
+let alignedSofa = alignedDesign.items.first { $0.typeId == "fu.sofa" }!
+check(close(alignedSofa.position.x, 5.6, 1e-6) && close(alignedSofa.position.y, 1.5, 1e-6), "elements move with the rooms")
+check(abs(PlanMerge.normalizedDegrees(alignedSofa.rotation - 30 + 180) - 180) < 1e-6, "rotation restored: \(alignedSofa.rotation)")
+check(!PlanMerge.overlaps(base: mergeBase, addition: alignedPlan), "placed rooms do not overlap")
+let onTop = PlanMerge.transformed(eastPlan, eastDesign, by: PlanTransform(angle: 0, offset: Vec2(-4.12, 0))).plan
+check(PlanMerge.overlaps(base: mergeBase, addition: onTop), "a room on top of another is detected")
+let besideMove = PlanMerge.besidePlacement(base: mergeBase, addition: localPlan)
+let besidePlan = PlanMerge.transformed(localPlan, localDesign, by: besideMove).plan
+check(besidePlan.bounds.min.x > mergeBase.bounds.max.x + 0.99 && !PlanMerge.overlaps(base: mergeBase, addition: besidePlan),
+      "unplaced rooms start beside the plan")
+
+// Merging: the wall behind the door is one wall of both rooms, the door is kept once
+let merged = PlanMerge.merge(base: mergeBase, baseDesign: design, addition: alignedPlan, additionDesign: alignedDesign)
+let mp = merged.plan
+check(mp.rooms.count == 2 && mp.rooms[1].id == "R2" && mp.rooms[1].name == "Bedroom 2", "new room R2")
+check(merged.report.rooms == 1 && merged.report.sharedWalls == 1 && merged.report.walls == 3, "one wall shared, three new: \(merged.report)")
+check(mp.walls.count == 7 && Set(mp.walls.map(\.id)).count == 7, "wall ids unique: \(mp.walls.map(\.id))")
+check(mp.wall("W2")!.roomIds == ["R1", "R2"], "the shared wall belongs to both rooms")
+check(merged.report.sharedOpenings == 1 && mp.openings.filter { $0.wallId == "W2" && $0.kind == .door }.count == 1,
+      "the door seen from both rooms is kept once")
+let newWindow = mp.openings.first { $0.kind == .window && $0.id != "WIN1" }
+check(newWindow?.id == "WIN2" && mp.wall(newWindow!.wallId)!.roomIds == ["R2"], "new window renumbered on a new wall")
+check(Set(mp.openings.map(\.id)).count == mp.openings.count, "opening ids unique")
+check(mp.walls.filter { $0.roomIds.contains("R1") }.count == 4 && mp.wall("W1") == mergeBase.wall("W1"), "the old room is unchanged")
+let movedPoint = merged.design.items.first { $0.typeId == "el.so1" && $0.source == "camera" }!
+check(movedPoint.wallId == "W2" && close(movedPoint.position.x, 4.0, 1e-6) && close(movedPoint.position.y, 1.0, 1e-6)
+      && movedPoint.roomId == "R2", "element on the shared wall moves onto it: \(movedPoint.position)")
+check(merged.design.items.count == design.items.count + 2 && Set(merged.design.items.map(\.code)).count == merged.design.items.count,
+      "new elements get new codes")
+check(merged.design.items.first { $0.trade == .furniture }?.roomId == "R2", "furniture in the new room")
+
+// A new wall longer than the old one: the shared part joins it, the rest stays as pieces
+func northRoom() -> FloorPlanData {
+    let y0 = 3.12
+    let room = FloorPlanData.Room(id: "R1", name: "Hall", category: "livingRoom",
+                                  floorPolygon: [Vec2(-1, y0), Vec2(5, y0), Vec2(5, 6), Vec2(-1, 6)], height: 2.6, area: 0)
+    let walls = [addedWall("W01", Vec2(-1, y0), Vec2(5, y0)), addedWall("W02", Vec2(5, y0), Vec2(5, 6)),
+                 addedWall("W03", Vec2(5, 6), Vec2(-1, 6)), addedWall("W04", Vec2(-1, 6), Vec2(-1, y0))]
+    let openings = [
+        FloorPlanData.Opening(id: "D1", kind: .door, wallId: "W01", centerOffset: 4.5, width: 0.8, height: 2.1, sillHeight: 0, isOpen: nil),
+        FloorPlanData.Opening(id: "D2", kind: .door, wallId: "W01", centerOffset: 0.5, width: 0.6, height: 2.1, sillHeight: 0, isOpen: nil),
+    ]
+    var plan = FloorPlanData(schemaVersion: 1, meta: .make(projectName: "Added"), rooms: [room], walls: walls,
+                             openings: openings, fixtures: [], annotations: [])
+    plan.recomputeDerived()
+    return plan
+}
+let north = PlanMerge.merge(base: mergeBase, baseDesign: TradeDesign(), addition: northRoom(), additionDesign: TradeDesign())
+let np = north.plan
+check(north.report.sharedWalls == 1 && north.report.walls == 5 && np.walls.count == 9, "partly shared wall split: \(north.report)")
+check(np.wall("W3")!.roomIds == ["R1", "R2"], "shared part joins the old wall")
+let d3 = np.opening("D3")
+check(d3?.wallId == "W3" && close(d3!.centerOffset, 0.5, 1e-6), "door on the shared part joins the old wall: \(String(describing: d3))")
+let d4 = np.opening("D4")
+check(d4 != nil && np.wall(d4!.wallId)!.roomIds == ["R2"] && close(d4!.centerOffset, 0.5, 1e-6), "door on the rest stays on its piece")
+let southPieces = np.walls.filter { $0.roomIds == ["R2"] && close($0.start.y, 3.12, 1e-6) && close($0.end.y, 3.12, 1e-6) }
+check(southPieces.count == 2 && southPieces.allSatisfy { close($0.length, 1.0, 1e-6) }, "two 1 m pieces beside the shared part")
+print("PASS adding rooms")
 print("ALL PASS")

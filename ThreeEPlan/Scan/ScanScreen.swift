@@ -3,15 +3,24 @@ import SwiftUI
 
 struct ScanScreen: View {
     let projectName: String
+    /// Set when adding rooms to an existing project
+    let extending: ScanExtension?
     var onFinish: (ScanOutput) -> Void
 
-    @StateObject private var controller = ScanController()
+    @StateObject private var controller: ScanController
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.dismiss) private var dismiss
     @State private var confirmCancel = false
     @State private var showCamera = false
     /// Elements recognised by the scan plus those recorded with the camera
     @State private var design: TradeDesign?
+
+    init(projectName: String, extending: ScanExtension? = nil, onFinish: @escaping (ScanOutput) -> Void) {
+        self.projectName = projectName
+        self.extending = extending
+        self.onFinish = onFinish
+        _controller = StateObject(wrappedValue: ScanController(extending: extending))
+    }
 
     var body: some View {
         ZStack {
@@ -36,7 +45,8 @@ struct ScanScreen: View {
             if controller.phase == .done, let output = controller.output {
                 Color.black.opacity(0.45).ignoresSafeArea()
                 ScanDonePanel(output: output, design: design ?? output.design,
-                              cameraAvailable: output.spatial != nil,
+                              cameraAvailable: extending == nil && output.spatial != nil,
+                              adding: extending != nil,
                               onCamera: { showCamera = true },
                               onOpen: { finish(output) })
                     .padding()
@@ -57,7 +67,7 @@ struct ScanScreen: View {
             }
         }
         .sheet(isPresented: Binding(get: { controller.phase == .naming }, set: { _ in })) {
-            RoomNameSheet(roomNumber: controller.roomNames.count + 1,
+            RoomNameSheet(roomNumber: controller.existingRoomCount + controller.roomNames.count + 1,
                           suggested: controller.suggestedName,
                           onConfirm: controller.confirmName,
                           onRescan: controller.rescanLastRoom)
@@ -91,6 +101,9 @@ struct ScanScreen: View {
 
     private var tip: String? {
         switch controller.phase {
+        case .locating:
+            return tr("Stand in a room you scanned before and slowly look around its walls, doors and corners until it is recognised",
+                      "قف في غرفة ممسوحة من قبل وحرّك الكاميرا ببطء على حوائطها وأبوابها وأركانها حتى يتعرّف عليها")
         case .scanning:
             return controller.autoPhotoEnabled
                 ? String(localized: "Move slowly and aim at corners, doors and windows. Hold still to take a photo automatically")
@@ -102,6 +115,7 @@ struct ScanScreen: View {
 
     private var statusText: String {
         switch controller.phase {
+        case .locating: return tr("Finding the scanned rooms", "جاري التعرّف على الغرف الممسوحة")
         case .scanning: return String(localized: "Room \(controller.currentRoomNumber) · Scanning")
         case .processing: return String(localized: "Room \(controller.currentRoomNumber) · Processing")
         case .naming, .betweenRooms: return String(localized: "Rooms done: \(controller.roomNames.count)")
@@ -145,6 +159,29 @@ struct ScanScreen: View {
     @ViewBuilder
     private var bottomControls: some View {
         switch controller.phase {
+        case .locating:
+            VStack(spacing: 12) {
+                HStack(spacing: 10) {
+                    ProgressView().tint(.white)
+                    Text(tr("Looking for the rooms of this project…", "البحث عن غرف هذا المشروع…")).font(.subheadline)
+                }
+                if controller.locatingSeconds >= 20 {
+                    Text(tr("Not recognised yet? Go back to a scanned room, or scan now and place the new rooms by a shared door.",
+                            "لم يتعرّف عليها بعد؟ ارجع إلى غرفة ممسوحة، أو امسح الآن وضع الغرف الجديدة عند باب مشترك."))
+                        .font(.footnote).multilineTextAlignment(.center)
+                }
+                Button {
+                    controller.skipLocating()
+                } label: {
+                    Label(tr("Scan now, place by a door later", "امسح الآن وضعها عند باب لاحقًا"), systemImage: "door.left.hand.open")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).controlSize(.large)
+            }
+            .foregroundStyle(.white)
+            .padding()
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+
         case .scanning:
             HStack(alignment: .bottom) {
                 roundButton("camera", String(localized: "Photo here"), badge: controller.photoCount) { controller.capturePhoto() }
@@ -289,13 +326,15 @@ private struct ScanDonePanel: View {
     let output: ScanOutput
     let design: TradeDesign
     let cameraAvailable: Bool
+    var adding = false
     let onCamera: () -> Void
     let onOpen: () -> Void
 
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 44)).foregroundStyle(.green)
-            Text(tr("The plan is ready", "المخطط جاهز")).font(.title2.bold())
+            Text(adding ? tr("New rooms scanned", "تم مسح الغرف الجديدة") : tr("The plan is ready", "المخطط جاهز"))
+                .font(.title2.bold())
             HStack(spacing: 18) {
                 stat("\(output.plan.rooms.count)", tr("rooms", "غرف"))
                 stat(Units.area(output.plan.totalArea), tr("m²", "م²"))
@@ -312,10 +351,24 @@ private struct ScanDonePanel: View {
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
             }
-            Button(action: onOpen) {
-                Label(tr("Open the project", "افتح المشروع"), systemImage: "folder").frame(maxWidth: .infinity)
+            if adding {
+                Text(output.placedByMap
+                     ? tr("The saved room map was recognised: the new rooms are already in their place.",
+                          "تم التعرّف على الخريطة المحفوظة: الغرف الجديدة في مكانها الصحيح.")
+                     : tr("Next, place them in the plan by a door they share with the old rooms.",
+                          "الخطوة التالية: ضعها في المخطط عند باب مشترك مع الغرف القديمة."))
+                    .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Button(action: onOpen) {
+                    Label(tr("Place them in the project", "ضعها في المشروع"), systemImage: "square.on.square.dashed")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+            } else {
+                Button(action: onOpen) {
+                    Label(tr("Open the project", "افتح المشروع"), systemImage: "folder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered).controlSize(.large)
             }
-            .buttonStyle(.bordered).controlSize(.large)
         }
         .padding(22)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24))

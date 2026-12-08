@@ -27,16 +27,18 @@ enum RoomPlanAdapter {
     static let defaultWallThickness = 0.12
 
     static func makePlan(structure: CapturedStructure, scannedRooms: [CapturedRoom], roomNames: [String],
-                         photos: [PendingPhoto], projectName: String) -> ScanResult {
+                         photos: [PendingPhoto], projectName: String, floorY: Float? = nil) -> ScanResult {
         let rooms = structure.rooms.count == scannedRooms.count ? structure.rooms : scannedRooms
         return make(walls: structure.walls, doors: structure.doors, windows: structure.windows,
                     openings: structure.openings, objects: structure.objects, rooms: rooms,
-                    roomNames: roomNames, photos: photos, projectName: projectName)
+                    roomNames: roomNames, photos: photos, projectName: projectName, fixedFloorY: floorY)
     }
 
-    static func makePlan(room: CapturedRoom, roomName: String, photos: [PendingPhoto], projectName: String) -> ScanResult {
+    static func makePlan(room: CapturedRoom, roomName: String, photos: [PendingPhoto], projectName: String,
+                         floorY: Float? = nil) -> ScanResult {
         make(walls: room.walls, doors: room.doors, windows: room.windows, openings: room.openings,
-             objects: room.objects, rooms: [room], roomNames: [roomName], photos: photos, projectName: projectName)
+             objects: room.objects, rooms: [room], roomNames: [roomName], photos: photos, projectName: projectName,
+             fixedFloorY: floorY)
     }
 
     // MARK: - Room naming
@@ -70,8 +72,10 @@ enum RoomPlanAdapter {
 
     private static func make(walls: [CapturedRoom.Surface], doors: [CapturedRoom.Surface], windows: [CapturedRoom.Surface],
                              openings: [CapturedRoom.Surface], objects: [CapturedRoom.Object], rooms: [CapturedRoom],
-                             roomNames: [String], photos: [PendingPhoto], projectName: String) -> ScanResult {
-        let floorY = walls.map { $0.transform.columns.3.y - $0.dimensions.y / 2 }.min() ?? 0
+                             roomNames: [String], photos: [PendingPhoto], projectName: String,
+                             fixedFloorY: Float?) -> ScanResult {
+        // Rooms added to a project on its saved map keep the project's floor height, so they line up exactly
+        let floorY: Float = fixedFloorY ?? walls.map { $0.transform.columns.3.y - $0.dimensions.y / 2 }.min() ?? 0
 
         func conv(_ p: simd_float3) -> Vec3 { Vec3(Double(p.x), Double(-p.z), Double(p.y - floorY)) }
         func position(_ t: simd_float4x4) -> simd_float3 { simd_float3(t.columns.3.x, t.columns.3.y, t.columns.3.z) }

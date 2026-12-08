@@ -67,4 +67,14 @@ struct ScanOutput {
     var design = TradeDesign()
     var workDir: URL
     var spatial: SpatialAnchor? = nil
+    /// Rooms added to a project: true when the saved room map was recognised, so they are already in place
+    var placedByMap = false
+}
+
+/// Scanning more rooms into an existing project
+struct ScanExtension {
+    /// The project's saved room map; when the camera recognises it the new rooms land in place automatically
+    var worldMapURL: URL?
+    var floorY: Double?
+    var existingRoomNames: [String]
 }

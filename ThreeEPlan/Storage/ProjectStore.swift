@@ -85,6 +85,55 @@ final class ProjectStore: ObservableObject {
         return project
     }
 
+    // MARK: - Adding rooms
+
+    static let addRoomsBackupFile = "project_before_adding_rooms.json"
+    static let mapBackupFile = "worldmap_before_adding_rooms.arexperience"
+
+    /// Moves the photos of a scan that added rooms into the project. When the new rooms were found on the saved
+    /// room map, the map saved after that scan (old and new rooms) replaces the old one, which is kept for undo.
+    func absorbScan(_ output: ScanOutput, into id: UUID) {
+        let dir = directory(for: id)
+        let photos = dir.appendingPathComponent("photos")
+        try? fm.createDirectory(at: photos, withIntermediateDirectories: true)
+        let src = output.workDir.appendingPathComponent("photos")
+        for file in (try? fm.contentsOfDirectory(at: src, includingPropertiesForKeys: nil)) ?? [] {
+            let dst = photos.appendingPathComponent(file.lastPathComponent)
+            if !fm.fileExists(atPath: dst.path) { try? fm.moveItem(at: file, to: dst) }
+        }
+        if output.placedByMap, let map = output.spatial?.worldMapFile {
+            let fresh = output.workDir.appendingPathComponent(map)
+            let current = dir.appendingPathComponent(map)
+            let backup = dir.appendingPathComponent(Self.mapBackupFile)
+            if fm.fileExists(atPath: fresh.path) {
+                try? fm.removeItem(at: backup)
+                if fm.fileExists(atPath: current.path) { try? fm.moveItem(at: current, to: backup) }
+                try? fm.moveItem(at: fresh, to: current)
+            }
+        }
+        try? fm.removeItem(at: output.workDir)
+    }
+
+    func discardScan(_ output: ScanOutput) { try? fm.removeItem(at: output.workDir) }
+
+    /// Puts the project back as it was before the last rooms were added
+    func undoAddingRooms(_ id: UUID) -> Project? {
+        let dir = directory(for: id)
+        let backup = dir.appendingPathComponent(Self.addRoomsBackupFile)
+        guard let data = try? Data(contentsOf: backup),
+              var project = try? JSONCoding.decoder.decode(Project.self, from: data) else { return nil }
+        let mapBackup = dir.appendingPathComponent(Self.mapBackupFile)
+        if let map = project.spatial?.worldMapFile, fm.fileExists(atPath: mapBackup.path) {
+            let current = dir.appendingPathComponent(map)
+            try? fm.removeItem(at: current)
+            try? fm.moveItem(at: mapBackup, to: current)
+        }
+        project.updatedAt = Date()
+        save(project)
+        try? fm.removeItem(at: backup)
+        return project
+    }
+
     /// Save a photo and return its relative path (photos/xxx.jpg)
     func savePhoto(_ image: UIImage, projectId: UUID) throws -> String {
         let rel = "photos/IMG_\(UUID().uuidString.prefix(8)).jpg"

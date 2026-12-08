@@ -7,7 +7,7 @@ import UIKit
 /// Multi-room scan flow: scan a room → name it → scan the next one (same ARSession, so rooms line up automatically) → merge into the whole home
 final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate {
     enum Phase: Equatable {
-        case idle, scanning, processing, naming, betweenRooms, building, done
+        case idle, locating, scanning, processing, naming, betweenRooms, building, done
         case failed(String)
     }
 
@@ -17,7 +17,14 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
     @Published private(set) var photoCount = 0
     @Published private(set) var autoPhotoCount = 0
     @Published var autoPhotoEnabled = true
+    /// Adding rooms: the saved room map was recognised, so the new rooms share the project's coordinates
+    @Published private(set) var located = false
+    @Published private(set) var locatingSeconds = 0
     private(set) var output: ScanOutput?
+    let extending: ScanExtension?
+    private var worldMap: ARWorldMap?
+    private var locateTimer: Timer?
+    private var locateStart = Date()
 
     let captureView: RoomCaptureView
     private var capturedRooms: [CapturedRoom] = []
@@ -34,8 +41,15 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
     private var previousTickTransform: simd_float4x4?
     private var roomAutoCount = 0
 
-    override init() {
-        captureView = RoomCaptureView(frame: .zero)
+    init(extending: ScanExtension? = nil) {
+        self.extending = extending
+        var map: ARWorldMap?
+        if let url = extending?.worldMapURL, extending?.floorY != nil, let data = try? Data(contentsOf: url) {
+            map = try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: data)
+        }
+        worldMap = map
+        // With a saved map the scan runs on our own AR session, which first relocalises on that map
+        captureView = map != nil ? RoomCaptureView(frame: .zero, arSession: ARSession()) : RoomCaptureView(frame: .zero)
         workDir = FileManager.default.temporaryDirectory.appendingPathComponent("scan-\(UUID().uuidString)", isDirectory: true)
         try? FileManager.default.createDirectory(at: workDir.appendingPathComponent("photos"), withIntermediateDirectories: true)
         super.init()
@@ -46,7 +60,9 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
     required init?(coder: NSCoder) { return nil }
     func encode(with coder: NSCoder) {}
 
-    var currentRoomNumber: Int { capturedRooms.count + 1 }
+    /// Rooms already in the project when adding rooms
+    var existingRoomCount: Int { extending?.existingRoomNames.count ?? 0 }
+    var currentRoomNumber: Int { existingRoomCount + capturedRooms.count + 1 }
 
     /// The AR session of the scan; it keeps running after the scan so elements can be placed with the camera.
     var arSession: ARSession { captureView.captureSession.arSession }
@@ -55,6 +71,42 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
 
     func start() {
         guard phase == .idle else { return }
+        if let worldMap { locate(worldMap) } else { run() }
+    }
+
+    // MARK: - Adding rooms: finding the saved room map first
+
+    private func locate(_ map: ARWorldMap) {
+        phase = .locating
+        let config = ARWorldTrackingConfiguration()
+        config.initialWorldMap = map
+        config.planeDetection = [.horizontal, .vertical]
+        arSession.run(config, options: [.resetTracking, .removeExistingAnchors])
+        locateStart = Date()
+        locatingSeconds = 0
+        locateTimer?.invalidate()
+        locateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.locateTick() }
+    }
+
+    /// While relocalising, the tracking state stays limited; it becomes normal once the saved map is recognised.
+    private func locateTick() {
+        guard phase == .locating else { return }
+        locatingSeconds = Int(Date().timeIntervalSince(locateStart))
+        guard let frame = arSession.currentFrame, case .normal = frame.camera.trackingState else { return }
+        locateTimer?.invalidate()
+        locateTimer = nil
+        located = true
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        run()
+    }
+
+    /// Scan without the saved map; the new rooms are then placed by a shared door.
+    func skipLocating() {
+        guard phase == .locating else { return }
+        locateTimer?.invalidate()
+        locateTimer = nil
+        located = false
+        arSession.run(ARWorldTrackingConfiguration(), options: [.resetTracking, .removeExistingAnchors])
         run()
     }
 
@@ -67,7 +119,7 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
 
     func confirmName(_ name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        roomNames.append(trimmed.isEmpty ? RoomName.generic(roomNames.count + 1) : trimmed)
+        roomNames.append(trimmed.isEmpty ? RoomName.generic(existingRoomCount + roomNames.count + 1) : trimmed)
         phase = .betweenRooms
     }
 
@@ -88,13 +140,20 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         let session = captureView.captureSession.arSession
         let rooms = capturedRooms, names = roomNames, photos = self.photos, workDir = self.workDir
         let queue = photoQueue
+        // Adding rooms: on the recognised map the rooms keep the project's floor height and the map is saved again
+        // (it now covers the old and the new rooms); without it the map belongs to another frame and is not kept.
+        let adding = extending != nil
+        let placedByMap = adding && located
+        let fixedFloor: Double? = placedByMap ? extending?.floorY : nil
 
         Task {
             // Wait for photos still being written in the background
             await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in queue.async { c.resume() } }
             // Save the room map so the camera can find this room again later
             let mapURL = workDir.appendingPathComponent(ScanController.worldMapFile)
+            let keepMap: Bool = !adding || placedByMap
             let savedMap = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
+                guard keepMap else { c.resume(returning: false); return }
                 session.getCurrentWorldMap { map, _ in
                     guard let map, let data = try? NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true),
                           (try? data.write(to: mapURL, options: .atomic)) != nil else { c.resume(returning: false); return }
@@ -107,12 +166,12 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
             do {
                 let structure = try await StructureBuilder(options: [.beautifyObjects]).capturedStructure(from: rooms)
                 plan = RoomPlanAdapter.makePlan(structure: structure, scannedRooms: rooms, roomNames: names,
-                                                photos: photos, projectName: projectName)
+                                                photos: photos, projectName: projectName, floorY: fixedFloor.map { Float($0) })
                 try? structure.export(to: original, exportOptions: .parametric)
             } catch {
                 if rooms.count == 1, let room = rooms.first {
                     plan = RoomPlanAdapter.makePlan(room: room, roomName: names.first ?? RoomName.generic(1),
-                                                    photos: photos, projectName: projectName)
+                                                    photos: photos, projectName: projectName, floorY: fixedFloor.map { Float($0) })
                     try? room.export(to: original, exportOptions: .parametric)
                 } else {
                     failure = String(localized: "Couldn’t merge the rooms: \(error.localizedDescription)")
@@ -121,8 +180,10 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
             let result = plan, message = failure
             await MainActor.run {
                 if let result {
+                    let spatial: SpatialAnchor? = (adding && !placedByMap) ? nil
+                        : SpatialAnchor(floorY: result.floorY, worldMapFile: savedMap ? ScanController.worldMapFile : nil)
                     self.output = ScanOutput(plan: result.plan, design: result.design, workDir: workDir,
-                                             spatial: SpatialAnchor(floorY: result.floorY, worldMapFile: savedMap ? ScanController.worldMapFile : nil))
+                                             spatial: spatial, placedByMap: placedByMap)
                     self.phase = .done
                 } else {
                     self.phase = .failed(message ?? String(localized: "Couldn’t merge the rooms"))
@@ -135,6 +196,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
 
     func shutdown() {
         stopAutoTimer()
+        locateTimer?.invalidate()
+        locateTimer = nil
         captureView.captureSession.stop()
         captureView.captureSession.arSession.pause()
     }
@@ -242,7 +305,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
                 return
             }
             self.capturedRooms.append(processedResult)
-            self.suggestedName = RoomPlanAdapter.suggestName(for: processedResult, existing: self.roomNames)
+            let taken = (self.extending?.existingRoomNames ?? []) + self.roomNames
+            self.suggestedName = RoomPlanAdapter.suggestName(for: processedResult, existing: taken)
             self.phase = .naming
         }
     }
