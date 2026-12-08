@@ -429,6 +429,3 @@ extension PlanDrawing {
         }
     }
 }
-```[cite: 1]
-
-احفظ الملف ثم ارفعه إلى GitHub (`Commit & Push`) وسيعيد GitHub Actions البناء تلقائيًا.
