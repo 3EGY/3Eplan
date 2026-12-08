@@ -1,0 +1,4805 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : ""
+          }
+        }
+      }
+    },
+    " (measured %@)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " (القياس الفعلي %@)"
+          }
+        }
+      }
+    },
+    " H %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " الارتفاع %@"
+          }
+        }
+      }
+    },
+    " · curved wall (approx.)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · جدار منحني (تقريبي)"
+          }
+        }
+      }
+    },
+    " · H %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : " · الارتفاع %@"
+          }
+        }
+      }
+    },
+    "%@ %@ H %@ sill %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ الارتفاع %@ · عن الأرض %@"
+          }
+        }
+      }
+    },
+    "%@ %@ m² · Height %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@ م² · ارتفاع السقف %@"
+          }
+        }
+      }
+    },
+    "%@ %@×%@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@×%@"
+          }
+        }
+      }
+    },
+    "%@ %@×%@ sill %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ %@×%@ · عن الأرض %@"
+          }
+        }
+      }
+    },
+    "%@ mm above floor" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ مم فوق الأرضية"
+          }
+        }
+      }
+    },
+    "%@ m² · Height %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ م² · ارتفاع السقف %@"
+          }
+        }
+      }
+    },
+    "%@ · %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · %lld صورة"
+          }
+        }
+      }
+    },
+    "%@ · Notes: %lld · Photos: %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · الملاحظات: %lld · الصور: %lld"
+          }
+        }
+      }
+    },
+    "%lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld"
+          }
+        }
+      }
+    },
+    "+%lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "+%lld"
+          }
+        }
+      }
+    },
+    "3D model" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نموذج ثلاثي الأبعاد"
+          }
+        }
+      }
+    },
+    "5 cm" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "5 سم"
+          }
+        }
+      }
+    },
+    "Add column" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة عمود"
+          }
+        }
+      }
+    },
+    "Add door" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة باب"
+          }
+        }
+      }
+    },
+    "Add door or window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة باب أو نافذة"
+          }
+        }
+      }
+    },
+    "Add measured value" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة قياس فعلي"
+          }
+        }
+      }
+    },
+    "Add window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة نافذة"
+          }
+        }
+      }
+    },
+    "AI image assets" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مواد توليد الصور بالذكاء الاصطناعي"
+          }
+        }
+      }
+    },
+    "All" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الكل"
+          }
+        }
+      }
+    },
+    "Append vertex" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إضافة نقطة في النهاية"
+          }
+        }
+      }
+    },
+    "Auto photo off" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التصوير التلقائي متوقف"
+          }
+        }
+      }
+    },
+    "Auto photo on" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التصوير التلقائي مفعّل"
+          }
+        }
+      }
+    },
+    "Automatic" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصوير تلقائي"
+          }
+        }
+      }
+    },
+    "Awning window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نافذة علوية المفصلات"
+          }
+        }
+      }
+    },
+    "Balcony" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شرفة"
+          }
+        }
+      }
+    },
+    "Bathroom" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حمام"
+          }
+        }
+      }
+    },
+    "Bathtub" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حوض استحمام"
+          }
+        }
+      }
+    },
+    "Bedroom" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غرفة نوم ثانوية"
+          }
+        }
+      }
+    },
+    "Bends" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الانحناءات"
+          }
+        }
+      }
+    },
+    "Blender script + AI guide" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سكريبت Blender ودليل الذكاء الاصطناعي"
+          }
+        }
+      }
+    },
+    "build_whitebox.py · AI_README.md" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "build_whitebox.py · AI_README.md"
+          }
+        }
+      }
+    },
+    "Building model" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ إنشاء النموذج"
+          }
+        }
+      }
+    },
+    "Cancel" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلغاء"
+          }
+        }
+      }
+    },
+    "Cancel redraw" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلغاء إعادة الرسم"
+          }
+        }
+      }
+    },
+    "Casement window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نافذة بمفصلات جانبية"
+          }
+        }
+      }
+    },
+    "Ceiling" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "السقف"
+          }
+        }
+      }
+    },
+    "Changes of direction" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عدد تغيّرات الاتجاه"
+          }
+        }
+      }
+    },
+    "Check conduit values" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "راجع بيانات الماسورة"
+          }
+        }
+      }
+    },
+    "Check the result on the floor plan. Directions follow the column's own width and depth." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحقق من النتيجة في المخطط. تتبع الاتجاهات محوري عرض العمود وعمقه."
+          }
+        }
+      }
+    },
+    "Choose a different point in the same system" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر نقطة أخرى من النظام نفسه"
+          }
+        }
+      }
+    },
+    "Choose a point in the selected system" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر نقطة من النظام المحدد"
+          }
+        }
+      }
+    },
+    "Choose a vertex then tap to move it, or append a vertex" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر نقطة انحناء ثم اضغط لنقلها، أو أضف نقطة جديدة"
+          }
+        }
+      }
+    },
+    "Choose from library" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختيار من مكتبة الصور"
+          }
+        }
+      }
+    },
+    "Clean up walls" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصحيح الجدران تلقائيًا"
+          }
+        }
+      }
+    },
+    "Clear draft" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلغاء المسار الجاري"
+          }
+        }
+      }
+    },
+    "Clear measured value" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مسح القياس الفعلي"
+          }
+        }
+      }
+    },
+    "Clear vertices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مسح النقاط"
+          }
+        }
+      }
+    },
+    "Close" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إغلاق"
+          }
+        }
+      }
+    },
+    "Code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الرمز"
+          }
+        }
+      }
+    },
+    "Column %@×%@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عمود %@×%@"
+          }
+        }
+      }
+    },
+    "Complete or clear the route draft before saving" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أكمل المسار الجاري أو ألغِه قبل الحفظ"
+          }
+        }
+      }
+    },
+    "Conduit diameter (mm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قطر الماسورة (مم)"
+          }
+        }
+      }
+    },
+    "Conduit properties" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خصائص المواسير"
+          }
+        }
+      }
+    },
+    "Conduit quantities" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حصر المواسير"
+          }
+        }
+      }
+    },
+    "Could not export electrical files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر تصدير ملفات الكهرباء"
+          }
+        }
+      }
+    },
+    "Could not save electrical design" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر حفظ التصميم الكهربائي"
+          }
+        }
+      }
+    },
+    "Couldn’t compress the export package" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر ضغط حزمة التصدير"
+          }
+        }
+      }
+    },
+    "Couldn’t merge the rooms" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر دمج الغرف"
+          }
+        }
+      }
+    },
+    "Couldn’t merge the rooms: %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر دمج الغرف: %@"
+          }
+        }
+      }
+    },
+    "Couldn’t process this room: %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّرت معالجة هذه الغرفة: %@"
+          }
+        }
+      }
+    },
+    "Delete" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف"
+          }
+        }
+      }
+    },
+    "Delete element" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف العنصر"
+          }
+        }
+      }
+    },
+    "Delete element and connected routes?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد حذف العنصر والمسارات المتصلة به؟"
+          }
+        }
+      }
+    },
+    "Delete route" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف المسار"
+          }
+        }
+      }
+    },
+    "Delete this annotation" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف هذه الملاحظة"
+          }
+        }
+      }
+    },
+    "Delete this column" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف هذا العمود"
+          }
+        }
+      }
+    },
+    "Delete this column?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف هذا العمود؟"
+          }
+        }
+      }
+    },
+    "Delete this door or window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف هذا الباب أو النافذة"
+          }
+        }
+      }
+    },
+    "Delete this door or window?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف هذا الباب أو النافذة؟"
+          }
+        }
+      }
+    },
+    "Delete this floor plan?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف هذا المخطط؟"
+          }
+        }
+      }
+    },
+    "Delete this photo?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف هذه الصورة؟"
+          }
+        }
+      }
+    },
+    "Delete this route?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد حذف هذا المسار؟"
+          }
+        }
+      }
+    },
+    "Depth" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العمق"
+          }
+        }
+      }
+    },
+    "Detach missing wall reference" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلغاء الربط بالجدار المفقود"
+          }
+        }
+      }
+    },
+    "Diameter (mm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القطر (مم)"
+          }
+        }
+      }
+    },
+    "Dimension labels" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تسميات الأبعاد"
+          }
+        }
+      }
+    },
+    "Dimensions" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأبعاد"
+          }
+        }
+      }
+    },
+    "Dining room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غرفة الطعام"
+          }
+        }
+      }
+    },
+    "Discard" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تجاهل"
+          }
+        }
+      }
+    },
+    "Discard changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تجاهل التغييرات"
+          }
+        }
+      }
+    },
+    "Discard this scan?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلغاء هذا المسح دون حفظه؟"
+          }
+        }
+      }
+    },
+    "Discard unsaved electrical changes?" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هل تريد تجاهل تغييرات الكهرباء غير المحفوظة؟"
+          }
+        }
+      }
+    },
+    "Dishwasher" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غسالة أطباق"
+          }
+        }
+      }
+    },
+    "Distance" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المسافة"
+          }
+        }
+      }
+    },
+    "Distance from wall start (mm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المسافة من بداية الجدار (مم)"
+          }
+        }
+      }
+    },
+    "Done" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم"
+          }
+        }
+      }
+    },
+    "Done — build home" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إنهاء وإنشاء مخطط المنزل بالكامل"
+          }
+        }
+      }
+    },
+    "Door" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باب"
+          }
+        }
+      }
+    },
+    "Doors, windows, columns and notes changed after the cleanup will also be reverted." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ستُستعاد أيضًا الأبواب والنوافذ والأعمدة والملاحظات التي عُدلت بعد تصحيح الجدران."
+          }
+        }
+      }
+    },
+    "e.g. TV cabinet on this wall, 3 outlets" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مثال: خزانة تلفاز على هذا الجدار مع 3 مقابس كهربائية"
+          }
+        }
+      }
+    },
+    "ea" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عدد"
+          }
+        }
+      }
+    },
+    "Edit measured value" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعديل القياس الفعلي"
+          }
+        }
+      }
+    },
+    "Edit route geometry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعديل شكل المسار"
+          }
+        }
+      }
+    },
+    "Electrical architectural plan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المخطط المعماري"
+          }
+        }
+      }
+    },
+    "Electrical cancel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلغاء"
+          }
+        }
+      }
+    },
+    "Electrical close" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إغلاق"
+          }
+        }
+      }
+    },
+    "Electrical design" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التصميم الكهربائي"
+          }
+        }
+      }
+    },
+    "Electrical dimensions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الأبعاد"
+          }
+        }
+      }
+    },
+    "Electrical drawing – preliminary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مخطط كهربائي مبدئي"
+          }
+        }
+      }
+    },
+    "Electrical element" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العنصر الكهربائي"
+          }
+        }
+      }
+    },
+    "Electrical elements" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العناصر الكهربائية"
+          }
+        }
+      }
+    },
+    "Electrical export help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يتضمن التصدير مخطط PDF مبدئيًا وجداول CSV وملف البيانات JSON."
+          }
+        }
+      }
+    },
+    "Electrical layer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النظام / الطبقة"
+          }
+        }
+      }
+    },
+    "Electrical layer opacity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "شفافية الطبقات"
+          }
+        }
+      }
+    },
+    "Electrical layers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طبقات الكهرباء"
+          }
+        }
+      }
+    },
+    "Electrical notes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الملاحظات"
+          }
+        }
+      }
+    },
+    "Electrical notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تنبيه"
+          }
+        }
+      }
+    },
+    "Electrical OK" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "موافق"
+          }
+        }
+      }
+    },
+    "Electrical position" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "موضع العنصر"
+          }
+        }
+      }
+    },
+    "Electrical room" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرفة"
+          }
+        }
+      }
+    },
+    "Electrical route" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المسار الكهربائي"
+          }
+        }
+      }
+    },
+    "Electrical routes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المسارات الكهربائية"
+          }
+        }
+      }
+    },
+    "Electrical save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حفظ"
+          }
+        }
+      }
+    },
+    "Electrical symbol legend" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دليل الرموز الكهربائية"
+          }
+        }
+      }
+    },
+    "Electrical tool" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أداة الكهرباء"
+          }
+        }
+      }
+    },
+    "Electrical.kind.ac" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "AC supply"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقطة تكييف"
+          }
+        }
+      }
+    },
+    "Electrical.kind.camera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CCTV camera"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كاميرا مراقبة"
+          }
+        }
+      }
+    },
+    "Electrical.kind.collector" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data cabinet"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لوحة تجميع شبكات"
+          }
+        }
+      }
+    },
+    "Electrical.kind.doubleSocket" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double socket"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بريزة مزدوجة"
+          }
+        }
+      }
+    },
+    "Electrical.kind.doubleSwitch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Double switch"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مفتاح مزدوج"
+          }
+        }
+      }
+    },
+    "Electrical.kind.junction" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Junction / pull box"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "علبة سحب / توصيل"
+          }
+        }
+      }
+    },
+    "Electrical.kind.light" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Light point"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقطة إنارة"
+          }
+        }
+      }
+    },
+    "Electrical.kind.network" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data outlet"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقطة إنترنت"
+          }
+        }
+      }
+    },
+    "Electrical.kind.panel" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Distribution board"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لوحة توزيع"
+          }
+        }
+      }
+    },
+    "Electrical.kind.smoke" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Smoke detector"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كاشف دخان"
+          }
+        }
+      }
+    },
+    "Electrical.kind.socket" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Single socket"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بريزة مفردة"
+          }
+        }
+      }
+    },
+    "Electrical.kind.spot" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Spotlight"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سبوت لايت"
+          }
+        }
+      }
+    },
+    "Electrical.kind.switchPoint" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Single switch"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مفتاح مفرد"
+          }
+        }
+      }
+    },
+    "Electrical.layer.camera" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CCTV"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "كاميرات المراقبة"
+          }
+        }
+      }
+    },
+    "Electrical.layer.data" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Data / IT"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الشبكات والإنترنت"
+          }
+        }
+      }
+    },
+    "Electrical.layer.fire" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fire alarm"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إنذار الحريق"
+          }
+        }
+      }
+    },
+    "Electrical.layer.lighting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lighting"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الإنارة"
+          }
+        }
+      }
+    },
+    "Electrical.layer.power" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Power"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القوى الكهربائية"
+          }
+        }
+      }
+    },
+    "Electrical.mode.point" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elements"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عناصر"
+          }
+        }
+      }
+    },
+    "Electrical.mode.route" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduits"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مواسير"
+          }
+        }
+      }
+    },
+    "Electrical.mode.select" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Select"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحديد"
+          }
+        }
+      }
+    },
+    "Electrical.mode.wall" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wall"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جدار"
+          }
+        }
+      }
+    },
+    "Element code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رمز العنصر"
+          }
+        }
+      }
+    },
+    "Element quantities" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حصر العناصر"
+          }
+        }
+      }
+    },
+    "Element type" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نوع العنصر"
+          }
+        }
+      }
+    },
+    "Elevation (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المنسوب (م)"
+          }
+        }
+      }
+    },
+    "End element" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقطة النهاية"
+          }
+        }
+      }
+    },
+    "Enter measured length" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أدخل الطول المقاس فعليًا"
+          }
+        }
+      }
+    },
+    "Enter values within the scanned dimensions" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أدخل قيمًا ضمن الأبعاد الممسوحة"
+          }
+        }
+      }
+    },
+    "Entrance" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المدخل"
+          }
+        }
+      }
+    },
+    "Everything is packed into one zip. AirDrop it to your Mac or save it to Files, then give the whole folder to AI and have it read AI_README.md first." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُجمع الملفات في حزمة ZIP واحدة. أرسلها إلى Mac باستخدام AirDrop أو احفظها في تطبيق «الملفات»، ثم قدّم المجلد كاملًا للذكاء الاصطناعي واطلب منه قراءة AI_README.md أولًا."
+          }
+        }
+      }
+    },
+    "Exit" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خروج"
+          }
+        }
+      }
+    },
+    "Exit scan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الخروج من المسح"
+          }
+        }
+      }
+    },
+    "Export electrical files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصدير ملفات الكهرباء"
+          }
+        }
+      }
+    },
+    "Export for AI" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصدير للذكاء الاصطناعي"
+          }
+        }
+      }
+    },
+    "Export for AI in one tap" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصدير للذكاء الاصطناعي بضغطة واحدة"
+          }
+        }
+      }
+    },
+    "Finish geometry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إنهاء التعديل"
+          }
+        }
+      }
+    },
+    "Finish room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إنهاء مسح الغرفة"
+          }
+        }
+      }
+    },
+    "Fireplace" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مدفأة"
+          }
+        }
+      }
+    },
+    "Fixed window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نافذة ثابتة"
+          }
+        }
+      }
+    },
+    "Floor plan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المخطط الأفقي"
+          }
+        }
+      }
+    },
+    "Floor plan %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مخططي %@"
+          }
+        }
+      }
+    },
+    "Floor plan name" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم المخطط"
+          }
+        }
+      }
+    },
+    "Floor plan PNG / PDF" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مخطط بالأبعاد PNG / PDF"
+          }
+        }
+      }
+    },
+    "Floor plans" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مخططاتي"
+          }
+        }
+      }
+    },
+    "Folding door" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باب قابل للطي"
+          }
+        }
+      }
+    },
+    "For each photo angle: site photo, empty-room render and depth map" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لكل زاوية تصوير: صورة الموقع، وصورة نموذج الغرفة الفارغة، وخريطة العمق"
+          }
+        }
+      }
+    },
+    "Freestanding" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عمود مستقل"
+          }
+        }
+      }
+    },
+    "From" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من"
+          }
+        }
+      }
+    },
+    "From left corner" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من زاوية الجدار اليسرى"
+          }
+        }
+      }
+    },
+    "From right corner" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "من زاوية الجدار اليمنى"
+          }
+        }
+      }
+    },
+    "Get started" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدء الاستخدام"
+          }
+        }
+      }
+    },
+    "Getting ready" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ التحضير"
+          }
+        }
+      }
+    },
+    "Grid snap" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الالتقاط على الشبكة"
+          }
+        }
+      }
+    },
+    "H %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الارتفاع %@"
+          }
+        }
+      }
+    },
+    "Hallway" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ممر"
+          }
+        }
+      }
+    },
+    "Height" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الارتفاع"
+          }
+        }
+      }
+    },
+    "Height (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الارتفاع (م)"
+          }
+        }
+      }
+    },
+    "Height above floor (mm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الارتفاع عن الأرض (مم)"
+          }
+        }
+      }
+    },
+    "Hinge side" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جهة المفصلات"
+          }
+        }
+      }
+    },
+    "Hold still for auto photos" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ثبّت الهاتف لالتقاط الصور تلقائيًا"
+          }
+        }
+      }
+    },
+    "Horizontal origin is the stored wall start, not necessarily the physical left corner" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بداية القياس هي بداية الجدار المسجلة، وليست بالضرورة الركن الأيسر عند الوقوف أمامه."
+          }
+        }
+      }
+    },
+    "How to use" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "دليل الاستخدام"
+          }
+        }
+      }
+    },
+    "In mm, e.g. 4180" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بالملليمتر، مثل 4180"
+          }
+        }
+      }
+    },
+    "In mm, with room names, areas and door/window sizes" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بالملليمتر، مع أسماء الغرف ومساحاتها وأبعاد الأبواب والنوافذ"
+          }
+        }
+      }
+    },
+    "In mm, with the floor at 0. This is included in the export for AI." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الوحدة مم، ومنسوب الأرضية صفر. تُدرج هذه البيانات في التصدير للذكاء الاصطناعي."
+          }
+        }
+      }
+    },
+    "Insert after vertex" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إدراج بعد النقطة"
+          }
+        }
+      }
+    },
+    "Intermediate vertices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النقاط الوسيطة"
+          }
+        }
+      }
+    },
+    "Inward" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلى الداخل"
+          }
+        }
+      }
+    },
+    "Item" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصنف"
+          }
+        }
+      }
+    },
+    "Keep scanning" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "متابعة المسح"
+          }
+        }
+      }
+    },
+    "Kids’ room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غرفة الأطفال"
+          }
+        }
+      }
+    },
+    "Kitchen" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مطبخ"
+          }
+        }
+      }
+    },
+    "Layer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النظام"
+          }
+        }
+      }
+    },
+    "Layers" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الطبقات"
+          }
+        }
+      }
+    },
+    "Left" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اليسار"
+          }
+        }
+      }
+    },
+    "Left and right are as seen standing in this room, facing the wall." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "يُحدد اليمين واليسار عند الوقوف داخل الغرفة ومواجهة الجدار."
+          }
+        }
+      }
+    },
+    "Length includes vertical rises and drops; check route clearance on site" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الطول يشمل الصعود والنزول الرأسي. تحقق من خلو المسار في الموقع."
+          }
+        }
+      }
+    },
+    "Living room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غرفة المعيشة"
+          }
+        }
+      }
+    },
+    "Load sample floor plan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحميل مخطط تجريبي"
+          }
+        }
+      }
+    },
+    "m" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "م"
+          }
+        }
+      }
+    },
+    "Manual" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصوير يدوي"
+          }
+        }
+      }
+    },
+    "Master bath" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الحمام الرئيسي"
+          }
+        }
+      }
+    },
+    "Master bedroom" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غرفة النوم الرئيسية"
+          }
+        }
+      }
+    },
+    "Measure" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "قياس المسافة"
+          }
+        }
+      }
+    },
+    "Measure: tap the first point" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القياس: اضغط على النقطة الأولى"
+          }
+        }
+      }
+    },
+    "Measure: tap the second point" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القياس: اضغط على النقطة الثانية"
+          }
+        }
+      }
+    },
+    "Measured %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القياس الفعلي %@"
+          }
+        }
+      }
+    },
+    "Measurement %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "القياس %lld"
+          }
+        }
+      }
+    },
+    "Merging rooms and building the model…" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ دمج الغرف وإنشاء النموذج…"
+          }
+        }
+      }
+    },
+    "mm" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مم"
+          }
+        }
+      }
+    },
+    "Model and dimensions, labeled" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عرض النموذج والأبعاد تلقائيًا"
+          }
+        }
+      }
+    },
+    "Model OBJ / USDA / GLB" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النموذج OBJ / USDA / GLB"
+          }
+        }
+      }
+    },
+    "Move cancelled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم إلغاء النقل"
+          }
+        }
+      }
+    },
+    "Move element" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقل العنصر"
+          }
+        }
+      }
+    },
+    "Move free point" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقل النقطة الحرة"
+          }
+        }
+      }
+    },
+    "Move slowly and aim at corners, doors and windows" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حرّك الهاتف ببطء ووجّهه نحو زوايا الغرفة والأبواب والنوافذ"
+          }
+        }
+      }
+    },
+    "Move slowly and aim at corners, doors and windows. Hold still to take a photo automatically" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حرّك الهاتف ببطء نحو الزوايا والأبواب والنوافذ. ثبّته قليلًا لالتقاط صورة تلقائيًا"
+          }
+        }
+      }
+    },
+    "Moving a connected element changes route lengths; review route geometry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقل عنصر متصل يغيّر أطوال المواسير؛ راجع شكل المسارات المتصلة"
+          }
+        }
+      }
+    },
+    "My home" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "منزلي"
+          }
+        }
+      }
+    },
+    "Name room %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ما اسم الغرفة %lld؟"
+          }
+        }
+      }
+    },
+    "New note" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملاحظة جديدة"
+          }
+        }
+      }
+    },
+    "Next" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التالي"
+          }
+        }
+      }
+    },
+    "Next room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مسح الغرفة التالية"
+          }
+        }
+      }
+    },
+    "No measured value yet" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا يوجد قياس فعلي بعد"
+          }
+        }
+      }
+    },
+    "No site photos yet" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد صور للموقع بعد"
+          }
+        }
+      }
+    },
+    "Not a column — remove tag" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ليس عمودًا — إزالة التصنيف"
+          }
+        }
+      }
+    },
+    "Not set" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غير محدد"
+          }
+        }
+      }
+    },
+    "Note" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملاحظة"
+          }
+        }
+      }
+    },
+    "Note %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملاحظة %lld"
+          }
+        }
+      }
+    },
+    "Notes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الملاحظات"
+          }
+        }
+      }
+    },
+    "OK" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "موافق"
+          }
+        }
+      }
+    },
+    "On wall" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عمود ملاصق للجدار"
+          }
+        }
+      }
+    },
+    "Opening" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فتحة"
+          }
+        }
+      }
+    },
+    "Opens" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اتجاه الفتح"
+          }
+        }
+      }
+    },
+    "Orthogonal routing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رسم بزاوية 90 درجة"
+          }
+        }
+      }
+    },
+    "Other" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "أخرى"
+          }
+        }
+      }
+    },
+    "Outward" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلى الخارج"
+          }
+        }
+      }
+    },
+    "Oven" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فرن"
+          }
+        }
+      }
+    },
+    "Pack the model (OBJ / USD), floor plan, photos and a Blender script, and hand them to AI on your computer for interior design." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اجمع النموذج (OBJ / USD) والمخطط بالأبعاد والصور وسكريبت Blender، ثم انقلها إلى الكمبيوتر لاستخدام الذكاء الاصطناعي في التصميم الداخلي."
+          }
+        }
+      }
+    },
+    "Package and share" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تجميع ومشاركة"
+          }
+        }
+      }
+    },
+    "Package contents" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محتويات حزمة التصدير"
+          }
+        }
+      }
+    },
+    "Packaging failed: %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذّر إعداد الحزمة: %@"
+          }
+        }
+      }
+    },
+    "Packaging…" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ إعداد الحزمة…"
+          }
+        }
+      }
+    },
+    "Parallel conduits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عدد المواسير المتوازية"
+          }
+        }
+      }
+    },
+    "Parents’ bathroom" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حمام منزل الوالدين"
+          }
+        }
+      }
+    },
+    "Photo file is missing" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملف الصورة غير موجود"
+          }
+        }
+      }
+    },
+    "Photo here" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التقاط صورة هنا"
+          }
+        }
+      }
+    },
+    "Photo positions (%lld)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مواضع تصوير الموقع (%lld)"
+          }
+        }
+      }
+    },
+    "Photo taken while scanning" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صورة ملتقطة أثناء المسح"
+          }
+        }
+      }
+    },
+    "Photos" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصور"
+          }
+        }
+      }
+    },
+    "Photos: %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصور: %lld"
+          }
+        }
+      }
+    },
+    "Point overlaps a door or window" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العنصر يتداخل مع فتحة باب أو نافذة"
+          }
+        }
+      }
+    },
+    "Position" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الموضع"
+          }
+        }
+      }
+    },
+    "Prepare electrical export" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تجهيز ملفات الكهرباء"
+          }
+        }
+      }
+    },
+    "Processing this room…" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ معالجة هذه الغرفة…"
+          }
+        }
+      }
+    },
+    "Quantities & elements" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الحصر والعناصر"
+          }
+        }
+      }
+    },
+    "Quantity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الكمية"
+          }
+        }
+      }
+    },
+    "Redo change" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة التغيير"
+          }
+        }
+      }
+    },
+    "Redraw route" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة رسم المسار"
+          }
+        }
+      }
+    },
+    "Refrigerator" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ثلاجة"
+          }
+        }
+      }
+    },
+    "Remove column tag?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إزالة تصنيف العمود؟"
+          }
+        }
+      }
+    },
+    "Remove last vertex" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف آخر نقطة وسيطة"
+          }
+        }
+      }
+    },
+    "Remove photo" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إزالة الصورة"
+          }
+        }
+      }
+    },
+    "Remove tag" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إزالة التصنيف"
+          }
+        }
+      }
+    },
+    "Remove vertex" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حذف نقطة الانحناء"
+          }
+        }
+      }
+    },
+    "Rename" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة تسمية"
+          }
+        }
+      }
+    },
+    "Rename floor plan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة تسمية المخطط"
+          }
+        }
+      }
+    },
+    "Rename room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة تسمية الغرفة"
+          }
+        }
+      }
+    },
+    "Rescan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة المسح"
+          }
+        }
+      }
+    },
+    "Rescan this room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة مسح هذه الغرفة"
+          }
+        }
+      }
+    },
+    "Reset vertices" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استرجاع النقاط"
+          }
+        }
+      }
+    },
+    "Reset zoom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعادة التكبير للوضع الأصلي"
+          }
+        }
+      }
+    },
+    "Restore" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استعادة"
+          }
+        }
+      }
+    },
+    "Restore original walls" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استعادة الجدران الأصلية"
+          }
+        }
+      }
+    },
+    "Restore to before the first cleanup?" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الاستعادة إلى ما قبل أول تصحيح للجدران؟"
+          }
+        }
+      }
+    },
+    "Review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مراجعة"
+          }
+        }
+      }
+    },
+    "Review direction changes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حد مراجعة تغيّرات الاتجاه"
+          }
+        }
+      }
+    },
+    "Review distance (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حد مراجعة المسافة (م)"
+          }
+        }
+      }
+    },
+    "Right" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اليمين"
+          }
+        }
+      }
+    },
+    "Room %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرفة %lld"
+          }
+        }
+      }
+    },
+    "Room %lld · Processing" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرفة %lld · جارٍ المعالجة"
+          }
+        }
+      }
+    },
+    "Room %lld · Scanning" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرفة %lld · جارٍ المسح"
+          }
+        }
+      }
+    },
+    "Room ID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "معرّف الغرفة"
+          }
+        }
+      }
+    },
+    "Room name" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم الغرفة"
+          }
+        }
+      }
+    },
+    "Rooms done: %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرف المكتملة: %lld"
+          }
+        }
+      }
+    },
+    "Rooms you’ve scanned won’t be saved." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لن تُحفظ الغرف التي مسحتها."
+          }
+        }
+      }
+    },
+    "Rooms: %lld · %@ m² · Height %@ m" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرف: %lld · %@ م² · ارتفاع السقف %@ م"
+          }
+        }
+      }
+    },
+    "Rooms: %lld · Total area %@ m² · Dimensions in mm · %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرف: %lld · المساحة الإجمالية %@ م² · الأبعاد بالملليمتر · %@"
+          }
+        }
+      }
+    },
+    "Rooms: %lld · Walls: %lld · Doors & windows: %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرف: %lld · الجدران: %lld · الأبواب والنوافذ: %lld"
+          }
+        }
+      }
+    },
+    "Rotate 90°" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تدوير 90°"
+          }
+        }
+      }
+    },
+    "Route elevation (mm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "منسوب المسار (مم)"
+          }
+        }
+      }
+    },
+    "Route settings" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إعدادات المسارات"
+          }
+        }
+      }
+    },
+    "Run exceeds your review limits; consider a pull box" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المسار يتجاوز حدود المراجعة المحددة؛ راجع الحاجة إلى علبة سحب."
+          }
+        }
+      }
+    },
+    "Run length (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طول المسار الواحد (م)"
+          }
+        }
+      }
+    },
+    "Sample floor plan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مخطط تجريبي"
+          }
+        }
+      }
+    },
+    "Save" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حفظ"
+          }
+        }
+      }
+    },
+    "Scan error" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "خطأ في المسح"
+          }
+        }
+      }
+    },
+    "Scan room by room" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مسح الغرف واحدة تلو الأخرى"
+          }
+        }
+      }
+    },
+    "Scan room by room with LiDAR to get a whitebox model of your whole home with dimensions." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "امسح الغرف واحدة تلو الأخرى باستخدام LiDAR لإنشاء نموذج مبسط للمنزل بالكامل مع الأبعاد."
+          }
+        }
+      }
+    },
+    "Scan room by room — they’re merged into one floor plan automatically" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "امسح الغرف واحدة تلو الأخرى وسيتم دمجها تلقائيًا في مخطط واحد"
+          }
+        }
+      }
+    },
+    "Scan your first floor plan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "امسح مخططك الأول"
+          }
+        }
+      }
+    },
+    "Scanned length %@ · Height %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الطول بالمسح %@ · الارتفاع %@"
+          }
+        }
+      }
+    },
+    "Scanned wall length (mm)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طول الجدار بالمسح (مم)"
+          }
+        }
+      }
+    },
+    "scene.json structured data" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "البيانات الهيكلية scene.json"
+          }
+        }
+      }
+    },
+    "Select a point or route" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر نقطة أو مسارًا"
+          }
+        }
+      }
+    },
+    "Send feedback" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إرسال ملاحظات أو بلاغ"
+          }
+        }
+      }
+    },
+    "Share electrical files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مشاركة ملفات الكهرباء"
+          }
+        }
+      }
+    },
+    "Shows wall %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُظهر الجدار %@"
+          }
+        }
+      }
+    },
+    "Sill height" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الارتفاع عن الأرض"
+          }
+        }
+      }
+    },
+    "Sink" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حوض / مغسلة"
+          }
+        }
+      }
+    },
+    "Site photos %lld" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صور الموقع %lld"
+          }
+        }
+      }
+    },
+    "Site photos (%lld)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صور الموقع (%lld)"
+          }
+        }
+      }
+    },
+    "Skip" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تخطي"
+          }
+        }
+      }
+    },
+    "Sliding door" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باب منزلق"
+          }
+        }
+      }
+    },
+    "Sliding window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نافذة منزلقة"
+          }
+        }
+      }
+    },
+    "Snap off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدون شبكة"
+          }
+        }
+      }
+    },
+    "Some wall references need review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بعض العناصر المرتبطة بالجدران تحتاج إلى مراجعة مواضعها"
+          }
+        }
+      }
+    },
+    "Source code (open source)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الكود المصدري (مفتوح المصدر)"
+          }
+        }
+      }
+    },
+    "Stairs" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "درج"
+          }
+        }
+      }
+    },
+    "Start element" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقطة البداية"
+          }
+        }
+      }
+    },
+    "Start scan" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "بدء المسح"
+          }
+        }
+      }
+    },
+    "Storage" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غرفة تخزين"
+          }
+        }
+      }
+    },
+    "Stove" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "موقد"
+          }
+        }
+      }
+    },
+    "Straightened: %lld · merged: %lld · noise removed: %lld · columns found: %lld." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجدران المستقيمة: %lld · المدمجة: %lld · المقاطع المشوشة المحذوفة: %lld · الأعمدة المكتشفة: %lld."
+          }
+        }
+      }
+    },
+    "Studio" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استوديو"
+          }
+        }
+      }
+    },
+    "Study" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غرفة المكتب"
+          }
+        }
+      }
+    },
+    "Style" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النمط"
+          }
+        }
+      }
+    },
+    "Suggested heights are editable; verify finished floor on site" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الارتفاعات المقترحة قابلة للتعديل؛ تحقق من منسوب الأرضية النهائية ميدانيًا."
+          }
+        }
+      }
+    },
+    "Suggestions" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اقتراحات شائعة"
+          }
+        }
+      }
+    },
+    "Swing door" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "باب مفصلي"
+          }
+        }
+      }
+    },
+    "Take photo" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التقاط صورة"
+          }
+        }
+      }
+    },
+    "Tap a door, window or column to edit it; tap a wall to add a door or window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على باب أو نافذة أو عمود لتعديله، أو على الجدار لإضافة باب أو نافذة"
+          }
+        }
+      }
+    },
+    "Tap a symbol or line to edit; pinch to zoom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط رمزًا أو خطًا لتعديله، واستخدم إصبعين للتكبير."
+          }
+        }
+      }
+    },
+    "Tap a wall first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على جدار أولًا"
+          }
+        }
+      }
+    },
+    "Tap a wall for its size or to add a measured value; tap a blue pin to see a note. Units: mm" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على الجدار لعرض أبعاده أو إدخال القياس الفعلي، وعلى الدبوس الأزرق لعرض الملاحظة. الوحدة: مم"
+          }
+        }
+      }
+    },
+    "Tap a wall to open its elevation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على الجدار لفتح مسقطه الأمامي"
+          }
+        }
+      }
+    },
+    "Tap an electrical point first" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر نقطة كهربائية أولًا"
+          }
+        }
+      }
+    },
+    "Tap bends, then tap the destination point" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط لتحديد الانحناءات، ثم اختر نقطة النهاية."
+          }
+        }
+      }
+    },
+    "Tap inside the drawing bounds" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط داخل حدود المخطط"
+          }
+        }
+      }
+    },
+    "Tap the elevation to set distance and height" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على مسقط الجدار لتحديد المسافة والارتفاع"
+          }
+        }
+      }
+    },
+    "Tap the model to add a note (photos optional)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على موضع في النموذج لإضافة ملاحظة (مع إمكانية إرفاق صور)"
+          }
+        }
+      }
+    },
+    "Tap the new element position" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على الموقع الجديد للعنصر"
+          }
+        }
+      }
+    },
+    "Tap the new location" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على الموضع الجديد"
+          }
+        }
+      }
+    },
+    "Tap the plan to place an element" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط على المخطط لإضافة عنصر"
+          }
+        }
+      }
+    },
+    "Tap the starting electrical point" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر نقطة بداية المسار"
+          }
+        }
+      }
+    },
+    "Tap the starting electrical point again" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اختر نقطة بداية المسار من جديد"
+          }
+        }
+      }
+    },
+    "Tap to insert the new vertex" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط لإدراج نقطة الانحناء الجديدة"
+          }
+        }
+      }
+    },
+    "Tap to place a column; near a wall it snaps to the wall" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اضغط لتحديد موضع العمود؛ يُحاذى تلقائيًا مع الجدار عند وضعه بالقرب منه"
+          }
+        }
+      }
+    },
+    "The model, notes and photos of “%@” will be deleted. This can’t be undone." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيُحذف نموذج «%@» وملاحظاته وصوره نهائيًا. لا يمكن التراجع عن ذلك."
+          }
+        }
+      }
+    },
+    "The name is included in the data exported for AI, so pick an accurate one." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "سيُدرج الاسم في البيانات المصدّرة للذكاء الاصطناعي، لذا اختر اسمًا دقيقًا لتجنّب سوء الفهم."
+          }
+        }
+      }
+    },
+    "The wall length you measured with a tape. The model doesn’t change; both values are exported and AI is told to prefer the measured one." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "طول الجدار الذي قسته بشريط القياس. لن يتغير النموذج؛ تُصدّر القيمتان ويُطلب من الذكاء الاصطناعي اعتماد القياس الفعلي أولًا."
+          }
+        }
+      }
+    },
+    "These are project review preferences, not electrical code requirements" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذه حدود مراجعة خاصة بالمشروع وليست اشتراطات للكود الكهربائي."
+          }
+        }
+      }
+    },
+    "This column was detected from the scanned walls, so its size follows the walls. If it isn't really a column (for example a bump in the wall), remove the tag; the walls stay." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اكتُشف هذا العمود تلقائيًا من الجدران الممسوحة، لذا تعتمد أبعاده عليها. إذا لم يكن عمودًا فعليًا (مثل بروز في الجدار)، يمكنك إزالة التصنيف دون حذف الجدران."
+          }
+        }
+      }
+    },
+    "This device has no LiDAR, so it can’t scan, but you can load the sample floor plan to try it out." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا الجهاز غير مزوّد بـ LiDAR ولا يدعم المسح، لكن يمكنك تحميل مخطط تجريبي لتجربة التطبيق."
+          }
+        }
+      }
+    },
+    "This device has no LiDAR, so it can’t scan. Load the sample floor plan from the top-right menu to try it out" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا الجهاز غير مزوّد بـ LiDAR ولا يدعم المسح. يمكنك تحميل المخطط التجريبي من القائمة العلوية لتجربة التطبيق"
+          }
+        }
+      }
+    },
+    "This floor plan no longer exists" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "هذا المخطط لم يعد موجودًا"
+          }
+        }
+      }
+    },
+    "To" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إلى"
+          }
+        }
+      }
+    },
+    "Toilet" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مرحاض"
+          }
+        }
+      }
+    },
+    "Total conduit (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إجمالي المواسير (م)"
+          }
+        }
+      }
+    },
+    "Total pipe (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إجمالي المواسير (م)"
+          }
+        }
+      }
+    },
+    "Turn on “Auto photo” while scanning, or tap “Photo here”" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فعّل «التصوير التلقائي» أثناء المسح أو اضغط «التقاط صورة هنا»"
+          }
+        }
+      }
+    },
+    "TV wall, 3 outlets" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جدار التلفاز، مع 3 مقابس كهربائية"
+          }
+        }
+      }
+    },
+    "Type" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النوع"
+          }
+        }
+      }
+    },
+    "Undo change" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تراجع"
+          }
+        }
+      }
+    },
+    "Unit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الوحدة"
+          }
+        }
+      }
+    },
+    "Vertex" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نقطة انحناء"
+          }
+        }
+      }
+    },
+    "View" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العرض"
+          }
+        }
+      }
+    },
+    "Walk slowly around the room, aiming at corners, doors and windows. Name each room when you finish, scan the next, and they’re merged into your whole home." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تحرّك ببطء داخل الغرفة ووجّه الهاتف نحو الزوايا والأبواب والنوافذ. سمِّ كل غرفة بعد مسحها وانتقل إلى التالية، وسيتم دمجها تلقائيًا في مخطط المنزل بالكامل."
+          }
+        }
+      }
+    },
+    "Walk to the next doorway, then tap “Next room”. Keep the app open so rooms line up automatically" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انتقل إلى مدخل الغرفة التالية ثم اضغط «مسح الغرفة التالية». أبقِ التطبيق مفتوحًا لضمان محاذاة الغرف تلقائيًا"
+          }
+        }
+      }
+    },
+    "Wall" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجدار المرتبط"
+          }
+        }
+      }
+    },
+    "Wall %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجدار %@"
+          }
+        }
+      }
+    },
+    "Wall elevation" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مسقط الجدار"
+          }
+        }
+      }
+    },
+    "Wall ID" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "معرّف الجدار"
+          }
+        }
+      }
+    },
+    "Wall lengths, ceiling heights and door and window sizes are labeled. Measure, add notes and photos, and enter tape-measured values." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تُعرض أطوال الجدران وارتفاعات الأسقف وأبعاد الأبواب والنوافذ. يمكنك قياس المسافات وإضافة الملاحظات والصور وإدخال القياسات الفعلية بشريط القياس."
+          }
+        }
+      }
+    },
+    "Wall snap" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التقاط الجدار"
+          }
+        }
+      }
+    },
+    "Walls" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجدران المكوِّنة"
+          }
+        }
+      }
+    },
+    "Walls cleaned up" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم تصحيح الجدران"
+          }
+        }
+      }
+    },
+    "Walls, openings and columns only; imports directly into Blender and AI 3D tools" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الجدران والفتحات والأعمدة فقط؛ يمكن استيرادها مباشرة إلى Blender وأدوات النمذجة بالذكاء الاصطناعي"
+          }
+        }
+      }
+    },
+    "Washer/dryer" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غسالة / مجفف ملابس"
+          }
+        }
+      }
+    },
+    "What is this measurement for? (optional)" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ما الغرض من هذا القياس؟ (اختياري)"
+          }
+        }
+      }
+    },
+    "While scanning, holding still takes a photo and records where and which way it was taken. For details, tap “Photo here”." : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "عند تثبيت الهاتف أثناء المسح تُلتقط صورة تلقائيًا مع تسجيل موضع التصوير واتجاهه. لتصوير التفاصيل اضغط «التقاط صورة هنا»."
+          }
+        }
+      }
+    },
+    "Width" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "العرض"
+          }
+        }
+      }
+    },
+    "Window" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نافذة"
+          }
+        }
+      }
+    },
+    "With camera positions, linked to notes" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تتضمن مواضع التصوير وترتبط بالملاحظات"
+          }
+        }
+      }
+    },
+    "Workspace.area" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Area"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المساحة"
+          }
+        }
+      }
+    },
+    "Workspace.conduit" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conduit"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المواسير"
+          }
+        }
+      }
+    },
+    "Workspace.electricity" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Electrical design"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التصميم الكهربائي"
+          }
+        }
+      }
+    },
+    "Workspace.electricity.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Place points, set heights and draw conduit routes."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "وزّع النقاط وحدد الارتفاعات وارسم المواسير."
+          }
+        }
+      }
+    },
+    "Workspace.empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No projects yet"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لا توجد مشاريع بعد"
+          }
+        }
+      }
+    },
+    "Workspace.empty.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scan a site or open a sample to practice."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ابدأ بمسح الموقع أو افتح مشروعًا تجريبيًا للتدريب."
+          }
+        }
+      }
+    },
+    "Workspace.export" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export & share"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "التصدير والمشاركة"
+          }
+        }
+      }
+    },
+    "Workspace.export.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan, model, photos and electrical data."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ملفات المخطط والنموذج والصور والبيانات الكهربائية."
+          }
+        }
+      }
+    },
+    "Workspace.home.subtitle" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Survey, electrical design and quantities in one workspace"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "رفع المقاسات والتصميم الكهربائي والحصر في مكان واحد"
+          }
+        }
+      }
+    },
+    "Workspace.layers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Layers"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الطبقات"
+          }
+        }
+      }
+    },
+    "Workspace.more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "More"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المزيد"
+          }
+        }
+      }
+    },
+    "Workspace.new.project" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New project"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مشروع جديد"
+          }
+        }
+      }
+    },
+    "Workspace.onboard.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open a project, then electrical design. Place points and heights, draw routes, review quantities, save and export."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "افتح المشروع ثم التصميم الكهربائي. أضف النقاط والارتفاعات، وارسم المسارات، وراجع الحصر، ثم احفظ وصدّر."
+          }
+        }
+      }
+    },
+    "Workspace.onboard.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Design electrical systems"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "صمّم الكهرباء"
+          }
+        }
+      }
+    },
+    "Workspace.overview" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Overview"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نظرة عامة"
+          }
+        }
+      }
+    },
+    "Workspace.photos" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Photos"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الصور"
+          }
+        }
+      }
+    },
+    "Workspace.photos.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review photos captured during the survey."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "استعراض الصور الموثقة أثناء المسح."
+          }
+        }
+      }
+    },
+    "Workspace.points" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Points"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "النقاط"
+          }
+        }
+      }
+    },
+    "Workspace.project.name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Project name"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اسم المشروع"
+          }
+        }
+      }
+    },
+    "Workspace.project.name.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enter the site, building or floor name to find it easily later."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "اكتب اسم الموقع أو المبنى والدور لتسهيل الوصول إليه لاحقًا."
+          }
+        }
+      }
+    },
+    "Workspace.projects" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Projects"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المشاريع"
+          }
+        }
+      }
+    },
+    "Workspace.quantities" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quantities"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الحصر"
+          }
+        }
+      }
+    },
+    "Workspace.quantities.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review elements, lengths, diameters and warnings."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "راجع العناصر والأطوال والأقطار والتنبيهات."
+          }
+        }
+      }
+    },
+    "Workspace.review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some routes need review."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "توجد مسارات تحتاج إلى مراجعة."
+          }
+        }
+      }
+    },
+    "Workspace.rooms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rooms"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "الغرف"
+          }
+        }
+      }
+    },
+    "Workspace.routes" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Routes"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المسارات"
+          }
+        }
+      }
+    },
+    "Workspace.sample" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open sample project"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "فتح مشروع تجريبي"
+          }
+        }
+      }
+    },
+    "Workspace.save.close" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save & close"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "حفظ وإغلاق"
+          }
+        }
+      }
+    },
+    "Workspace.saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saved"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "محفوظ"
+          }
+        }
+      }
+    },
+    "Workspace.search" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search projects"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ابحث باسم المشروع"
+          }
+        }
+      }
+    },
+    "Workspace.start.scan" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start scan"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ابدأ المسح"
+          }
+        }
+      }
+    },
+    "Workspace.survey" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Survey & dimensions"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المسح والمقاسات"
+          }
+        }
+      }
+    },
+    "Workspace.survey.help" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2D plan, 3D model and dimension editing."
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "المخطط 2D والنموذج 3D وتعديل المقاسات."
+          }
+        }
+      }
+    },
+    "Workspace.unsaved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unsaved"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "غير محفوظ"
+          }
+        }
+      }
+    },
+    "Workspace.workflow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Workspace"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "مساحة العمل"
+          }
+        }
+      }
+    },
+    "x %@  y %@  height %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "x %@  y %@  الارتفاع عن الأرض %@"
+          }
+        }
+      }
+    },
+    "X (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "س (م)"
+          }
+        }
+      }
+    },
+    "Y (m)" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ص (م)"
+          }
+        }
+      }
+    },
+    "YES" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "نعم"
+          }
+        }
+      }
+    },
+    "Zoom in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تكبير"
+          }
+        }
+      }
+    },
+    "Zoom out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تصغير"
+          }
+        }
+      }
+    },
+    "↔ %@" : {
+      "localizations" : {
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "↔ %@"
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}
