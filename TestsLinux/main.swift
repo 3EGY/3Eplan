@@ -407,11 +407,11 @@ func refused(_ r: Result<WallEdit.Edited, WallEditError>) -> Bool {
 }
 // Moving the east wall 50 cm out: the south and north walls stretch, the room grows, the socket and window go along
 let movedEast = wallsEdited(WallEdit.move("W2", by: 0.5, plan: wallPlan, design: wallDesign))
-let mp = movedEast.plan
-check(close(mp.wall("W2")!.start.x, 4.5) && close(mp.wall("W2")!.end.x, 4.5) && close(mp.wall("W2")!.length, 3), "east wall moved out")
-check(close(mp.wall("W1")!.length, 4.5) && close(mp.wall("W3")!.length, 4.5) && close(mp.wall("W4")!.length, 3), "joined walls stretch")
-check(close(mp.rooms[0].area, 13.5), "room grows: \(mp.rooms[0].area)")
-check(close(mp.opening("WIN1")!.centerOffset, 1.5) && close(mp.opening("D1")!.centerOffset, 2.0), "doors and windows keep their place")
+let movedPlan = movedEast.plan
+check(close(movedPlan.wall("W2")!.start.x, 4.5) && close(movedPlan.wall("W2")!.end.x, 4.5) && close(movedPlan.wall("W2")!.length, 3), "east wall moved out")
+check(close(movedPlan.wall("W1")!.length, 4.5) && close(movedPlan.wall("W3")!.length, 4.5) && close(movedPlan.wall("W4")!.length, 3), "joined walls stretch")
+check(close(movedPlan.rooms[0].area, 13.5), "room grows: \(movedPlan.rooms[0].area)")
+check(close(movedPlan.opening("WIN1")!.centerOffset, 1.5) && close(movedPlan.opening("D1")!.centerOffset, 2.0), "doors and windows keep their place")
 let movedSocket = movedEast.design.item(eastSocket.id)!
 check(close(movedSocket.position.x, 4.5) && close(movedSocket.position.y, 1), "element on the wall moves with it")
 check(refused(WallEdit.move("W2", by: -4.0, plan: wallPlan, design: wallDesign)), "too far is refused")
