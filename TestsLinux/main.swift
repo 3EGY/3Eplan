@@ -1,40 +1,453 @@
 import Foundation
-var d=ElectricalDesign()
-let a=ElectricalPoint(code:d.newPointCode(),kind:.panel,layer:.power,position:Vec3(0,0,1),wallId:nil,roomId:nil);d.put(a)
-var b=ElectricalPoint(code:d.newPointCode(),kind:.socket,layer:.power,position:Vec3(3,4,0.5),wallId:nil,roomId:nil);d.put(b)
-let r=ElectricalRoute(code:d.newRouteCode(),layer:.power,startId:a.id,endId:b.id,waypoints:[Vec2(3,0)],elevation:2.5,diameterMM:20,quantity:2);d.put(r)
-assert(r.length(in:d)==10.5);assert(r.bendCount(in:d)==3);assert(d.totalPipeMeters==21);assert(d.warning(r));assert(d.canConnect(a,b,layer:.power));assert(!d.canConnect(a,b,layer:.data));assert(!d.canConnect(a,a,layer:.power));assert(ElectricalDesign.millimeters("٤١٨٠")==4180);assert(ElectricalDesign.millimeters("۰")==0);assert(ElectricalDesign.millimeters("-12")==nil);assert(ElectricalDesign.millimeters("1.2")==nil)
-let date=Date(timeIntervalSince1970:0)
-let plan=FloorPlanData(schemaVersion:1,meta:.make(projectName:"Test"),rooms:[],walls:[],openings:[],fixtures:[],annotations:[])
-var p=Project(id:UUID(),name:"Test",createdAt:date,updatedAt:date,plan:plan)
-let old=try JSONCoding.encoder.encode(p);let restoredOld=try JSONCoding.decoder.decode(Project.self,from:old);assert(restoredOld.electrical==nil)
-p.electrical=d;let restored=try JSONCoding.decoder.decode(Project.self,from:JSONCoding.encoder.encode(p));assert(restored.electrical==d);assert(restored.plan==restoredOld.plan)
-assert(d.routeCSV().contains("10.500"));assert(d.quantitiesCSV().contains("21.000"));b.position.z=1.5;b.notes="=1+1";d.put(b);assert(d.pointCSV().contains("'=1+1"));assert(r.length(in:d)==9.5);assert(d.points.count==2);d.removePoint(b.id);assert(d.routes.isEmpty)
-print("PASS: length, bend count, quantity, layer compatibility, Arabic digits, legacy decoding, roundtrip, CSV, edit, cascade deletion")
-// V0.2 geometry: real model, no UIKit dependencies.
-func close(_ a: Double, _ b: Double) -> Bool { abs(a-b)<1e-8 }
-let snapped=ElectricalGeometry.grid(Vec2(-0.126,1.226),step:0.05)
-assert(close(snapped.x,-0.15) && close(snapped.y,1.25))
-assert(ElectricalGeometry.grid(Vec2(0.123,0.456),step:0)==Vec2(0.123,0.456))
-assert(ElectricalGeometry.clamp(Vec2(-2,8),bounds:(Vec2(0,0),Vec2(3,4)))==Vec2(0,4))
-let wall=FloorPlanData.Wall(id:"wall",roomIds:[],start:Vec2(0,0),end:Vec2(3,4),length:5,height:3,thickness:0.2,outward:Vec2(-0.8,0.6),measuredLength:nil,isCurved:false)
-let projected=ElectricalGeometry.project(Vec2(1.4,2.0),onto:wall,step:0.5)
-assert(close(projected.x,1.5) && close(projected.y,2))
-assert(ElectricalGeometry.project(Vec2(8,9),onto:wall)==wall.end)
-assert(ElectricalGeometry.nearestWall(Vec2(1.5,2.01),in:[wall],tolerance:0.1)?.id==wall.id)
-assert(ElectricalGeometry.nearestWall(Vec2(5,0),in:[wall],tolerance:0.1)==nil)
-let full=ElectricalGeometry.path([Vec2(0,0),Vec2(3,4),Vec2(-1,2)],orthogonal:true)
-assert(full.first==Vec2(0,0) && full.last==Vec2(-1,2))
-assert(zip(full,full.dropFirst()).allSatisfy{u,v in close(u.x,v.x) || close(u.y,v.y)})
-assert(ElectricalGeometry.waypoints(start:Vec2(0,0),vertices:[],end:Vec2(3,4),orthogonal:true)==[Vec2(0,4)])
-assert(ElectricalGeometry.waypoints(start:Vec2(0,0),vertices:[],end:Vec2(3,4),orthogonal:false).isEmpty)
-assert(ElectricalGeometry.path([Vec2(0,0),Vec2(0,0)],orthogonal:true)==[Vec2(0,0)])
-var edited=restored.electrical!; var rr=edited.routes[0];let routeID=rr.id;let routeCounter=edited.nextRoute
-rr.waypoints=ElectricalGeometry.waypoints(start:a.position.xy,vertices:[Vec2(1,2)],end:b.position.xy,orthogonal:true);edited.put(rr)
-assert(edited.routes.count==1 && edited.routes[0].id==routeID && edited.nextRoute==routeCounter)
-assert(rr.quantity==r.quantity && rr.diameterMM==r.diameterMM && rr.elevation==r.elevation && rr.startId==r.startId && rr.endId==r.endId)
-var moved=edited.point(b.id)!;let pointCounter=edited.nextPoint;moved.position.x=4;edited.put(moved)
-assert(edited.points.count==2 && edited.nextPoint==pointCounter && edited.routes[0].endId==moved.id)
-assert(edited.routes[0].horizontalPath(in:edited).last==Vec2(4,4))
-let encoded=try JSONCoding.encoder.encode(edited);let decoded=try JSONCoding.decoder.decode(ElectricalDesign.self,from:encoded);assert(decoded==edited)
-print("PASS V0.2: grid, negative coordinates, rotated wall, clamping, nearest wall, orthogonal paths, duplicate vertices, route identity/properties, endpoint move, persistence")
+
+// Platform-independent checks of the data model, placement rules and takeoff. Run by TestsLinux/run.sh.
+func close(_ a: Double, _ b: Double, _ eps: Double = 1e-6) -> Bool { abs(a - b) < eps }
+func check(_ condition: Bool, _ message: String, line: Int = #line) {
+    if !condition { print("FAIL line \(line): \(message)"); exit(1) }
+}
+
+// MARK: - Test plan: one 4 × 3 m room, a door on the south wall and a window on the east wall
+func testPlan() -> FloorPlanData {
+    func wall(_ id: String, _ a: Vec2, _ b: Vec2) -> FloorPlanData.Wall {
+        FloorPlanData.Wall(id: id, roomIds: ["R1"], start: a, end: b, length: 0, height: 2.7, thickness: 0.12,
+                           outward: Vec2(0, 0), measuredLength: nil, isCurved: false)
+    }
+    let room = FloorPlanData.Room(id: "R1", name: "Room", category: "bedroom",
+                                  floorPolygon: [Vec2(0, 0), Vec2(4, 0), Vec2(4, 3), Vec2(0, 3)], height: 2.7, area: 0)
+    let walls = [wall("W1", Vec2(0, 0), Vec2(4, 0)), wall("W2", Vec2(4, 0), Vec2(4, 3)),
+                 wall("W3", Vec2(4, 3), Vec2(0, 3)), wall("W4", Vec2(0, 3), Vec2(0, 0))]
+    let openings = [
+        FloorPlanData.Opening(id: "D1", kind: .door, wallId: "W1", centerOffset: 2.0, width: 0.9, height: 2.1, sillHeight: 0,
+                              isOpen: nil, style: .swingDoor, hinge: .left),
+        FloorPlanData.Opening(id: "WIN1", kind: .window, wallId: "W2", centerOffset: 1.5, width: 1.2, height: 1.2, sillHeight: 0.9,
+                              isOpen: nil, style: .slidingWindow),
+    ]
+    var meta = FloorPlanData.Meta.make(projectName: "Test")
+    meta.createdAt = Date(timeIntervalSince1970: 1_700_000_000)
+    var plan = FloorPlanData(schemaVersion: 1, meta: meta, rooms: [room], walls: walls,
+                             openings: openings, fixtures: [], annotations: [])
+    plan.recomputeDerived()
+    return plan
+}
+
+let plan = testPlan()
+let w1 = plan.wall("W1")!
+check(close(w1.outward.y, -1), "outward of the south wall points out of the room")
+check(PlacementEngine.rightSign(w1) == -1, "facing the south wall from inside, right is -x")
+
+// MARK: - Catalog
+check(Set(Catalog.items.map(\.id)).count == Catalog.items.count, "catalog ids are unique")
+check(Trade.allCases.allSatisfy { !Catalog.groups(for: $0).isEmpty || $0 == .finishes }, "every placing trade has groups")
+check(Catalog.groups.allSatisfy { !Catalog.items(in: $0.id).isEmpty }, "every group has items")
+check(Catalog.items.allSatisfy { Catalog.group($0.group)?.trade == $0.trade }, "item trade matches its group")
+check(Catalog.item("pl.wc").trade == .plumbing && Catalog.item("fu.sofa").trade == .furniture, "trade from id prefix")
+check(Catalog.typeId(forScanned: "sink", inBathroom: true) == "pl.basin", "bathroom sink is a washbasin")
+print("PASS catalog")
+
+// MARK: - Settings and default heights
+let settings = TradeSettings()
+check(close(settings.defaultHeight(Catalog.item("el.sw1"), wallHeight: 2.7), 1.2), "switch 120 cm")
+check(close(settings.defaultHeight(Catalog.item("el.so1"), wallHeight: 2.7), 0.5), "socket 50 cm")
+check(close(settings.defaultHeight(Catalog.item("el.acsplit"), wallHeight: 2.7), 2.4), "split AC 30 cm below ceiling")
+var custom = settings
+custom.heightOverrides["el.so1"] = 0.3
+check(close(custom.defaultHeight(Catalog.item("el.so1"), wallHeight: 2.7), 0.3), "per-type override")
+let partial = try JSONDecoder().decode(TradeSettings.self, from: Data(#"{"electrical":{"switchHeight":1.1}}"#.utf8))
+check(close(partial.electrical.switchHeight, 1.1) && close(partial.electrical.socketHeight, 0.5), "partial settings keep defaults")
+print("PASS settings")
+
+// MARK: - Placement rules
+var design = TradeDesign()
+var always = settings
+always.electrical.doorRule = .always
+// Hinge on the left → handle on the right → switch on the right of the door = lower offset on this wall
+var (draft, question) = PlacementEngine.begin(typeId: "el.sw1", status: .proposed, wall: w1, tapOffset: 2.6, tapHeight: nil,
+                                              design: design, plan: plan, settings: always)
+check(question == nil, "door rule applied without asking")
+check(close(draft.offset, 1.35) && close(draft.height, 1.2), "switch 20 cm from the door on the handle side: \(draft.offset)")
+let sw = try PlacementEngine.finalize(draft, design: design, plan: plan, settings: always).get()
+PlacementEngine.commit(sw, into: &design, partner: nil)
+check(sw.code == "E-001" && design.newCode(for: .electrical) == "E-002", "element codes")
+
+// Ask mode returns a question with the snapped position
+(draft, question) = PlacementEngine.begin(typeId: "el.sw2", status: .proposed, wall: w1, tapOffset: 2.6, tapHeight: nil,
+                                          design: design, plan: plan, settings: settings)
+if case .nearDoor(let id, _, let snapped)? = question { check(id == "D1" && close(snapped, 1.35), "door question") } else { check(false, "expected door question") }
+
+// Existing elements keep the tapped height and position
+(draft, question) = PlacementEngine.begin(typeId: "el.sw1", status: .existing, wall: w1, tapOffset: 2.6, tapHeight: 1.05,
+                                          design: design, plan: plan, settings: always)
+check(question == nil && close(draft.offset, 2.6) && close(draft.height, 1.05), "existing stays as recorded")
+
+// Socket at the switch: shift right / left / below
+var right = settings
+right.electrical.socketNearSwitch = .shiftRight
+(draft, question) = PlacementEngine.begin(typeId: "el.so1", status: .proposed, wall: w1, tapOffset: 1.40, tapHeight: nil,
+                                          design: design, plan: plan, settings: right)
+check(question == nil && close(draft.offset, 1.20) && close(draft.height, 1.2) && draft.groupWith == sw.id, "shift right: \(draft.offset)")
+var below = settings
+below.electrical.socketNearSwitch = .below
+(draft, _) = PlacementEngine.begin(typeId: "el.so1", status: .proposed, wall: w1, tapOffset: 1.40, tapHeight: nil,
+                                   design: design, plan: plan, settings: below)
+check(close(draft.offset, 1.35) && close(draft.height, 0.5), "below the switch at 50 cm")
+(draft, question) = PlacementEngine.begin(typeId: "el.so1", status: .proposed, wall: w1, tapOffset: 1.40, tapHeight: nil,
+                                          design: design, plan: plan, settings: settings)
+if case .socketNearSwitch(let id, _)? = question { check(id == sw.id, "socket question") } else { check(false, "expected socket question") }
+let left = PlacementEngine.answerSocket(draft, action: .shiftLeft, switchItem: sw, wall: w1, settings: settings)
+check(close(left.offset, 1.50), "shift left: \(left.offset)")
+let socket = try PlacementEngine.finalize(left, design: design, plan: plan, settings: settings).get()
+PlacementEngine.commit(socket, into: &design, partner: left.groupWith)
+check(socket.groupId != nil && design.item(sw.id)?.groupId == socket.groupId, "switch and socket share one plate")
+
+// Positions inside openings are refused for proposed elements
+(draft, _) = PlacementEngine.begin(typeId: "el.so1", status: .proposed, wall: w1, tapOffset: 2.0, tapHeight: nil,
+                                   design: design, plan: plan, settings: settings)
+if case .failure(.insideOpening) = PlacementEngine.finalize(draft, design: design, plan: plan, settings: settings) {} else { check(false, "inside door refused") }
+check(PlacementEngine.lightGrid(room: plan.rooms[0], rows: 2, columns: 3, angle: 0).count == 6, "light grid 2 × 3")
+print("PASS placement rules")
+
+// MARK: - Copying elements
+var copyDesign = design
+let w3 = plan.wall("W3")!
+check(PlacementEngine.rightSign(w3) == -1, "facing the north wall from inside, right is +x")
+let plateCopies = try PlacementEngine.copy(sw.id, to: .wall("W3", at: 2.0), design: &copyDesign, plan: plan, settings: settings).get()
+check(plateCopies.count == 2, "the whole plate is copied: \(plateCopies.count)")
+let swCopy = plateCopies[0], soCopy = plateCopies[1]
+check(close(swCopy.position.x, 2.0) && close(swCopy.position.y, 3.0) && close(swCopy.position.z, sw.position.z), "switch copy on W3: \(swCopy.position)")
+check(close(soCopy.position.x, 1.85) && close(soCopy.position.z, socket.position.z), "socket stays on the left of the switch: \(soCopy.position)")
+check(swCopy.groupId != nil && swCopy.groupId == soCopy.groupId && swCopy.groupId != socket.groupId, "copies share a new plate")
+check(swCopy.wallId == "W3" && swCopy.roomId == "R1" && swCopy.source == "copy" && swCopy.id != sw.id, "copy is a new element on W3")
+check(copyDesign.items.count == design.items.count + 2, "two new elements")
+check(Set(copyDesign.items.map(\.code)).count == copyDesign.items.count, "every copy has a new code")
+check(design.item(sw.id)?.groupId == socket.groupId && copyDesign.item(sw.id) == design.item(sw.id), "the original plate is untouched")
+
+let beforeRefused = copyDesign
+if case .failure(.insideOpening) = PlacementEngine.copy(sw.id, to: .wall("W1", at: 2.0), design: &copyDesign, plan: plan, settings: settings) {} else { check(false, "copy into the door refused") }
+check(copyDesign == beforeRefused, "a refused copy changes nothing")
+if case .failure(.wallMissing) = PlacementEngine.copy(sw.id, to: .point(Vec2(1, 1)), design: &copyDesign, plan: plan, settings: settings) {} else { check(false, "wall element needs a wall") }
+
+let beside = try PlacementEngine.duplicate(swCopy.id, design: &copyDesign, plan: plan, settings: settings).get()
+check(beside.count == 2 && beside.allSatisfy { $0.wallId == "W3" }, "duplicate keeps the plate on the same wall")
+check(close(beside[0].position.x, 2.33) && close(beside[1].position.x, 2.18), "duplicate goes to the right with a 10 cm gap: \(beside.map(\.position.x))")
+
+var sofa = PlacementEngine.makeFreeItem(typeId: "fu.sofa", status: .existing, at: Vec2(1, 1), design: copyDesign, plan: plan)
+sofa.rotation = 30
+copyDesign.put(sofa)
+let sofaCopy = try PlacementEngine.copy(sofa.id, to: .point(Vec2(3, 2)), design: &copyDesign, plan: plan, settings: settings).get()
+check(sofaCopy.count == 1 && close(sofaCopy[0].position.x, 3) && close(sofaCopy[0].position.y, 2), "floor copy at the tapped point")
+check(close(sofaCopy[0].rotation, 30) && sofaCopy[0].roomId == "R1" && sofaCopy[0].code != sofa.code, "floor copy keeps its rotation")
+let lamp = PlacementEngine.makeFreeItem(typeId: "el.lceil", status: .proposed, at: Vec2(1, 1), design: copyDesign, plan: plan)
+copyDesign.put(lamp)
+let lampCopy = try PlacementEngine.copy(lamp.id, to: .point(Vec2(3, 1)), design: &copyDesign, plan: plan, settings: settings).get()
+check(close(lampCopy[0].position.z, 2.7), "ceiling copy at the ceiling")
+print("PASS copying")
+
+// MARK: - Routes
+var d = TradeDesign()
+let a = PlanItem(code: d.newCode(for: .electrical), typeId: "el.db", position: Vec3(0, 0, 1)); d.put(a)
+var b = PlanItem(code: d.newCode(for: .electrical), typeId: "el.so1", position: Vec3(3, 4, 0.5)); d.put(b)
+let r = TradeRoute(code: d.newRouteCode(for: .power), layer: .power, startId: a.id, endId: b.id, waypoints: [Vec2(3, 0)],
+                   elevation: 2.5, diameterMM: 20, quantity: 2)
+d.put(r)
+check(r.length(in: d) == 10.5 && r.bendCount(in: d) == 3 && d.totalPipeMeters == 21 && d.warning(r), "route length, bends, total")
+check(d.canConnect(a, b, layer: .power) && !d.canConnect(a, b, layer: .data) && !d.canConnect(a, a, layer: .power), "layer compatibility")
+let tank = PlanItem(code: d.newCode(for: .plumbing), typeId: "pl.tank", position: Vec3(0, 0, 0))
+let basin = PlanItem(code: "P-002", typeId: "pl.cold", position: Vec3(1, 0, 0.6))
+check(d.canConnect(tank, basin, layer: .coldWater) && !d.canConnect(tank, basin, layer: .power), "plumbing source")
+check(TradeDesign.millimeters("٤١٨٠") == 4180 && TradeDesign.millimeters("-12") == nil, "Arabic digits")
+b.position.z = 1.5; b.notes = "=1+1"; d.put(b)
+check(d.itemCSV(plan: plan).contains("'=1+1") && r.length(in: d) == 9.5, "CSV safety and edit")
+d.removeItem(b.id)
+check(d.routes.isEmpty, "routes removed with their element")
+print("PASS routes")
+
+// MARK: - Persistence and 0.4 files
+let date = Date(timeIntervalSince1970: 0)
+var project = Project(id: UUID(), name: "Test", createdAt: date, updatedAt: date, plan: plan, design: design)
+let roundTrip = try JSONCoding.decoder.decode(Project.self, from: JSONCoding.encoder.encode(project))
+check(roundTrip == project, "project round trip")
+var legacy = try JSONSerialization.jsonObject(with: JSONCoding.encoder.encode(project)) as! [String: Any]
+legacy.removeValue(forKey: "design")
+let legacyID = UUID()
+legacy["electrical"] = ["points": [["id": legacyID.uuidString, "code": "E-001", "kind": "doubleSwitch", "layer": "lighting",
+                                    "position": ["x": 1, "y": 0, "z": 1.2], "wallId": "W1", "roomId": "R1", "notes": ""]],
+                        "routes": [], "nextPoint": 2, "nextRoute": 1, "maxRunMeters": 20, "maxBends": 2]
+let migrated = try JSONCoding.decoder.decode(Project.self, from: JSONSerialization.data(withJSONObject: legacy))
+check(migrated.design.items.count == 1 && migrated.design.items[0].typeId == "el.sw2" && migrated.design.items[0].id == legacyID,
+      "0.4 electrical points become catalog elements")
+check(migrated.design.items[0].status == .proposed && migrated.design.newCode(for: .electrical) == "E-002", "0.4 counter kept")
+project.design = TradeDesign()
+let empty = try JSONCoding.decoder.decode(Project.self, from: JSONCoding.encoder.encode(project))
+check(empty.design.isEmpty && empty.spatial == nil, "empty design")
+print("PASS persistence")
+
+// MARK: - Takeoff
+let surfaces = Takeoff.surfaces(plan)[0]
+check(close(surfaces.wallGross, 37.8) && close(surfaces.openingArea, 3.33) && close(surfaces.wallNet, 34.47), "wall areas")
+check(close(surfaces.floorArea, 12) && close(surfaces.perimeter, 14) && close(surfaces.doorWidth, 0.9), "floor and perimeter")
+var finished = TradeDesign()
+finished.put(RoomFinish(roomId: "R1", walls: "fin.plastic", ceiling: "fin.ceilpaint", floor: "fin.floortile"))
+let paint = Takeoff.sections(for: .finishes, plan: plan, design: finished, settings: settings).first { $0.id == "finishes" }!
+check(close(paint.rows.first { $0.id == "fin.plastic" }!.quantity, 34.47 * 1.1), "paint area with waste")
+check(close(Takeoff.tiledWallArea(plan: plan, roomId: "R1", height: 1.5, deduct: true), 14 * 1.5 - 0.9 * 1.5 - 1.2 * 0.6), "tiles to 150 cm")
+let elec = Takeoff.sections(for: .electrical, plan: plan, design: design, settings: settings)
+check(elec.flatMap(\.rows).first { $0.id == "el.sw1" }?.proposed == 1, "electrical counts")
+let carpentry = Takeoff.sections(for: .carpentry, plan: plan, design: design, settings: settings)
+check(close(carpentry.first { $0.id == "skirting" }!.rows[0].quantity, 13.1), "skirting minus door")
+check(carpentry.first { $0.id == "doors" }?.rows.first?.quantity == 1, "door count")
+print("PASS takeoff")
+
+// MARK: - Plan geometry (unchanged from 0.2)
+let snapped = PlanGeometry.grid(Vec2(-0.126, 1.226), step: 0.05)
+check(close(snapped.x, -0.15) && close(snapped.y, 1.25), "grid")
+let slanted = FloorPlanData.Wall(id: "wall", roomIds: [], start: Vec2(0, 0), end: Vec2(3, 4), length: 5, height: 3, thickness: 0.2,
+                                 outward: Vec2(-0.8, 0.6), measuredLength: nil, isCurved: false)
+let projected = PlanGeometry.project(Vec2(1.4, 2.0), onto: slanted, step: 0.5)
+check(close(projected.x, 1.5) && close(projected.y, 2), "project onto rotated wall")
+check(PlanGeometry.nearestWall(Vec2(5, 0), in: [slanted], tolerance: 0.1) == nil, "nearest wall tolerance")
+let full = PlanGeometry.path([Vec2(0, 0), Vec2(3, 4), Vec2(-1, 2)], orthogonal: true)
+check(zip(full, full.dropFirst()).allSatisfy { u, v in close(u.x, v.x) || close(u.y, v.y) }, "orthogonal path")
+print("PASS geometry")
+// MARK: - Exports: stamp, file names, every layer in the drawing and the DXF
+let stamp = ExportStamp(projectName: "فيلا/الدور: 1", projectCreatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                        exportedAt: Date(timeIntervalSince1970: 1_765_000_000), appVersion: "0.6.0")
+check(stamp.fileBase == "فيلا-الدور- 1" && stamp.fileName("pdf") == "فيلا-الدور- 1.pdf", "file name keeps the project name: \(stamp.fileBase)")
+check(ExportStamp.fileBase("  Villa A  ") == "Villa A" && ExportStamp.fileBase("..") == "3Eplan" && ExportStamp.fileBase("a\nb") == "a-b",
+      "file name edge cases")
+check(stamp.fileName("csv", suffix: "Elements") == "فيلا-الدور- 1 - Elements.csv", "suffixed file name")
+check(stamp.line.contains("3Eplan") && stamp.line.contains(stamp.exportedText) && stamp.exportedText.count == 16, "stamp line")
+
+var allTrades = design
+let db = PlanItem(code: allTrades.newCode(for: .electrical), typeId: "el.db", position: Vec3(0.3, 0, 1.6), wallId: "W1", roomId: "R1")
+allTrades.put(db)
+allTrades.put(PlanItem(code: allTrades.newCode(for: .electrical), typeId: "el.lceil", position: Vec3(2, 1.5, 2.7), roomId: "R1"))
+allTrades.put(PlanItem(code: allTrades.newCode(for: .furniture), typeId: "fu.sofa", status: .existing, position: Vec3(2, 2, 0), roomId: "R1", rotation: 30))
+allTrades.put(PlanItem(code: allTrades.newCode(for: .plumbing), typeId: "pl.wc", position: Vec3(3.5, 2.5, 0), roomId: "R1"))
+allTrades.put(TradeRoute(code: allTrades.newRouteCode(for: .power), layer: .power, startId: db.id, endId: sw.id, waypoints: [],
+                    elevation: 2.5, diameterMM: 20, quantity: 1))
+allTrades.put(RoomFinish(roomId: "R1", walls: "fin.plastic", ceiling: "fin.ceilpaint", floor: "fin.floortile"))
+
+let drawing = PlanDrawing.build(plan: plan, design: allTrades, stamp: stamp)
+let layerIds = drawing.layers.map(\.id)
+check(Set(layerIds).count == layerIds.count && layerIds.count == PlanLayers.all.count, "layer names are unique")
+check(drawing.layers.allSatisfy { $0.id.unicodeScalars.allSatisfy(\.isASCII) }, "CAD layer names are ASCII")
+for t in Trade.allCases where t.placesItems {
+    for st in ItemStatus.allCases { check(layerIds.contains(PlanLayers.itemLayerId(trade: t, network: .none, status: st)), "general layer for \(t)") }
+}
+check(SystemLayer.allCases.filter(\.isRoutable).allSatisfy { layerIds.contains(PlanLayers.routeLayerId($0)) }, "a route layer per network")
+check(Catalog.items.allSatisfy { c in ItemStatus.allCases.allSatisfy { st in
+    layerIds.contains(PlanLayers.itemLayerId(PlanItem(code: "", typeId: c.id, status: st, position: Vec3(0, 0, 0)))) } },
+      "every catalog element has a declared layer")
+check(drawing.shapes.keys.allSatisfy { layerIds.contains($0) }, "no shape on an undeclared layer")
+for id in [PlanLayers.floor, PlanLayers.wall, PlanLayers.door, PlanLayers.window, PlanLayers.dimension, PlanLayers.roomText,
+           PlanLayers.finish, PlanLayers.routeLayerId(.power), "I-FURNITURE-EXIST", "P-DRAIN-NEW"] {
+    check(!drawing.shapes(in: id).isEmpty, "drawing has content on \(id)")
+}
+check(drawing.shapes(in: PlanLayers.wall).count == 6, "walls broken at the door and the window: \(drawing.shapes(in: PlanLayers.wall).count)")
+check(drawing.tradesWithContent == [.electrical, .plumbing, .finishes, .furniture], "trades with content \(drawing.tradesWithContent)")
+
+let dxf = DXFExport.text(drawing)
+try DXFExport.validate(dxf)
+for id in layerIds + [PlanLayers.sheet] { check(dxf.contains("\n2\n\(id)\n"), "DXF declares \(id)") }
+check(dxf.components(separatedBy: "\n0\nLAYER\n").count - 1 == layerIds.count + 2, "DXF layer table size")
+check(dxf.contains("AC1021") && dxf.contains("3Eplan") && dxf.contains(stamp.exportedText) && dxf.contains("فيلا/الدور: 1"), "DXF stamp")
+check(dxf.contains("\n8\nE-POWER-ROUTE\n") && dxf.contains("\n8\nA-WALL\n"), "DXF entities on their layers")
+var broken = dxf
+broken.removeLast(4)
+check((try? DXFExport.validate(broken)) == nil, "validator rejects a cut file")
+
+let csv = allTrades.itemCSV(plan: plan, stamp: stamp)
+check(csv.hasPrefix("\u{FEFF}\"3Eplan\"") && csv.contains(stamp.exportedText), "CSV stamp row")
+let stampedScene = try stamp.json(plan)
+check(try JSONCoding.decoder.decode(FloorPlanData.self, from: stampedScene) == plan, "stamped scene.json still decodes")
+let sceneObject = try JSONSerialization.jsonObject(with: stampedScene) as? [String: Any]
+check((sceneObject?["_exportInfo"] as? [String: Any])?["app"] as? String == "3Eplan", "scene.json export info")
+let emptyObject = try JSONSerialization.jsonObject(with: stamp.json([String: Int]())) as? [String: Any]
+check(emptyObject?.count == 1, "stamp on an empty object")
+print("PASS exports")
+// MARK: - Adding rooms scanned later
+var mergeBase = testPlan()
+mergeBase.openings.append(FloorPlanData.Opening(id: "D2", kind: .door, wallId: "W2", centerOffset: 2.5, width: 0.8, height: 2.1,
+                                                sillHeight: 0, isOpen: nil, style: .swingDoor, hinge: .left))
+
+func addedWall(_ id: String, _ a: Vec2, _ b: Vec2) -> FloorPlanData.Wall {
+    FloorPlanData.Wall(id: id, roomIds: ["R1"], start: a, end: b, length: 0, height: 2.6, thickness: 0.12,
+                       outward: Vec2(0, 0), measuredLength: nil, isCurved: false)
+}
+
+/// A 3 × 3 m room east of the test room, behind its east wall (12 cm thick), in plan coordinates
+func eastRoom() -> (FloorPlanData, TradeDesign) {
+    let x0 = 4.12, x1 = 7.12
+    let room = FloorPlanData.Room(id: "R1", name: "Bedroom 2", category: "bedroom",
+                                  floorPolygon: [Vec2(x0, 0), Vec2(x1, 0), Vec2(x1, 3), Vec2(x0, 3)], height: 2.6, area: 0)
+    let walls = [addedWall("W01", Vec2(x0, 0), Vec2(x1, 0)), addedWall("W02", Vec2(x1, 0), Vec2(x1, 3)),
+                 addedWall("W03", Vec2(x1, 3), Vec2(x0, 3)), addedWall("W04", Vec2(x0, 3), Vec2(x0, 0))]
+    let openings = [
+        FloorPlanData.Opening(id: "D1", kind: .door, wallId: "W04", centerOffset: 0.5, width: 0.8, height: 2.1, sillHeight: 0, isOpen: nil),
+        FloorPlanData.Opening(id: "WIN1", kind: .window, wallId: "W02", centerOffset: 1.5, width: 1.0, height: 1.2, sillHeight: 0.9, isOpen: nil),
+    ]
+    var plan = FloorPlanData(schemaVersion: 1, meta: .make(projectName: "Added"), rooms: [room], walls: walls,
+                             openings: openings, fixtures: [], annotations: [])
+    plan.recomputeDerived()
+    var d = TradeDesign()
+    d.put(PlanItem(code: d.newCode(for: .furniture), typeId: "fu.sofa", status: .existing, position: Vec3(5.6, 1.5, 0),
+                   roomId: "R1", rotation: 30, source: "scan"))
+    let p = PlacementEngine.point(on: plan.wall("W04")!, offset: 2.0)
+    d.put(PlanItem(code: d.newCode(for: .electrical), typeId: "el.so1", status: .existing, position: Vec3(p.x, p.y, 0.3),
+                   wallId: "W04", roomId: "R1", source: "camera"))
+    return (plan, d)
+}
+
+let (eastPlan, eastDesign) = eastRoom()
+// The later scan has its own frame: turned and moved
+let scanFrame = PlanTransform(angle: 0.7, offset: Vec2(-3, 5))
+let back = scanFrame.apply(scanFrame.inverse.apply(Vec2(1.5, -2)))
+check(close(back.x, 1.5) && close(back.y, -2), "transform inverse")
+let (localPlan, localDesign) = PlanMerge.transformed(eastPlan, eastDesign, by: scanFrame.inverse)
+check(!close(localPlan.wall("W04")!.start.x, 4.12, 1e-3), "the new scan has its own frame")
+
+// Placing by the shared door brings it back exactly
+let placed = PlanMerge.alignByDoors(base: mergeBase, baseDoorId: "D2", addition: localPlan, additionDoorId: "D1")!
+check(close(placed.angle, 0.7, 1e-9) && close(placed.offset.x, -3, 1e-9) && close(placed.offset.y, 5, 1e-9), "door alignment: \(placed)")
+let (alignedPlan, alignedDesign) = PlanMerge.transformed(localPlan, localDesign, by: placed)
+let a4 = alignedPlan.wall("W04")!
+check(close(a4.start.x, 4.12, 1e-6) && close(a4.start.y, 3, 1e-6) && close(a4.end.x, 4.12, 1e-6) && close(a4.end.y, 0, 1e-6),
+      "aligned by the shared door: \(a4.start) \(a4.end)")
+let alignedSofa = alignedDesign.items.first { $0.typeId == "fu.sofa" }!
+check(close(alignedSofa.position.x, 5.6, 1e-6) && close(alignedSofa.position.y, 1.5, 1e-6), "elements move with the rooms")
+check(abs(PlanMerge.normalizedDegrees(alignedSofa.rotation - 30 + 180) - 180) < 1e-6, "rotation restored: \(alignedSofa.rotation)")
+check(!PlanMerge.overlaps(base: mergeBase, addition: alignedPlan), "placed rooms do not overlap")
+let onTop = PlanMerge.transformed(eastPlan, eastDesign, by: PlanTransform(angle: 0, offset: Vec2(-4.12, 0))).plan
+check(PlanMerge.overlaps(base: mergeBase, addition: onTop), "a room on top of another is detected")
+let besideMove = PlanMerge.besidePlacement(base: mergeBase, addition: localPlan)
+let besidePlan = PlanMerge.transformed(localPlan, localDesign, by: besideMove).plan
+check(besidePlan.bounds.min.x > mergeBase.bounds.max.x + 0.99 && !PlanMerge.overlaps(base: mergeBase, addition: besidePlan),
+      "unplaced rooms start beside the plan")
+
+// Merging: the wall behind the door is one wall of both rooms, the door is kept once
+let merged = PlanMerge.merge(base: mergeBase, baseDesign: design, addition: alignedPlan, additionDesign: alignedDesign)
+let mp = merged.plan
+check(mp.rooms.count == 2 && mp.rooms[1].id == "R2" && mp.rooms[1].name == "Bedroom 2", "new room R2")
+check(merged.report.rooms == 1 && merged.report.sharedWalls == 1 && merged.report.walls == 3, "one wall shared, three new: \(merged.report)")
+check(mp.walls.count == 7 && Set(mp.walls.map(\.id)).count == 7, "wall ids unique: \(mp.walls.map(\.id))")
+check(mp.wall("W2")!.roomIds == ["R1", "R2"], "the shared wall belongs to both rooms")
+check(merged.report.sharedOpenings == 1 && mp.openings.filter { $0.wallId == "W2" && $0.kind == .door }.count == 1,
+      "the door seen from both rooms is kept once")
+let newWindow = mp.openings.first { $0.kind == .window && $0.id != "WIN1" }
+check(newWindow?.id == "WIN2" && mp.wall(newWindow!.wallId)!.roomIds == ["R2"], "new window renumbered on a new wall")
+check(Set(mp.openings.map(\.id)).count == mp.openings.count, "opening ids unique")
+check(mp.walls.filter { $0.roomIds.contains("R1") }.count == 4 && mp.wall("W1") == mergeBase.wall("W1"), "the old room is unchanged")
+let movedPoint = merged.design.items.first { $0.typeId == "el.so1" && $0.source == "camera" }!
+check(movedPoint.wallId == "W2" && close(movedPoint.position.x, 4.0, 1e-6) && close(movedPoint.position.y, 1.0, 1e-6)
+      && movedPoint.roomId == "R2", "element on the shared wall moves onto it: \(movedPoint.position)")
+check(merged.design.items.count == design.items.count + 2 && Set(merged.design.items.map(\.code)).count == merged.design.items.count,
+      "new elements get new codes")
+check(merged.design.items.first { $0.trade == .furniture }?.roomId == "R2", "furniture in the new room")
+
+// A new wall longer than the old one: the shared part joins it, the rest stays as pieces
+func northRoom() -> FloorPlanData {
+    let y0 = 3.12
+    let room = FloorPlanData.Room(id: "R1", name: "Hall", category: "livingRoom",
+                                  floorPolygon: [Vec2(-1, y0), Vec2(5, y0), Vec2(5, 6), Vec2(-1, 6)], height: 2.6, area: 0)
+    let walls = [addedWall("W01", Vec2(-1, y0), Vec2(5, y0)), addedWall("W02", Vec2(5, y0), Vec2(5, 6)),
+                 addedWall("W03", Vec2(5, 6), Vec2(-1, 6)), addedWall("W04", Vec2(-1, 6), Vec2(-1, y0))]
+    let openings = [
+        FloorPlanData.Opening(id: "D1", kind: .door, wallId: "W01", centerOffset: 4.5, width: 0.8, height: 2.1, sillHeight: 0, isOpen: nil),
+        FloorPlanData.Opening(id: "D2", kind: .door, wallId: "W01", centerOffset: 0.5, width: 0.6, height: 2.1, sillHeight: 0, isOpen: nil),
+    ]
+    var plan = FloorPlanData(schemaVersion: 1, meta: .make(projectName: "Added"), rooms: [room], walls: walls,
+                             openings: openings, fixtures: [], annotations: [])
+    plan.recomputeDerived()
+    return plan
+}
+let north = PlanMerge.merge(base: mergeBase, baseDesign: TradeDesign(), addition: northRoom(), additionDesign: TradeDesign())
+let np = north.plan
+check(north.report.sharedWalls == 1 && north.report.walls == 5 && np.walls.count == 9, "partly shared wall split: \(north.report)")
+check(np.wall("W3")!.roomIds == ["R1", "R2"], "shared part joins the old wall")
+let d3 = np.opening("D3")
+check(d3?.wallId == "W3" && close(d3!.centerOffset, 0.5, 1e-6), "door on the shared part joins the old wall: \(String(describing: d3))")
+let d4 = np.opening("D4")
+check(d4 != nil && np.wall(d4!.wallId)!.roomIds == ["R2"] && close(d4!.centerOffset, 0.5, 1e-6), "door on the rest stays on its piece")
+let southPieces = np.walls.filter { $0.roomIds == ["R2"] && close($0.start.y, 3.12, 1e-6) && close($0.end.y, 3.12, 1e-6) }
+check(southPieces.count == 2 && southPieces.allSatisfy { close($0.length, 1.0, 1e-6) }, "two 1 m pieces beside the shared part")
+print("PASS adding rooms")
+
+// MARK: - Saving scan progress
+let poseNumbers: [Float] = (0..<16).map { Float($0) }
+let draftInfo = ScanDraftInfo(
+    id: UUID(), projectName: "Villa", createdAt: date, updatedAt: date.addingTimeInterval(60), roomNames: ["Living", "Kitchen"],
+    photos: [DraftPhoto(relativePath: "photos/AUTO_1.jpg", camera: poseNumbers, target: [1, 2, 3], verticalFov: 60,
+                        isAuto: true, createdAt: date),
+             DraftPhoto(relativePath: "photos/SCAN_2.jpg", camera: [Float](repeating: 0, count: 16), target: nil,
+                        verticalFov: 55.5, isAuto: false, createdAt: date)])
+let draftBack = try JSONCoding.decoder.decode(ScanDraftInfo.self, from: JSONCoding.encoder.encode(draftInfo))
+check(draftBack == draftInfo, "unfinished scan round trip")
+check(draftBack.photos[0].camera == poseNumbers && draftBack.photos[1].target == nil, "photo poses kept")
+check(ScanResume.splitIndex(frameStart: nil, roomCount: 3) == nil, "saved rooms found again: all rooms built together")
+check(ScanResume.splitIndex(frameStart: 2, roomCount: 3) == 2, "saved rooms not found: the new rooms start at 2")
+check(ScanResume.splitIndex(frameStart: 3, roomCount: 3) == nil, "no new room yet: only the saved rooms")
+check(ScanResume.splitIndex(frameStart: 0, roomCount: 3) == nil, "nothing saved before")
+print("PASS saving scan progress")
+
+// MARK: - Editing walls (4 × 3 m room: W1 south, W2 east with WIN1, W3 north, W4 west; D1 on W1)
+let wallPlan = testPlan()
+var wallDesign = TradeDesign()
+let eastSocket = PlanItem(code: wallDesign.newCode(for: .electrical), typeId: "el.so1", status: .proposed,
+                          position: Vec3(4, 1, 0.3), wallId: "W2", roomId: "R1")
+wallDesign.put(eastSocket)
+func wallsEdited(_ r: Result<WallEdit.Edited, WallEditError>) -> WallEdit.Edited {
+    switch r {
+    case .success(let e): return e
+    case .failure(let error): check(false, "wall edit failed: \(error)"); fatalError()
+    }
+}
+func refused(_ r: Result<WallEdit.Edited, WallEditError>) -> Bool {
+    if case .failure(.tooShort) = r { return true }
+    return false
+}
+// Moving the east wall 50 cm out: the south and north walls stretch, the room grows, the socket and window go along
+let movedEast = wallsEdited(WallEdit.move("W2", by: 0.5, plan: wallPlan, design: wallDesign))
+let movedPlan = movedEast.plan
+check(close(movedPlan.wall("W2")!.start.x, 4.5) && close(movedPlan.wall("W2")!.end.x, 4.5) && close(movedPlan.wall("W2")!.length, 3), "east wall moved out")
+check(close(movedPlan.wall("W1")!.length, 4.5) && close(movedPlan.wall("W3")!.length, 4.5) && close(movedPlan.wall("W4")!.length, 3), "joined walls stretch")
+check(close(movedPlan.rooms[0].area, 13.5), "room grows: \(movedPlan.rooms[0].area)")
+check(close(movedPlan.opening("WIN1")!.centerOffset, 1.5) && close(movedPlan.opening("D1")!.centerOffset, 2.0), "doors and windows keep their place")
+let movedSocket = movedEast.design.item(eastSocket.id)!
+check(close(movedSocket.position.x, 4.5) && close(movedSocket.position.y, 1), "element on the wall moves with it")
+check(refused(WallEdit.move("W2", by: -4.0, plan: wallPlan, design: wallDesign)), "too far is refused")
+// Length: the wall at the moving end follows, so the room stays closed
+let longer = wallsEdited(WallEdit.setLength("W1", to: 5, moving: .end, plan: wallPlan, design: wallDesign)).plan
+check(close(longer.wall("W1")!.length, 5) && close(longer.wall("W3")!.length, 5) && close(longer.wall("W2")!.start.x, 5),
+      "longer from the end moves the east wall")
+let shorter = wallsEdited(WallEdit.setLength("W1", to: 3.5, moving: .start, plan: wallPlan, design: wallDesign)).plan
+let shortDoor = shorter.opening("D1")!, shortWall = shorter.wall("W1")!
+check(close(shortWall.length, 3.5) && close(shortWall.start.x, 0.5) && close(shorter.wall("W4")!.start.x, 0.5),
+      "shorter from the start moves the west wall")
+check(close(shortWall.start.x + shortDoor.centerOffset, 2.0), "the door stays where it was in the room")
+// Thickness and height: windows stay inside a lower wall
+let lower = wallsEdited(WallEdit.setSize("W2", thickness: 0.2, height: 2.0, plan: wallPlan, design: wallDesign)).plan
+check(close(lower.wall("W2")!.thickness, 0.2) && close(lower.wall("W2")!.height, 2.0), "thickness and height set")
+check(close(lower.opening("WIN1")!.sillHeight + lower.opening("WIN1")!.height, 2.0), "window fits the lower wall")
+// Adding a wall: squared onto the plan's directions, snapped to wall ends, numbered after the others
+check(close(WallEdit.squared(Vec2(0, 0), Vec2(3, 0.2), plan: wallPlan).y, 0), "almost straight is squared")
+let snappedStart = WallEdit.snapStart(Vec2(3.9, 0.1), in: wallPlan)
+check(close(snappedStart.x, 4) && close(snappedStart.y, 0), "start snaps to a wall end")
+let partitionEnd = WallEdit.snapEnd(from: Vec2(2, 0), tapped: Vec2(2.15, 2.9), in: wallPlan)
+check(close(partitionEnd.x, 2) && close(partitionEnd.y, 3), "end squared and stopped on the north wall: \(partitionEnd)")
+guard case .success(let added) = WallEdit.add(from: Vec2(2, 0), to: partitionEnd, plan: wallPlan, design: wallDesign) else {
+    check(false, "adding a wall failed"); fatalError()
+}
+let withPartition = added.0, partitionId = added.1
+check(partitionId == "W05" && withPartition.plan.wall("W05")!.roomIds == ["R1"] && close(withPartition.plan.wall("W05")!.height, 2.7),
+      "new wall belongs to its room")
+// A wall stopping against a moved wall stretches with it
+let movedNorth = wallsEdited(WallEdit.move("W3", by: 0.5, plan: withPartition.plan, design: wallDesign)).plan
+check(close(movedNorth.wall("W05")!.end.y, 3.5) && close(movedNorth.wall("W05")!.start.y, 0), "partition follows the moved wall")
+// Deleting: the wall goes with the doors and windows and elements on it
+guard case .success(let removal) = WallEdit.delete("W2", plan: wallPlan, design: wallDesign) else {
+    check(false, "delete failed"); fatalError()
+}
+check(removal.plan.walls.count == 3 && removal.openings == 1 && removal.items == 1 && removal.design.items.isEmpty,
+      "wall deleted with what is on it")
+print("PASS editing walls")
+print("ALL PASS")

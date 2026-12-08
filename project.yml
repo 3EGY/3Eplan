@@ -1,8 +1,8 @@
-name: RoomScan
+name: ThreeEPlan
 options:
-  bundleIdPrefix: com.mingzeng
-  developmentLanguage: zh-Hans
-  knownRegions: [zh-Hans, en, es, ja, zh-Hant, ar]
+  bundleIdPrefix: com.essam.3E
+  developmentLanguage: en
+  knownRegions: [en, ar, Base]
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
@@ -12,30 +12,29 @@ settings:
     SWIFT_EMIT_LOC_STRINGS: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     CODE_SIGN_STYLE: Automatic
-    DEVELOPMENT_TEAM: U33A8DX2JT
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.9.0"
+    CURRENT_PROJECT_VERSION: "11"
 targets:
-  RoomScan:
+  ThreeEPlan:
     type: application
     platform: iOS
     sources:
-      - path: RoomScan
+      - path: ThreeEPlan
         excludes:
           - "Resources/**"
-      - path: RoomScan/Resources
+      - path: ThreeEPlan/Resources
         buildPhase: resources
     info:
-      path: RoomScan/Info.plist
+      path: ThreeEPlan/Info.plist
       properties:
         CFBundleDisplayName: 3Eplan
         CFBundleName: 3Eplan
         CFBundleDevelopmentRegion: $(DEVELOPMENT_LANGUAGE)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSCameraUsageDescription: 用于 LiDAR 扫描房间，以及给标注位置拍照
-        NSPhotoLibraryUsageDescription: 用于从相册选择照片附加到备注
+        NSCameraUsageDescription: The camera is used to scan rooms with LiDAR, to record sockets, switches and fixtures at their real position, and to take photos for your notes.
+        NSPhotoLibraryUsageDescription: Photos you choose from your library are attached to your notes.
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         UILaunchScreen: {}
@@ -45,20 +44,20 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mingzeng.roomscan
+        PRODUCT_BUNDLE_IDENTIFIER: com.essam.3E.plan
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         TARGETED_DEVICE_FAMILY: "1"
     scheme:
       testTargets:
-        - RoomScanTests
-  RoomScanTests:
+        - ThreeEPlanTests
+  ThreeEPlanTests:
     type: bundle.unit-test
     platform: iOS
     sources:
-      - path: RoomScanTests
+      - path: ThreeEPlanTests
     dependencies:
-      - target: RoomScan
+      - target: ThreeEPlan
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.mingzeng.roomscan.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.essam.3E.plan.tests
         GENERATE_INFOPLIST_FILE: YES

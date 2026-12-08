@@ -1,0 +1,380 @@
+import RoomPlan
+import SwiftUI
+
+struct ProjectListView: View {
+    @EnvironmentObject private var store: ProjectStore
+    @State private var path: [UUID] = []
+    @State private var search = ""
+
+    private var filteredProjects: [Project] {
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return term.isEmpty ? store.projects : store.projects.filter { $0.name.localizedCaseInsensitiveContains(term) }
+    }
+    @State private var showScanner = false
+    @State private var showNewProject = false
+    @State private var pendingScan = false
+    @State private var scanName = ""
+    @State private var pendingDelete: Project?
+    @State private var showOnboarding = false
+    @State private var showSettings = false
+    /// Scans saved on the phone that were not finished
+    @State private var drafts: [ScanDraftInfo] = []
+    @State private var resumeDraft: ScanDraft?
+    @State private var buildingDraft = false
+    @State private var draftMessage: String?
+    @State private var pendingDraftDelete: ScanDraftInfo?
+    @AppStorage("didShowOnboarding") private var didShowOnboarding = false
+
+    private let scanSupported = RoomCaptureSession.isSupported
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            List {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(verbatim: "3Eplan").font(.system(.largeTitle, design: .rounded).weight(.bold))
+                            .environment(\.layoutDirection, .leftToRight)
+                        Text(EL("Workspace.home.subtitle")).font(.subheadline).foregroundStyle(.secondary)
+                        HStack(spacing: 12) {
+                            Label("\(store.projects.count)", systemImage: "folder")
+                            Text(EL("Workspace.projects")).foregroundStyle(.secondary)
+                        }.font(.caption)
+                    }.padding(.vertical, 8)
+                }
+                draftsSection
+                Section(EL("Workspace.projects")) {
+                    if store.projects.isEmpty {
+                        ContentUnavailableView(EL("Workspace.empty"), systemImage: "folder.badge.plus", description: Text(EL("Workspace.empty.help")))
+                    } else if filteredProjects.isEmpty {
+                        ContentUnavailableView.search(text: search)
+                    } else {
+                        ForEach(filteredProjects) { project in
+                            NavigationLink(value: project.id) { ProjectRow(project: project) }
+                                .swipeActions { Button("Delete") { pendingDelete = project }.tint(.red) }
+                        }
+                    }
+                }
+            }
+            .listStyle(.insetGrouped)
+            .navigationTitle(Text(verbatim: "3Eplan"))
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text(EL("Workspace.search")))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Load sample floor plan", systemImage: "square.stack.3d.up") { loadSample() }
+                        Button(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3") { showSettings = true }
+                        Button("How to use", systemImage: "questionmark.circle") { showOnboarding = true }
+                        Link(destination: URL(string: "https://github.com/3EGY/3Eplan/issues")!) {
+                            Label("Send feedback", systemImage: "exclamationmark.bubble")
+                        }
+                        Link(destination: URL(string: "https://github.com/3EGY/3Eplan")!) {
+                            Label("Source code (open source)", systemImage: "chevron.left.forwardslash.chevron.right")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom) { scanBar }
+            .navigationDestination(for: UUID.self) { id in
+                if let project = store.project(id) {
+                    ProjectDetailView(project: project)
+                } else {
+                    Text("This floor plan no longer exists")
+                }
+            }
+        }
+        .sheet(isPresented: $showSettings) { TradeSettingsView() }
+            .fullScreenCover(isPresented: $showOnboarding) {
+            OnboardingView {
+                didShowOnboarding = true
+                showOnboarding = false
+            }
+        }
+        .onAppear {
+            if let screen = DemoMode.screen {
+                if ["model", "plan", "note", "export", "door"].contains(screen), let first = store.projects.first {
+                    path = [first.id]
+                }
+            } else if !didShowOnboarding {
+                showOnboarding = true
+            }
+            refreshDrafts()
+        }
+        .sheet(isPresented: $showNewProject, onDismiss: {
+            if pendingScan { pendingScan = false; showScanner = true }
+        }) {
+            NavigationStack {
+                Form {
+                    Section(EL("Workspace.project.name")) {
+                        TextField(EL("Workspace.project.name"), text: $scanName)
+                    }
+                    Text(EL("Workspace.project.name.help")).font(.footnote).foregroundStyle(.secondary)
+                }
+                .navigationTitle(EL("Workspace.new.project"))
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(EL("Electrical cancel")) { showNewProject = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(EL("Workspace.start.scan")) {
+                            scanName = scanName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            pendingScan = true
+                            showNewProject = false
+                        }.disabled(scanName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+            }.presentationDetents([.medium])
+        }
+        .background(draftsLayer)
+        .overlay { if buildingDraft { buildingOverlay } }
+        .fullScreenCover(isPresented: $showScanner, onDismiss: refreshDrafts) {
+            ScanScreen(projectName: scanName) { output in
+                let project = store.createProject(from: output)
+                showScanner = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { path.append(project.id) }
+            }
+        }
+        .alert("Delete this floor plan?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+               presenting: pendingDelete) { project in
+            Button("Delete", role: .destructive) { store.delete(project) }
+            Button("Cancel", role: .cancel) {}
+        } message: { project in
+            Text("The model, notes and photos of “\(project.name)” will be deleted. This can’t be undone.")
+        }
+    }
+
+    // MARK: - Unfinished scans
+
+    @ViewBuilder
+    private var draftsSection: some View {
+        if !drafts.isEmpty {
+            Section {
+                ForEach(drafts) { info in
+                    DraftRow(info: info, onContinue: { resume(info) }, onOpen: { openDraft(info) })
+                        .swipeActions { Button(tr("Delete", "حذف")) { pendingDraftDelete = info }.tint(.red) }
+                }
+            } header: {
+                Text(tr("Unfinished scans", "مسح لم يكتمل"))
+            } footer: {
+                Text(tr("Every room you finish is saved on this phone. Continue the scan where you stopped, or open the saved rooms as a project.",
+                        "كل غرفة تنتهي منها تُحفظ على الجهاز. كمّل المسح من حيث توقفت، أو افتح الغرف المحفوظة كمشروع."))
+            }
+        }
+    }
+
+    /// Covers and alerts of the unfinished scans, kept out of `body` so the compiler checks them separately
+    private var draftsLayer: some View {
+        Color.clear
+            .fullScreenCover(item: $resumeDraft, onDismiss: refreshDrafts) { draft in
+                ScanScreen(projectName: draft.info.projectName, resuming: draft) { output in
+                    let project = store.createProject(from: output)
+                    resumeDraft = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { path.append(project.id) }
+                }
+            }
+            .alert(tr("Unfinished scan", "مسح لم يكتمل"),
+                   isPresented: Binding(get: { draftMessage != nil }, set: { if !$0 { draftMessage = nil } })) {
+                Button(tr("OK", "حسنًا")) {}
+            } message: {
+                Text(draftMessage ?? "")
+            }
+            .alert(tr("Delete this unfinished scan?", "حذف هذا المسح غير المكتمل؟"),
+                   isPresented: Binding(get: { pendingDraftDelete != nil }, set: { if !$0 { pendingDraftDelete = nil } }),
+                   presenting: pendingDraftDelete) { info in
+                Button(tr("Delete", "حذف"), role: .destructive) {
+                    ScanDraftStorage.delete(info.id)
+                    refreshDrafts()
+                }
+                Button(tr("Cancel", "إلغاء"), role: .cancel) {}
+            } message: { info in
+                Text(tr("The \(info.roomNames.count) saved rooms and their photos will be deleted. This can’t be undone.",
+                        "ستُحذف الغرف المحفوظة (\(info.roomNames.count)) وصورها، ولا يمكن التراجع."))
+            }
+    }
+
+    private var buildingOverlay: some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            ProgressView(tr("Building the plan from the saved rooms…", "جاري بناء المخطط من الغرف المحفوظة…"))
+                .padding(20)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    private func refreshDrafts() { drafts = ScanDraftStorage.list() }
+
+    private func resume(_ info: ScanDraftInfo) {
+        guard scanSupported else {
+            draftMessage = tr("Continuing a scan needs an iPhone or iPad with a LiDAR scanner.",
+                              "استكمال المسح يحتاج آيفون أو آيباد فيه ماسح LiDAR.")
+            return
+        }
+        guard let draft = ScanDraftStorage.load(info.id) else {
+            draftMessage = tr("This saved scan can’t be read.", "تعذّرت قراءة هذا المسح المحفوظ.")
+            return
+        }
+        resumeDraft = draft
+    }
+
+    /// Builds the plan from the saved rooms as they are; the rest can be scanned later with “Add rooms”
+    private func openDraft(_ info: ScanDraftInfo) {
+        guard !buildingDraft else { return }
+        guard let draft = ScanDraftStorage.load(info.id) else {
+            draftMessage = tr("This saved scan can’t be read.", "تعذّرت قراءة هذا المسح المحفوظ.")
+            return
+        }
+        buildingDraft = true
+        Task {
+            let usdz = draft.directory.appendingPathComponent("roomplan_original.usdz")
+            let built = await ScanBuilder.build(rooms: draft.rooms, names: draft.info.roomNames, photos: draft.photos,
+                                                projectName: draft.info.projectName, floorY: nil, usdz: usdz)
+            await MainActor.run {
+                buildingDraft = false
+                guard let result = built.result else {
+                    draftMessage = built.failure ?? String(localized: "Couldn’t merge the rooms")
+                    return
+                }
+                let map: String? = draft.worldMapURL != nil ? ScanController.worldMapFile : nil
+                let output = ScanOutput(plan: result.plan, design: result.design, workDir: draft.directory,
+                                        spatial: SpatialAnchor(floorY: result.floorY, worldMapFile: map))
+                let project = store.createProject(from: output)
+                refreshDrafts()
+                path.append(project.id)
+            }
+        }
+    }
+
+    private var scanBar: some View {
+        VStack(spacing: 8) {
+            Button {
+                scanName = defaultProjectName
+                pendingScan = false
+                showNewProject = true
+            } label: {
+                Label(EL("Workspace.new.project"), systemImage: "viewfinder")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!scanSupported)
+
+            Button { loadSample() } label: {
+                Label(EL("Workspace.sample"), systemImage: "square.stack.3d.up")
+                    .frame(maxWidth: .infinity).padding(.vertical, 3)
+            }.buttonStyle(.bordered)
+            Text(scanSupported ? String(localized: "Scan room by room — they’re merged into one floor plan automatically") : String(localized: "This device has no LiDAR, so it can’t scan. Load the sample floor plan from the top-right menu to try it out"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding()
+        .background(.bar)
+    }
+
+    private var defaultProjectName: String {
+        let df = DateFormatter()
+        df.dateFormat = "MM-dd"
+        return EL("Workspace.projects") + " " + df.string(from: Date())
+    }
+
+    private func loadSample() {
+        let now = Date()
+        let name = String(localized: "Sample floor plan")
+        var plan = SampleData.plan()
+        plan.meta.projectName = name
+        let project = Project(id: UUID(), name: name, createdAt: now, updatedAt: now, plan: plan,
+                              design: SampleData.design(for: plan))
+        store.save(project)
+        search = ""
+        path.append(project.id)
+    }
+}
+
+/// An unfinished scan in the projects list
+private struct DraftRow: View {
+    let info: ScanDraftInfo
+    let onContinue: () -> Void
+    let onOpen: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: "pause.circle.fill")
+                    .font(.title2)
+                    .foregroundStyle(.orange)
+                    .frame(width: 52, height: 52)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(info.projectName).font(.headline)
+                    Text(tr("Rooms saved: \(info.roomNames.count) · Photos: \(info.photos.count)",
+                            "غرف محفوظة: \(info.roomNames.count) · صور: \(info.photos.count)"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Text(info.roomNames.joined(separator: " · "))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                    Text(tr("Saved \(info.updatedAt.formatted(date: .abbreviated, time: .shortened))",
+                            "آخر حفظ \(info.updatedAt.formatted(date: .abbreviated, time: .shortened))"))
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+            HStack(spacing: 10) {
+                Button(action: onContinue) {
+                    Label(tr("Continue scanning", "أكمل المسح"), systemImage: "viewfinder")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                Button(action: onOpen) {
+                    Label(tr("Open as project", "افتحه كمشروع"), systemImage: "cube")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            .font(.subheadline.weight(.semibold))
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+private struct ProjectRow: View {
+    let project: Project
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "cube")
+                .font(.title2)
+                .foregroundStyle(.secondary)
+                .frame(width: 52, height: 52)
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(project.name).font(.headline)
+                Text("Rooms: \(project.plan.rooms.count) · \(Fmt.area(project.plan.totalArea)) m² · Height \(String(format: "%.2f", project.plan.maxHeight)) m")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                if !project.design.isEmpty {
+                    HStack(spacing: 10) {
+                        ForEach(Trade.allCases) { trade in
+                            let n = trade == .finishes ? project.design.finishes.count : project.design.items(for: trade).count
+                            if n > 0 {
+                                Label("\(n)", systemImage: trade.icon).foregroundStyle(trade.color)
+                            }
+                        }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .labelStyle(.titleAndIcon)
+                }
+                Text("\(project.updatedAt.formatted(date: .abbreviated, time: .omitted)) · Notes: \(project.plan.annotations.count) · Photos: \(project.photoCount)")
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}

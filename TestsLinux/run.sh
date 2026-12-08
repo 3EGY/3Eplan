@@ -1,12 +1,35 @@
 #!/usr/bin/env bash
+# Compiles the platform-independent core (no UIKit / ARKit / RoomPlan) with swiftc and runs
+# the data-model checks in TestsLinux/main.swift. Runs on Linux CI and on any Mac.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-# Compile the real Project declaration, with only UIKit-dependent DeviceInfo replaced.
-sed '/^import UIKit$/d; /^\/\/\/ 扫描/,$d' RoomScan/Models/Project.swift > "$tmp/Project.swift"
-cat >> "$tmp/Project.swift" <<'SWIFT'
-enum DeviceInfo { static let model="Test"; static let appVersion="1" }
+
+# DeviceInfo lives in Storage/ because it needs UIKit; the core only needs these two values.
+cat > "$tmp/DeviceInfoStub.swift" <<'SWIFT'
+enum DeviceInfo { static let model = "Test"; static let appVersion = "1" }
 SWIFT
-swiftc RoomScan/Models/FloorPlanData.swift RoomScan/Geometry/Geo.swift RoomScan/Electrical/ElectricalDesign.swift RoomScan/Electrical/ElectricalGeometry.swift "$tmp/Project.swift" TestsLinux/main.swift -o "$tmp/test"
+
+swiftc \
+  ThreeEPlan/Core/Model/AppText.swift \
+  ThreeEPlan/Core/Model/Catalog.swift \
+  ThreeEPlan/Core/Model/FloorPlanData.swift \
+  ThreeEPlan/Core/Model/PlacementEngine.swift \
+  ThreeEPlan/Core/Model/Project.swift \
+  ThreeEPlan/Core/Model/Takeoff.swift \
+  ThreeEPlan/Core/Model/TradeDesign.swift \
+  ThreeEPlan/Core/Model/TradeSettings.swift \
+  ThreeEPlan/Core/Export/ExportStamp.swift \
+  ThreeEPlan/Core/Export/PlanDrawing.swift \
+  ThreeEPlan/Core/Export/DXFExport.swift \
+  ThreeEPlan/Core/Geometry/Geo.swift \
+  ThreeEPlan/Core/Geometry/PlanGeometry.swift \
+  ThreeEPlan/Core/Geometry/WallCleanup.swift \
+  ThreeEPlan/Core/Geometry/WhiteboxBuilder.swift \
+  ThreeEPlan/Core/Geometry/PlanMerge.swift \
+  ThreeEPlan/Core/Geometry/WallEdit.swift \
+  "$tmp/DeviceInfoStub.swift" \
+  TestsLinux/main.swift \
+  -o "$tmp/test"
 "$tmp/test"
