@@ -3,14 +3,22 @@ import Foundation
 /// Whitebox → USD text format (.usda). Written Z up in metres, matching scene.json exactly; Blender imports it natively.
 /// SceneKit's USDZ export isn't used: on iOS it crashes inside the system framework on some geometry.
 enum USDAExporter {
-    static func export(_ plan: FloorPlanData, whitebox wb: Whitebox) -> String {
+    static func export(_ plan: FloorPlanData, whitebox wb: Whitebox, stamp: ExportStamp? = nil) -> String {
+        let stamp = stamp ?? ExportStamp(plan: plan)
+        func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "/").replacingOccurrences(of: "\"", with: "'") + "\"" }
         var out = """
         #usda 1.0
         (
+            customLayerData = {
+                string application = \(quoted(stamp.appLine))
+                string project = \(quoted(stamp.projectName))
+                string projectCreatedAt = \(quoted(ExportStamp.iso(stamp.projectCreatedAt)))
+                string exportedAt = \(quoted(ExportStamp.iso(stamp.exportedAt)))
+            }
             defaultPrim = "Whitebox"
+            doc = \(quoted("3Eplan whitebox: " + stamp.projectName + " · " + stamp.commentLines.joined(separator: " · ")))
             metersPerUnit = 1
             upAxis = "Z"
-            doc = "3Eplan whitebox: \(plan.meta.projectName.replacingOccurrences(of: "\"", with: "'"))"
         )
 
         def Xform "Whitebox"

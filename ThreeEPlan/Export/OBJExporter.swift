@@ -4,8 +4,11 @@ import Foundation
 /// Written Y up as is customary for OBJ (x, z, -y); Blender's default import settings (forward -Z, up Y) restore Z up,
 /// so imported coordinates match scene.json exactly.
 enum OBJExporter {
-    static func export(_ plan: FloorPlanData, whitebox wb: Whitebox) -> (obj: String, mtl: String) {
-        var out = "# 3Eplan whitebox — \(plan.meta.projectName)\n# Units: meters. Written Y-up; Blender's default OBJ import restores the Z-up coordinates of scene.json\n"
+    static func export(_ plan: FloorPlanData, whitebox wb: Whitebox, stamp: ExportStamp? = nil) -> (obj: String, mtl: String) {
+        let stamp = stamp ?? ExportStamp(plan: plan)
+        let header = stamp.commentLines.map { "# " + $0 + "\n" }.joined()
+        var out = "# 3Eplan whitebox — \(plan.meta.projectName)\n" + header
+            + "# Units: meters. Written Y-up; Blender's default OBJ import restores the Z-up coordinates of scene.json\n"
         out += "mtllib whitebox.mtl\n"
         var vertexCount = 0
 
@@ -37,8 +40,7 @@ enum OBJExporter {
         for slab in wb.ceilings { writeSlab(slab, material: "Ceiling", facingUp: false) }
         for box in wb.columns { writeBox(box, material: "Wall") }
 
-        let mtl = """
-        # 3Eplan whitebox material
+        let mtl = "# 3Eplan whitebox material\n" + header + """
         newmtl Wall
         Kd 0.95 0.95 0.95
         newmtl Floor

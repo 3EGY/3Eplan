@@ -1,77 +1,88 @@
 import Foundation
 import UIKit
 
-/// Export package for AI: whitebox OBJ/USDA, dimensioned plan, scene.json, photos, Blender rebuild script and AI guide, zipped
+/// The full package, named after the project as saved: layered PDF, DXF, PNG and takeoff workbook named "<project>.ext",
+/// the trade lists, and the AI material (whitebox OBJ/USDA/GLB, scene.json, photos, Blender script and guide), zipped.
+/// Every file carries the stamp: 3Eplan, the project, and the creation and export date and time.
 enum ExportPackager {
     enum PackError: LocalizedError {
         case zipFailed
         var errorDescription: String? { String(localized: "Couldn’t compress the export package") }
     }
 
-    static func makePackage(project: Project, projectDir: URL) throws -> URL {
+    static func makePackage(project: Project, projectDir: URL?, settings: TradeSettings = SettingsStore.current) throws -> URL {
         let fm = FileManager.default
-        let df = DateFormatter()
-        df.dateFormat = "yyyyMMdd-HHmm"
-        let folderName = "\(safeName(project.name))_\(df.string(from: Date()))"
-        let base = fm.temporaryDirectory.appendingPathComponent("Export", isDirectory: true)
-        try? fm.removeItem(at: base)
-        let dir = base.appendingPathComponent(folderName, isDirectory: true)
-        try fm.createDirectory(at: dir.appendingPathComponent("photos"), withIntermediateDirectories: true)
-
-        var plan = project.plan
-        plan.meta.projectName = project.name
+        let prepared = ExportDocuments.prepared(project)
+        let stamp = prepared.stamp
+        var plan = prepared.plan
         plan.fixtures = []
-        let wb = WhiteboxBuilder.build(plan)
+        let base = fm.temporaryDirectory.appendingPathComponent("Export-" + UUID().uuidString, isDirectory: true)
+        let dir = base.appendingPathComponent(stamp.fileBase, isDirectory: true)
+        try fm.createDirectory(at: dir.appendingPathComponent("photos"), withIntermediateDirectories: true)
+        func url(_ name: String) -> URL { dir.appendingPathComponent(name) }
 
-        let (obj, mtl) = OBJExporter.export(plan, whitebox: wb)
-        try obj.write(to: dir.appendingPathComponent("whitebox.obj"), atomically: true, encoding: .utf8)
-        try mtl.write(to: dir.appendingPathComponent("whitebox.mtl"), atomically: true, encoding: .utf8)
-        try GLBExporter.export(plan, whitebox: wb).write(to: dir.appendingPathComponent("whitebox.glb"))
-        try USDAExporter.export(plan, whitebox: wb).write(to: dir.appendingPathComponent("whitebox.usda"), atomically: true, encoding: .utf8)
-        try JSONCoding.encoder.encode(plan).write(to: dir.appendingPathComponent("scene.json"))
-        try FloorPlanRenderer.image(plan, width: 3000).pngData()?.write(to: dir.appendingPathComponent("floorplan.png"))
-        try FloorPlanRenderer.pdfData(plan).write(to: dir.appendingPathComponent("floorplan.pdf"))
-
+        // Documents named after the project: every layer in the PDF and the DXF
+        let drawing = PlanDrawing.build(plan: plan, design: project.design, stamp: stamp)
+        try LayeredPDF.data(drawing).write(to: url(stamp.fileName("pdf")))
+        try DXFExport.data(drawing).write(to: url(stamp.fileName("dxf")))
+        try ExportDocuments.pngData(ExportDocuments.planImage(plan: plan, design: project.design, stamp: stamp), stamp: stamp)?
+            .write(to: url(stamp.fileName("png")))
+        _ = try TradeExport.workbook(plan: plan, design: project.design, settings: settings, stamp: stamp, in: dir)
         if !project.design.isEmpty {
-            try TradeExport.write(plan: plan, design: project.design, settings: SettingsStore.current,
-                                  to: dir.appendingPathComponent("trades", isDirectory: true))
+            try TradeExport.writeData(plan: plan, design: project.design, stamp: stamp, to: dir)
         }
 
-        for rel in plan.annotations.flatMap(\.photos) + plan.sitePhotos.map(\.path) {
-            let src = projectDir.appendingPathComponent(rel)
-            let dst = dir.appendingPathComponent(rel)
-            if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) {
-                try? fm.copyItem(at: src, to: dst)
+        // 3D and AI material: fixed names, because the Blender script and the guide refer to them
+        let wb = WhiteboxBuilder.build(plan)
+        let (obj, mtl) = OBJExporter.export(plan, whitebox: wb, stamp: stamp)
+        try obj.write(to: url("whitebox.obj"), atomically: true, encoding: .utf8)
+        try mtl.write(to: url("whitebox.mtl"), atomically: true, encoding: .utf8)
+        try GLBExporter.export(plan, whitebox: wb, stamp: stamp).write(to: url("whitebox.glb"))
+        try USDAExporter.export(plan, whitebox: wb, stamp: stamp).write(to: url("whitebox.usda"), atomically: true, encoding: .utf8)
+        try stamp.json(plan).write(to: url("scene.json"))
+
+        if let projectDir {
+            for rel in plan.annotations.flatMap(\.photos) + plan.sitePhotos.map(\.path) {
+                let src = projectDir.appendingPathComponent(rel)
+                let dst = dir.appendingPathComponent(rel)
+                if fm.fileExists(atPath: src.path), !fm.fileExists(atPath: dst.path) {
+                    try? fm.copyItem(at: src, to: dst)
+                }
             }
         }
 
-        // AI image material: for each viewpoint, a set of “site photo / empty-room whitebox image / depth map”
+        // AI image material: for each viewpoint, a set of “site photo / empty-room whitebox image / depth map”.
+        // The renders carry the stamp in their PNG fields only, so the images stay clean for image tools.
         let aiDir = dir.appendingPathComponent("ai_images", isDirectory: true)
         try fm.createDirectory(at: aiDir, withIntermediateDirectories: true)
         for shot in AIImageRenderer.shots(for: plan) {
-            if let photo = shot.photo {
+            if let photo = shot.photo, let projectDir {
                 let src = projectDir.appendingPathComponent(photo)
                 if fm.fileExists(atPath: src.path) {
                     try? fm.copyItem(at: src, to: aiDir.appendingPathComponent("\(shot.id)_photo.jpg"))
                 }
             }
-            try AIImageRenderer.render(plan, shot: shot, depth: false)?.pngData()?
+            try ExportDocuments.pngData(AIImageRenderer.render(plan, shot: shot, depth: false), stamp: stamp)?
                 .write(to: aiDir.appendingPathComponent("\(shot.id)_whitebox.png"))
-            try AIImageRenderer.render(plan, shot: shot, depth: true)?.pngData()?
+            try ExportDocuments.pngData(AIImageRenderer.render(plan, shot: shot, depth: true), stamp: stamp)?
                 .write(to: aiDir.appendingPathComponent("\(shot.id)_depth.png"))
         }
 
-        let original = projectDir.appendingPathComponent("roomplan_original.usdz")
-        if fm.fileExists(atPath: original.path) {
-            try? fm.copyItem(at: original, to: dir.appendingPathComponent("roomplan_original.usdz"))
+        if let projectDir {
+            let original = projectDir.appendingPathComponent("roomplan_original.usdz")
+            if fm.fileExists(atPath: original.path) {
+                try? fm.copyItem(at: original, to: url("roomplan_original.usdz"))
+            }
         }
 
-        if let py = Bundle.main.url(forResource: "build_whitebox", withExtension: "py") {
-            try? fm.copyItem(at: py, to: dir.appendingPathComponent("build_whitebox.py"))
+        if let py = Bundle.main.url(forResource: "build_whitebox", withExtension: "py"),
+           let script = try? String(contentsOf: py, encoding: .utf8) {
+            let header = stamp.commentLines.map { "# " + $0 }.joined(separator: "\n")
+            try (header + "\n" + script).write(to: url("build_whitebox.py"), atomically: true, encoding: .utf8)
         }
-        try readme(plan).write(to: dir.appendingPathComponent("AI_README.md"), atomically: true, encoding: .utf8)
+        try readme(plan, stamp: stamp).write(to: url("AI_README.md"), atomically: true, encoding: .utf8)
 
-        return try zip(dir, name: folderName)
+        return try zip(dir, name: stamp.fileBase)
     }
 
     private static func zip(_ dir: URL, name: String) throws -> URL {
@@ -92,14 +103,8 @@ enum ExportPackager {
         return dest
     }
 
-    private static func safeName(_ s: String) -> String {
-        let bad = CharacterSet(charactersIn: "/\\:*?\"<>| ")
-        let cleaned = s.components(separatedBy: bad).filter { !$0.isEmpty }.joined(separator: "_")
-        return cleaned.isEmpty ? "3Eplan" : cleaned
-    }
-
     /// Guide for the AI: Arabic template when the UI is Arabic, English otherwise.
-    static func readme(_ plan: FloorPlanData, arabic: Bool = L10n.isArabic) -> String {
+    static func readme(_ plan: FloorPlanData, arabic: Bool = L10n.isArabic, stamp: ExportStamp? = nil) -> String {
         struct Words {
             var tableHeader, noText, photosLabel, noteLabel, measureLabel, noNotes, scanned, measured, noMeasured: String
         }
@@ -143,7 +148,11 @@ enum ExportPackager {
         }
         let df = DateFormatter()
         df.dateFormat = "yyyy-MM-dd HH:mm"
-        return template
+        let stamp = stamp ?? ExportStamp(plan: plan)
+        var lines = template.components(separatedBy: "\n")
+        lines.insert(contentsOf: ["", "> " + stamp.exportLine + " · " + stamp.createdLine], at: min(1, lines.count))
+        return lines.joined(separator: "\n")
+            .replacingOccurrences(of: "{{FILE_BASE}}", with: stamp.fileBase)
             .replacingOccurrences(of: "{{PROJECT_NAME}}", with: plan.meta.projectName)
             .replacingOccurrences(of: "{{DATE}}", with: df.string(from: plan.meta.createdAt))
             .replacingOccurrences(of: "{{TOTAL_AREA}}", with: Fmt.area(plan.totalArea))

@@ -83,7 +83,7 @@ struct TakeoffView: View {
 
     private func exportExcel() {
         do {
-            shareFile = SharedFile(url: try TradeExport.workbook(plan: plan, design: design, settings: settingsStore.settings, title: plan.meta.projectName))
+            shareFile = SharedFile(url: try TradeExport.workbook(plan: plan, design: design, settings: settingsStore.settings, stamp: ExportStamp(plan: plan)))
         } catch {
             errorText = error.localizedDescription
         }

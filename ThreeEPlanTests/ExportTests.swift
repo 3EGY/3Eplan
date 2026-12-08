@@ -1,0 +1,103 @@
+import ImageIO
+import UIKit
+import XCTest
+@testable import ThreeEPlan
+
+/// Export center: every layer in the PDF and the DXF, the stamp inside every file, file names from the project name.
+final class ExportTests: XCTestCase {
+    private func sample() -> (Project, ExportStamp) {
+        let plan = SampleData.plan()
+        let now = Date()
+        let project = Project(id: UUID(), name: "مشروع/تجربة: A", createdAt: now, updatedAt: now, plan: plan,
+                              design: SampleData.design(for: plan))
+        return (project, ExportDocuments.prepared(project).stamp)
+    }
+
+    func testFileNamesFollowTheProjectName() throws {
+        let (project, stamp) = sample()
+        XCTAssertEqual(stamp.fileBase, "مشروع-تجربة- A")
+        for kind in [ExportKind.pdf, .dxf, .png, .xlsx, .csv] {
+            let urls = try ExportDocuments.make(kind, project: project, projectDir: nil, settings: TradeSettings())
+            XCTAssertFalse(urls.isEmpty, kind.rawValue)
+            for url in urls {
+                XCTAssertTrue(url.lastPathComponent.hasPrefix(stamp.fileBase), url.lastPathComponent)
+                XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+            }
+        }
+        XCTAssertEqual(try ExportDocuments.make(.pdf, project: project, projectDir: nil, settings: TradeSettings()).first?.lastPathComponent,
+                       "مشروع-تجربة- A.pdf")
+    }
+
+    func testLayeredPDFHasEveryLayerAndTheStamp() throws {
+        let (project, stamp) = sample()
+        let drawing = PlanDrawing.build(plan: project.plan, design: project.design, stamp: stamp)
+        let pdf = LayeredPDF.data(drawing)
+        let text = String(decoding: pdf, as: UTF8.self)
+        XCTAssertTrue(text.hasPrefix("%PDF-1.7"))
+        XCTAssertEqual(text.components(separatedBy: "<< /Type /OCG ").count - 1, drawing.layers.count)
+        XCTAssertEqual(drawing.layers.count, PlanLayers.all.count)
+        XCTAssertTrue(text.contains("/OCProperties"))
+        XCTAssertTrue(text.contains("/Author (3Eplan)"))
+        XCTAssertTrue(text.contains(LayeredPDF.pdfText(stamp.projectName)))
+        XCTAssertTrue(text.contains(LayeredPDF.pdfText(stamp.exportLine)))
+        let pages = drawing.tradesWithContent.count + 2
+        XCTAssertGreaterThan(drawing.tradesWithContent.count, 1)
+        let provider = try XCTUnwrap(CGDataProvider(data: pdf as CFData))
+        let document = try XCTUnwrap(CGPDFDocument(provider))
+        XCTAssertEqual(document.numberOfPages, pages)
+        // Page 1 renders and is not blank
+        let page = try XCTUnwrap(document.page(at: 1))
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 600, height: 425)).image { c in
+            UIColor.white.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 600, height: 425))
+            c.cgContext.translateBy(x: 0, y: 425)
+            c.cgContext.scaleBy(x: 600 / LayeredPDF.pageSize.width, y: -425 / LayeredPDF.pageSize.height)
+            c.cgContext.drawPDFPage(page)
+        }
+        XCTAssertNotNil(image.pngData())
+    }
+
+    func testDXFDeclaresEveryLayerAndCarriesTheStamp() throws {
+        let (project, stamp) = sample()
+        let drawing = PlanDrawing.build(plan: project.plan, design: project.design, stamp: stamp)
+        let text = String(decoding: try DXFExport.data(drawing), as: UTF8.self)
+        for layer in drawing.layers + [PlanLayers.sheetLayer] {
+            XCTAssertTrue(text.contains("\n2\n\(layer.id)\n"), layer.id)
+        }
+        XCTAssertTrue(text.contains("3Eplan"))
+        XCTAssertTrue(text.contains(stamp.exportedText))
+        XCTAssertTrue(text.contains(stamp.projectName))
+    }
+
+    func testStampInsideOtherFiles() throws {
+        let (project, stamp) = sample()
+        let wb = WhiteboxBuilder.build(project.plan)
+        let (obj, mtl) = OBJExporter.export(project.plan, whitebox: wb, stamp: stamp)
+        XCTAssertTrue(obj.contains("Exported by 3Eplan"))
+        XCTAssertTrue(mtl.contains(stamp.exportedText))
+        let usda = USDAExporter.export(project.plan, whitebox: wb, stamp: stamp)
+        XCTAssertTrue(usda.contains("customLayerData") && usda.contains("3Eplan"))
+        let glb = String(decoding: GLBExporter.export(project.plan, whitebox: wb, stamp: stamp), as: UTF8.self)
+        XCTAssertTrue(glb.contains("exportedAt") && glb.contains("3Eplan"))
+
+        let workbook = String(decoding: TakeoffWorkbook.data(plan: project.plan, design: project.design, settings: TradeSettings(), stamp: stamp),
+                              as: UTF8.self)
+        XCTAssertTrue(workbook.contains("docProps/core.xml"))
+        XCTAssertTrue(workbook.contains("<Application>3Eplan</Application>"))
+        XCTAssertTrue(workbook.contains("<headerFooter>"))
+        XCTAssertTrue(workbook.contains(stamp.exportedText))
+
+        let image = ExportDocuments.planImage(plan: project.plan, design: project.design, stamp: stamp, width: 600)
+        XCTAssertGreaterThan(image.size.height, FloorPlanRenderer.canvasSize(project.plan, width: 600).height)
+        let png = try XCTUnwrap(ExportDocuments.pngData(image, stamp: stamp))
+        let source = try XCTUnwrap(CGImageSourceCreateWithData(png as CFData, nil))
+        let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+        let fields = properties?[kCGImagePropertyPNGDictionary] as? [CFString: Any]
+        let software = fields?[kCGImagePropertyPNGSoftware] as? String
+        XCTAssertTrue(software == stamp.appLine || String(decoding: png, as: UTF8.self).contains("3Eplan"))
+
+        let readme = ExportPackager.readme(project.plan, arabic: true, stamp: stamp)
+        XCTAssertTrue(readme.contains(stamp.exportedText))
+        XCTAssertTrue(readme.contains(stamp.fileBase + ".dxf"))
+    }
+}

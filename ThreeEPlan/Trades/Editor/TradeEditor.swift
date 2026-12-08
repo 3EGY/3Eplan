@@ -8,6 +8,9 @@ struct TradeEditor: View {
     let onSave: (TradeDesign) throws -> Void
     /// Opens the live camera to place elements on the real walls (nil when unavailable)
     var onCamera: (() -> Void)? = nil
+    /// The project as saved (name, creation date) and its folder, for the export center
+    var project: Project? = nil
+    var projectDir: URL? = nil
 
     @EnvironmentObject private var settingsStore: SettingsStore
     @Environment(\.dismiss) private var dismiss
@@ -38,8 +41,7 @@ struct TradeEditor: View {
     @State private var showTakeoff = false
     @State private var showSettings = false
     @State private var showLights = false
-    @State private var shareFiles: [URL] = []
-    @State private var showShare = false
+    @State private var showExport = false
     @State private var confirmDelete = false
 
     enum Mode: String, CaseIterable, Identifiable {
@@ -63,11 +65,13 @@ struct TradeEditor: View {
         }
     }
 
-    init(plan: FloorPlanData, design: TradeDesign, trade: Trade = .electrical,
+    init(plan: FloorPlanData, design: TradeDesign, trade: Trade = .electrical, project: Project? = nil, projectDir: URL? = nil,
          onCamera: (() -> Void)? = nil, onSave: @escaping (TradeDesign) throws -> Void) {
         self.plan = plan
         self.onSave = onSave
         self.onCamera = onCamera
+        self.project = project
+        self.projectDir = projectDir
         _design = State(initialValue: design)
         _trade = State(initialValue: trade)
         _typeId = State(initialValue: Catalog.items(for: trade.placesItems ? trade : .electrical).first?.id ?? "el.so1")
@@ -165,7 +169,7 @@ struct TradeEditor: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: syncLimits) { TradeSettingsView(initialTrade: trade) }
             .onAppear(perform: syncLimits)
-            .sheet(isPresented: $showShare) { ShareSheet(items: shareFiles.map { $0 as Any }) }
+            .sheet(isPresented: $showExport) { ExportSheet(project: exportProject, projectDir: projectDir) }
             .fullScreenCover(item: $elevationWall) { wall in
                 WallElevationEditor(plan: plan, design: $design, startWall: wall, trade: $trade, typeId: $typeId, status: $status)
                     .environmentObject(settingsStore)
@@ -306,8 +310,7 @@ struct TradeEditor: View {
                         ForEach([50, 100, 250, 500], id: \.self) { mm in Text("\(mm / 10) " + tr("cm", "سم")).tag(mm) }
                     } label: { Label(tr("Grid", "الشبكة"), systemImage: "grid") }
                     Button { showSettings = true } label: { Label(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3") }
-                    Button { exportFiles() } label: { Label(tr("Export files", "تصدير الملفات"), systemImage: "square.and.arrow.up") }
-                        .disabled(design.isEmpty)
+                    Button { showExport = true } label: { Label(tr("Export center", "مركز التصدير"), systemImage: "square.and.arrow.up") }
                 } label: { Label(tr("More", "المزيد"), systemImage: "ellipsis.circle") }
             }
             .font(.subheadline)
@@ -558,14 +561,12 @@ struct TradeEditor: View {
         if let id = selectedId, design.item(id)?.trade != trade { selectedId = nil }
     }
 
-    private func exportFiles() {
-        do {
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Trades-" + UUID().uuidString, isDirectory: true)
-            shareFiles = try TradeExport.write(plan: plan, design: design, settings: settings, to: dir)
-            showShare = true
-        } catch {
-            toast = ToastMessage(text: tr("Export failed: ", "تعذّر التصدير: ") + error.localizedDescription, isError: true)
-        }
+    /// The project with the design as it is now in the editor
+    private var exportProject: Project {
+        var p = project ?? Project(id: UUID(), name: plan.meta.projectName, createdAt: plan.meta.createdAt, updatedAt: Date(), plan: plan)
+        p.plan = plan
+        p.design = design
+        return p
     }
 }
 

@@ -10,7 +10,8 @@ enum GLBExporter {
         var indices: [UInt32] = []
     }
 
-    static func export(_ plan: FloorPlanData, whitebox wb: Whitebox) -> Data {
+    static func export(_ plan: FloorPlanData, whitebox wb: Whitebox, stamp: ExportStamp? = nil) -> Data {
+        let stamp = stamp ?? ExportStamp(plan: plan)
         var meshes: [MeshData] = []
         let boxFaces: [[Int]] = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]]
 
@@ -82,7 +83,8 @@ enum GLBExporter {
              "pbrMetallicRoughness": ["baseColorFactor": [c, c, c, 1.0], "metallicFactor": 0.0, "roughnessFactor": 0.85]]
         }
         let json: [String: Any] = [
-            "asset": ["version": "2.0", "generator": "3Eplan"],
+            "asset": ["version": "2.0", "generator": stamp.appLine, "copyright": "3Eplan · " + stamp.projectName,
+                      "extras": stamp.info] as [String: Any],
             "scene": 0,
             "scenes": [["name": plan.meta.projectName, "nodes": Array(nodes.indices)]],
             "nodes": nodes,

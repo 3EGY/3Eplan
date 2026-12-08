@@ -312,8 +312,9 @@ struct TradeDesign: Codable, Equatable {
 
     // MARK: - CSV
 
-    func itemCSV(plan: FloorPlanData) -> String {
-        var rows = [[tr("Code", "الكود"), tr("Trade", "التخصص"), tr("Type", "النوع"), tr("Status", "الحالة"),
+    /// With a stamp, the first row names the app, the project and the export time.
+    func itemCSV(plan: FloorPlanData, stamp: ExportStamp? = nil) -> String {
+        var rows = (stamp.map { [$0.csvRow, []] } ?? []) + [[tr("Code", "الكود"), tr("Trade", "التخصص"), tr("Type", "النوع"), tr("Status", "الحالة"),
                      tr("Room", "الغرفة"), tr("Wall", "الحائط"), "X (m)", "Y (m)", tr("Height (m)", "الارتفاع (م)"), tr("Notes", "ملاحظات")]]
         rows += items.map { p in
             [p.code, p.trade.title, p.catalog.title, p.status.title, p.roomId.flatMap { plan.room($0)?.name } ?? "",
@@ -322,8 +323,8 @@ struct TradeDesign: Codable, Equatable {
         return Self.csv(rows)
     }
 
-    func routeCSV() -> String {
-        var rows = [[tr("Code", "الكود"), tr("Layer", "الشبكة"), tr("From", "من"), tr("To", "إلى"), tr("Elevation (m)", "منسوب المسار (م)"),
+    func routeCSV(stamp: ExportStamp? = nil) -> String {
+        var rows = (stamp.map { [$0.csvRow, []] } ?? []) + [[tr("Code", "الكود"), tr("Layer", "الشبكة"), tr("From", "من"), tr("To", "إلى"), tr("Elevation (m)", "منسوب المسار (م)"),
                      tr("Diameter (mm)", "القطر (مم)"), tr("Quantity", "العدد"), tr("Run length (m)", "طول المسار (م)"),
                      tr("Total (m)", "الإجمالي (م)"), tr("Bends", "تغييرات الاتجاه"), tr("Review", "مراجعة"), tr("Notes", "ملاحظات")]]
         for r in routes {

@@ -95,14 +95,14 @@ struct ProjectDetailView: View {
                     if hasCleanupBackup {
                         Button("Restore original walls", systemImage: "arrow.uturn.backward") { confirmRestore = true }
                     }
-                    Button("Export for AI", systemImage: "square.and.arrow.up") { showExport = true }
+                    Button(tr("Export center", "مركز التصدير"), systemImage: "square.and.arrow.up") { showExport = true }
                 } label: {
                     Image(systemName: "ellipsis.circle")
                 }
             }
         }
         .fullScreenCover(item: $editingTrade) { trade in
-            TradeEditor(plan: plan, design: project.design, trade: trade,
+            TradeEditor(plan: plan, design: project.design, trade: trade, project: project, projectDir: store.directory(for: project.id),
                         onCamera: { editingTrade = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openCamera() } },
                         onSave: saveDesign)
                 .environmentObject(settingsStore)
@@ -161,7 +161,7 @@ struct ProjectDetailView: View {
             Text("Doors, windows, columns and notes changed after the cleanup will also be reverted.")
         }
         .sheet(isPresented: $showExport) {
-            ExportSheet(project: project)
+            ExportSheet(project: project, projectDir: store.directory(for: project.id))
         }
         .alert("Enter measured length", isPresented: $showMeasuredAlert) {
             TextField("In mm, e.g. 4180", text: $measuredInput)
@@ -254,6 +254,7 @@ struct ProjectDetailView: View {
                     quickTile(tr("Camera", "بالكاميرا"), detail: tr("Tap real elements", "سجّل العناصر الحقيقية"),
                               icon: "camera.viewfinder", color: .pink) { openCamera() }
                 }
+                exportCard
                 if design.routes.contains(where: { design.warning($0) }) {
                     Label(tr("Some routes exceed your review limits", "بعض المسارات تتجاوز حدود المراجعة"), systemImage: "exclamationmark.triangle")
                         .font(.footnote).foregroundStyle(.orange)
@@ -264,9 +265,29 @@ struct ProjectDetailView: View {
                             icon: "list.bullet.rectangle", color: .teal) { showTakeoff = true }
                 workflowRow(EL("Workspace.survey"), detail: EL("Workspace.survey.help"), icon: "cube.transparent", color: .blue) { showOverview = false }
                 workflowRow(EL("Workspace.photos"), detail: EL("Workspace.photos.help"), icon: "photo.on.rectangle", color: .indigo) { showGallery = true }
-                workflowRow(EL("Workspace.export"), detail: EL("Workspace.export.help"), icon: "square.and.arrow.up", color: .blue) { showExport = true }
             }.padding()
         }.background(Color(.systemGroupedBackground))
+    }
+
+    /// Wide card under the trades: the export center
+    private var exportCard: some View {
+        Button { showExport = true } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "square.and.arrow.up.on.square.fill").font(.title2).foregroundStyle(.white)
+                    .frame(width: 48, height: 48).background(Color.blue.gradient, in: RoundedRectangle(cornerRadius: 12))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tr("Export center", "مركز التصدير")).font(.headline).foregroundStyle(.primary)
+                    Text(tr("PDF and DXF with every layer · Excel · image · full package",
+                            "PDF و DXF بكل الطبقات · Excel · صورة · الحزمة الكاملة"))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.forward").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
     }
 
     private func tradeTile(_ trade: Trade, design: TradeDesign) -> some View {

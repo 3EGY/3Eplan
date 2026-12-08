@@ -87,10 +87,15 @@ final class WhiteboxTests: XCTestCase {
         let zip = try ExportPackager.makePackage(project: project, projectDir: FileManager.default.temporaryDirectory)
         XCTAssertEqual(zip.pathExtension, "zip")
         let folder = zip.deletingPathExtension()
-        for name in ["whitebox.obj", "whitebox.mtl", "whitebox.usda", "whitebox.glb", "ai_images", "scene.json", "floorplan.png", "floorplan.pdf", "build_whitebox.py", "AI_README.md"] {
+        XCTAssertEqual(zip.lastPathComponent, "Test plan.zip")
+        for name in ["whitebox.obj", "whitebox.mtl", "whitebox.usda", "whitebox.glb", "ai_images", "scene.json", "Test plan.png",
+                     "Test plan.pdf", "Test plan.dxf", "Test plan.xlsx", "build_whitebox.py", "AI_README.md"] {
             XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path), "Missing \(name)")
         }
         let readme = try String(contentsOf: folder.appendingPathComponent("AI_README.md"), encoding: .utf8)
         XCTAssertFalse(readme.contains("{{"), "README still has unreplaced placeholders")
+        XCTAssertTrue(readme.contains("3Eplan"))
+        let script = try String(contentsOf: folder.appendingPathComponent("build_whitebox.py"), encoding: .utf8)
+        XCTAssertTrue(script.hasPrefix("# Exported by 3Eplan"))
     }
 }

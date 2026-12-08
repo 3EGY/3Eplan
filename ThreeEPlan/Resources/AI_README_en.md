@@ -14,7 +14,11 @@ Scanned {{DATE}} · {{ROOM_COUNT}} room(s) · about {{TOTAL_AREA}} m² in total.
 | `whitebox.glb` | The same whitebox as glTF (common for web viewers and AI 3D tools) |
 | `ai_images/` | Assets for AI image generation: for each viewpoint `*_photo.jpg` (site photo), `*_whitebox.png` (empty-room render from the same position and angle) and `*_depth.png` (depth map, near = white). Use the whitebox or depth image as a structural reference for image generators |
 | `roomplan_original.usdz` | Apple RoomPlan's original model (with the furniture it detected, which may be wrong), for reference only |
-| `floorplan.png` / `.pdf` | Top-down dimensioned floor plan in millimeters |
+| `{{FILE_BASE}}.pdf` | Layered PDF plan (architecture and every trade, existing and proposed) plus one page per trade. Dimensions in millimeters |
+| `{{FILE_BASE}}.dxf` | AutoCAD drawing (2007, UTF-8) with the same layers, in millimeters |
+| `{{FILE_BASE}}.png` | Plan image with the elements of every trade |
+| `{{FILE_BASE}}.xlsx` | Quantity takeoff: summary, one sheet per trade, rooms and surfaces, elements |
+| `trades.json` | Trade elements, routes and room finishes (when present). Units: meters |
 | `photos/` | On-site photos. Files starting with `AUTO_` were taken automatically while scanning; others were taken manually. Positions and directions are in `sitePhotos` in `scene.json` |
 
 ## Coordinates and units

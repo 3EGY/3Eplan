@@ -1,110 +1,145 @@
 import SwiftUI
 
+/// Export center: each file on its own (layered PDF, DXF, image, takeoff, lists) or everything in one package.
+/// Files are named after the project as saved, and 3Eplan with the export date and time is printed inside each one.
 struct ExportSheet: View {
     let project: Project
+    /// Project folder, for the photos and the original scan in the full package
+    var projectDir: URL?
 
-    @EnvironmentObject private var store: ProjectStore
     @Environment(\.dismiss) private var dismiss
-    @State private var isPacking = false
-    @State private var zipURL: URL?
-    @State private var showShare = false
+    @State private var working: ExportKind?
+    @State private var shared: SharedFiles?
     @State private var errorText: String?
+
+    private var stamp: ExportStamp { ExportDocuments.prepared(project).stamp }
+    private var layerCount: Int { PlanLayers.all.count }
+    private var hasLists: Bool { !project.design.items.isEmpty || !project.design.routes.isEmpty }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    item("cube", "Model OBJ / USDA / GLB", "Walls, openings and columns only; imports directly into Blender and AI 3D tools")
-                    item("photo.stack", "AI image assets", "For each photo angle: site photo, empty-room render and depth map")
-                    item("doc.richtext", "Floor plan PNG / PDF", "In mm, with room names, areas and door/window sizes")
-                    item("curlybraces", "scene.json structured data", "Rooms: \(project.plan.rooms.count) · Walls: \(project.plan.walls.count) · Doors & windows: \(project.plan.openings.count)")
-                    item("photo.on.rectangle", "Photos: \(project.photoCount)", "With camera positions, linked to notes")
-                    if !project.design.isEmpty {
-                        Label {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            Image(systemName: "seal.fill").font(.title2).foregroundStyle(.blue)
                             VStack(alignment: .leading, spacing: 2) {
-                                Text(tr("Trades: elements, routes and quantities", "التخصصات: العناصر والمسارات والحصر"))
-                                Text(tr("trades/ folder: takeoff.xlsx, elements.csv, routes.csv, trades_plan.pdf",
-                                        "مجلد trades: حصر Excel وقائمة العناصر والمسارات ورسومات التخصصات PDF"))
-                                    .font(.caption).foregroundStyle(.secondary)
+                                Text(project.name).font(.headline)
+                                Text(tr("File name: ", "اسم الملف: ") + stamp.fileBase).font(.caption).foregroundStyle(.secondary)
                             }
-                        } icon: { Image(systemName: "square.stack.3d.up") }
+                        }
+                        Text(tr("Printed inside every file:", "يُطبع داخل كل ملف:")).font(.caption.weight(.semibold))
+                        Text("3Eplan · \(project.name) · " + tr("created ", "أُنشئ ") + stamp.createdText + " · "
+                             + tr("exported ", "صُدِّر ") + tr("<date and time of export>", "<تاريخ ووقت التصدير>"))
+                            .font(.caption).foregroundStyle(.secondary)
                     }
-                    item("chevron.left.forwardslash.chevron.right", "Blender script + AI guide", "build_whitebox.py · AI_README.md")
+                    .padding(.vertical, 4)
+                }
+
+                Section {
+                    row(.pdf, icon: "doc.richtext", color: .red, title: tr("Layered PDF", "PDF بالطبقات"),
+                        detail: tr("\(layerCount) layers: architecture and every trade, existing and proposed. A page per trade and a layers index. Show or hide layers in any PDF reader.",
+                                   "\(layerCount) طبقة: المعماري وكل التخصصات (قائم ومقترح)، وصفحة لكل تخصص وفهرس للطبقات. يمكن إظهار الطبقات وإخفاؤها في أي قارئ PDF."),
+                        file: stamp.fileName("pdf"))
+                    row(.dxf, icon: "square.3.layers.3d", color: .orange, title: tr("AutoCAD DXF", "ملف DXF لأوتوكاد"),
+                        detail: tr("AutoCAD 2007, UTF-8, millimetres. The same \(layerCount) layers, with a title block.",
+                                   "أوتوكاد 2007، UTF-8، بالمليمتر. الطبقات نفسها (\(layerCount) طبقة) مع لوحة بيانات."),
+                        file: stamp.fileName("dxf"))
+                    row(.png, icon: "photo", color: .green, title: tr("Plan image", "صورة المخطط"),
+                        detail: tr("Dimensioned plan with the elements of every trade", "المخطط بالأبعاد مع عناصر كل التخصصات"),
+                        file: stamp.fileName("png"))
                 } header: {
-                    Text("Package contents")
+                    Text(tr("Drawings", "الرسومات"))
+                }
+
+                Section {
+                    row(.xlsx, icon: "tablecells", color: .teal, title: tr("Quantity takeoff (Excel)", "حصر الكميات (Excel)"),
+                        detail: tr("Summary, a sheet per trade, rooms and surfaces, elements", "ملخص، ورقة لكل تخصص، الغرف والأسطح، العناصر"),
+                        file: stamp.fileName("xlsx"))
+                    if hasLists {
+                        row(.csv, icon: "list.bullet.rectangle", color: .indigo, title: tr("Element and route lists (CSV)", "قوائم العناصر والمسارات (CSV)"),
+                            detail: tr("For spreadsheets and other programs", "للجداول والبرامج الأخرى"),
+                            file: TradeExport.elementsFile(stamp))
+                    }
+                } header: {
+                    Text(tr("Quantities", "الحصر"))
+                }
+
+                Section {
+                    row(.package, icon: "doc.zipper", color: .blue, title: tr("Full package (ZIP)", "الحزمة الكاملة (ZIP)"),
+                        detail: tr("Everything above, plus the 3D model (OBJ / USDA / GLB), photos, scene.json and a guide for AI tools",
+                                   "كل ما سبق، مع النموذج ثلاثي الأبعاد (OBJ / USDA / GLB) والصور وملف scene.json ودليل لأدوات الذكاء الاصطناعي"),
+                        file: stamp.fileName("zip"))
                 } footer: {
-                    Text("Everything is packed into one zip. AirDrop it to your Mac or save it to Files, then give the whole folder to AI and have it read AI_README.md first.")
+                    Text(tr("AirDrop it to your computer or save it to Files. Open the PDF layers panel or the DXF layer manager to turn layers on and off.",
+                            "أرسله إلى الكمبيوتر بـ AirDrop أو احفظه في الملفات. افتح لوحة الطبقات في PDF أو مدير الطبقات في DXF لإظهار الطبقات وإخفائها."))
                 }
 
                 if let errorText {
-                    Section {
-                        Text(errorText).foregroundStyle(.red)
-                    }
+                    Section { Text(errorText).foregroundStyle(.red) }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
-                Button {
-                    pack()
-                } label: {
-                    HStack {
-                        if isPacking { ProgressView().tint(.white) }
-                        Label(isPacking ? String(localized: "Packaging…") : String(localized: "Package and share"), systemImage: "doc.zipper")
-                    }
-                    .font(.headline)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .disabled(isPacking)
-                .padding()
-                .background(.bar)
-            }
-            .navigationTitle(EL("Workspace.export"))
+            .navigationTitle(tr("Export center", "مركز التصدير"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Done") { dismiss() }
+                    Button(tr("Done", "تم")) { dismiss() }
                 }
             }
-            .sheet(isPresented: $showShare) {
-                if let zipURL { ShareSheet(items: [zipURL]) }
-            }
+            .sheet(item: $shared) { files in ShareSheet(items: files.urls) }
         }
     }
 
-    private func item(_ icon: String, _ title: LocalizedStringKey, _ detail: LocalizedStringKey) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+    private func row(_ kind: ExportKind, icon: String, color: Color, title: String, detail: String, file: String) -> some View {
+        Button {
+            export(kind)
+        } label: {
+            HStack(alignment: .top, spacing: 12) {
+                Image(systemName: icon).font(.title3).foregroundStyle(color)
+                    .frame(width: 40, height: 40).background(color.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(title).font(.headline).foregroundStyle(.primary)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(file).font(.caption2.monospaced()).foregroundStyle(.blue).lineLimit(1).truncationMode(.middle)
+                }
+                Spacer(minLength: 4)
+                if working == kind {
+                    ProgressView()
+                } else {
+                    Image(systemName: "square.and.arrow.up").foregroundStyle(.blue)
+                }
             }
-        } icon: {
-            Image(systemName: icon)
+            .padding(.vertical, 4)
         }
+        .disabled(working != nil)
     }
 
-    private func pack() {
-        isPacking = true
+    private func export(_ kind: ExportKind) {
+        working = kind
         errorText = nil
         let project = self.project
-        let dir = store.directory(for: project.id)
+        let dir = projectDir
+        let settings = SettingsStore.current
         Task.detached(priority: .userInitiated) {
             do {
-                let url = try ExportPackager.makePackage(project: project, projectDir: dir)
+                let urls = try ExportDocuments.make(kind, project: project, projectDir: dir, settings: settings)
                 await MainActor.run {
-                    zipURL = url
-                    isPacking = false
-                    showShare = true
+                    working = nil
+                    shared = SharedFiles(urls: urls)
                 }
             } catch {
                 await MainActor.run {
-                    errorText = String(localized: "Packaging failed: \(error.localizedDescription)")
-                    isPacking = false
+                    working = nil
+                    errorText = tr("Export failed: ", "تعذّر التصدير: ") + error.localizedDescription
                 }
             }
         }
     }
+}
+
+struct SharedFiles: Identifiable {
+    let id = UUID()
+    let urls: [URL]
 }
 
 struct ShareSheet: UIViewControllerRepresentable {

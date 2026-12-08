@@ -1,56 +1,87 @@
 import Foundation
 
-/// Files for the trades: the design as JSON, element and route lists, the quantity workbook and the trade drawings.
+/// Trade data: the design as JSON and the element and route lists. The drawings are in the layered PDF and the DXF,
+/// the quantities in the workbook. Every file carries the stamp and is named after the project.
 enum TradeExport {
-    static let files = ["trades.json", "elements.csv", "routes.csv", "takeoff.xlsx", "trades_plan.pdf"]
+    static func elementsFile(_ stamp: ExportStamp) -> String { stamp.fileName("csv", suffix: tr("Elements", "العناصر")) }
+    static func routesFile(_ stamp: ExportStamp) -> String { stamp.fileName("csv", suffix: tr("Routes", "المسارات")) }
 
+    /// trades.json and the CSV lists (only those with content)
     @discardableResult
-    static func write(plan: FloorPlanData, design: TradeDesign, settings: TradeSettings, to directory: URL) throws -> [URL] {
+    static func writeData(plan: FloorPlanData, design: TradeDesign, stamp: ExportStamp, to directory: URL) throws -> [URL] {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let urls = files.map { directory.appendingPathComponent($0) }
-        try JSONCoding.encoder.encode(design).write(to: urls[0], options: .atomic)
-        try design.itemCSV(plan: plan).write(to: urls[1], atomically: true, encoding: .utf8)
-        try design.routeCSV().write(to: urls[2], atomically: true, encoding: .utf8)
-        try TakeoffWorkbook.data(plan: plan, design: design, settings: settings, title: plan.meta.projectName).write(to: urls[3], options: .atomic)
-        try TradeDrawing.pdf(plan: plan, design: design).write(to: urls[4], options: .atomic)
+        var urls: [URL] = []
+        let json = directory.appendingPathComponent("trades.json")
+        try stamp.json(design).write(to: json, options: .atomic)
+        urls.append(json)
+        urls += try writeLists(plan: plan, design: design, stamp: stamp, to: directory)
         return urls
     }
 
-    /// Only the workbook, for the share button of the takeoff screen.
-    static func workbook(plan: FloorPlanData, design: TradeDesign, settings: TradeSettings, title: String) throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("Takeoff-" + UUID().uuidString, isDirectory: true)
+    @discardableResult
+    static func writeLists(plan: FloorPlanData, design: TradeDesign, stamp: ExportStamp, to directory: URL) throws -> [URL] {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        var urls: [URL] = []
+        if !design.items.isEmpty {
+            let url = directory.appendingPathComponent(elementsFile(stamp))
+            try design.itemCSV(plan: plan, stamp: stamp).write(to: url, atomically: true, encoding: .utf8)
+            urls.append(url)
+        }
+        if !design.routes.isEmpty {
+            let url = directory.appendingPathComponent(routesFile(stamp))
+            try design.routeCSV(stamp: stamp).write(to: url, atomically: true, encoding: .utf8)
+            urls.append(url)
+        }
+        return urls
+    }
+
+    /// The takeoff workbook named exactly after the project: "<project>.xlsx"
+    static func workbook(plan: FloorPlanData, design: TradeDesign, settings: TradeSettings, stamp: ExportStamp,
+                         in directory: URL? = nil) throws -> URL {
+        let dir = directory ?? FileManager.default.temporaryDirectory.appendingPathComponent("Takeoff-" + UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let safe = title.components(separatedBy: CharacterSet(charactersIn: "/\\?%*|\"<>:")).joined(separator: "-")
-        let url = dir.appendingPathComponent((safe.isEmpty ? "takeoff" : safe) + " - " + tr("Takeoff", "حصر") + ".xlsx")
-        try TakeoffWorkbook.data(plan: plan, design: design, settings: settings, title: title).write(to: url, options: .atomic)
+        let url = dir.appendingPathComponent(stamp.fileName("xlsx"))
+        try TakeoffWorkbook.data(plan: plan, design: design, settings: settings, stamp: stamp).write(to: url, options: .atomic)
         return url
     }
 }
 
 /// Quantity workbook: summary, one sheet per trade, rooms and the list of elements.
 enum TakeoffWorkbook {
-    static func data(plan: FloorPlanData, design: TradeDesign, settings: TradeSettings, title: String) -> Data {
-        var sheets = [summary(plan: plan, design: design, title: title)]
+    static func data(plan: FloorPlanData, design: TradeDesign, settings: TradeSettings, stamp: ExportStamp) -> Data {
+        var sheets = [summary(plan: plan, design: design, stamp: stamp)]
         for trade in Trade.allCases {
             let sections = Takeoff.sections(for: trade, plan: plan, design: design, settings: settings).filter { !$0.rows.isEmpty }
             guard !sections.isEmpty else { continue }
-            sheets.append(tradeSheet(trade, sections: sections))
+            sheets.append(tradeSheet(trade, sections: sections, stamp: stamp))
         }
-        sheets.append(rooms(plan: plan))
-        if !design.items.isEmpty { sheets.append(elements(plan: plan, design: design)) }
-        return XLSXWriter.data(sheets: sheets, rightToLeft: AppLanguage.isArabic)
+        sheets.append(rooms(plan: plan, stamp: stamp))
+        if !design.items.isEmpty { sheets.append(elements(plan: plan, design: design, stamp: stamp)) }
+        // Printed header and footer on every sheet, and a closing stamp row
+        let header = "&L&\"-,Bold\"3Eplan&C" + XLSXWriter.headerText(stamp.projectName) + "&R&A"
+        let footer = "&L" + XLSXWriter.headerText(stamp.exportLine) + "&R" + tr("Page &P of &N", "صفحة &P من &N")
+        sheets = sheets.map { sheet in
+            var s = sheet
+            s.header = header
+            s.footer = footer
+            s.rows += [[], [.text(stamp.line)]]
+            return s
+        }
+        let properties = XLSXProperties(title: stamp.projectName, subject: tr("Quantity takeoff", "حصر الكميات"),
+                                        keywords: "3Eplan; " + stamp.projectName, created: stamp.exportedAt)
+        return XLSXWriter.data(sheets: sheets, rightToLeft: AppLanguage.isArabic, properties: properties)
     }
 
-    private static func summary(plan: FloorPlanData, design: TradeDesign, title: String) -> XLSXSheet {
+    private static func summary(plan: FloorPlanData, design: TradeDesign, stamp: ExportStamp) -> XLSXSheet {
         let surfaces = Takeoff.surfaces(plan)
-        let df = DateFormatter()
-        df.dateStyle = .medium
-        df.timeStyle = .short
+        let title = stamp.projectName
         var rows: [[XLSXCell]] = [
             [.text(tr("Quantity takeoff – ", "حصر كميات – ") + title, style: 1)],
             [tr("Item", "البند"), tr("Value", "القيمة"), tr("Unit", "الوحدة")].map { .text($0, style: 2) },
+            [.text(tr("Program", "البرنامج")), .text(stamp.appLine), .empty],
             [.text(tr("Project", "المشروع")), .text(title), .empty],
-            [.text(tr("Exported", "تاريخ التصدير")), .text(df.string(from: Date())), .empty],
+            [.text(tr("Project created", "تاريخ إنشاء المشروع")), .text(stamp.createdText), .empty],
+            [.text(tr("Exported", "تاريخ ووقت التصدير")), .text(stamp.exportedText), .empty],
             [.text(tr("Rooms", "عدد الغرف")), .number(Double(plan.rooms.count)), .text(QuantityUnit.each)],
             [.text(tr("Floor area", "مساحة الأرضيات")), .number(surfaces.reduce(0) { $0 + $1.floorArea }), .text(QuantityUnit.squareMeter)],
             [.text(tr("Walls (net)", "الحوائط (صافي)")), .number(surfaces.reduce(0) { $0 + $1.wallNet }), .text(QuantityUnit.squareMeter)],
@@ -71,9 +102,9 @@ enum TakeoffWorkbook {
         return XLSXSheet(name: tr("Summary", "ملخص"), rows: rows, columnWidths: [34, 26, 12])
     }
 
-    private static func tradeSheet(_ trade: Trade, sections: [QuantitySection]) -> XLSXSheet {
+    private static func tradeSheet(_ trade: Trade, sections: [QuantitySection], stamp: ExportStamp) -> XLSXSheet {
         var rows: [[XLSXCell]] = [
-            [.text(trade.title, style: 1)],
+            [.text(trade.title + " – " + stamp.projectName, style: 1)],
             [tr("Item", "البند"), tr("Details", "التفاصيل"), tr("Unit", "الوحدة"), tr("Existing", "قائم"),
              tr("Proposed", "مقترح"), tr("Total", "الإجمالي")].map { .text($0, style: 2) },
         ]
@@ -87,9 +118,9 @@ enum TakeoffWorkbook {
         return XLSXSheet(name: trade.title, rows: rows, columnWidths: [32, 30, 10, 11, 11, 13])
     }
 
-    private static func rooms(plan: FloorPlanData) -> XLSXSheet {
+    private static func rooms(plan: FloorPlanData, stamp: ExportStamp) -> XLSXSheet {
         var rows: [[XLSXCell]] = [
-            [.text(tr("Rooms and surfaces", "الغرف والأسطح"), style: 1)],
+            [.text(tr("Rooms and surfaces", "الغرف والأسطح") + " – " + stamp.projectName, style: 1)],
             [tr("Room", "الغرفة"), tr("Floor m²", "الأرضية م²"), tr("Perimeter m", "المحيط م"), tr("Height m", "الارتفاع م"),
              tr("Walls gross m²", "الحوائط إجمالي م²"), tr("Openings m²", "الفتحات م²"), tr("Walls net m²", "الحوائط صافي م²"),
              tr("Ceiling m²", "السقف م²")].map { .text($0, style: 2) },
@@ -101,9 +132,9 @@ enum TakeoffWorkbook {
         return XLSXSheet(name: tr("Rooms", "الغرف"), rows: rows, columnWidths: [22, 12, 12, 12, 16, 14, 16, 12])
     }
 
-    private static func elements(plan: FloorPlanData, design: TradeDesign) -> XLSXSheet {
+    private static func elements(plan: FloorPlanData, design: TradeDesign, stamp: ExportStamp) -> XLSXSheet {
         var rows: [[XLSXCell]] = [
-            [.text(tr("Elements", "العناصر"), style: 1)],
+            [.text(tr("Elements", "العناصر") + " – " + stamp.projectName, style: 1)],
             [tr("Code", "الكود"), tr("Trade", "التخصص"), tr("Type", "النوع"), tr("Status", "الحالة"), tr("Room", "الغرفة"),
              tr("Wall", "الحائط"), tr("Height cm", "الارتفاع سم"), "X m", "Y m", tr("Notes", "ملاحظات")].map { .text($0, style: 2) },
         ]

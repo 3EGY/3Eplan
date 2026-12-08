@@ -172,4 +172,61 @@ check(PlanGeometry.nearestWall(Vec2(5, 0), in: [slanted], tolerance: 0.1) == nil
 let full = PlanGeometry.path([Vec2(0, 0), Vec2(3, 4), Vec2(-1, 2)], orthogonal: true)
 check(zip(full, full.dropFirst()).allSatisfy { u, v in close(u.x, v.x) || close(u.y, v.y) }, "orthogonal path")
 print("PASS geometry")
+// MARK: - Exports: stamp, file names, every layer in the drawing and the DXF
+let stamp = ExportStamp(projectName: "فيلا/الدور: 1", projectCreatedAt: Date(timeIntervalSince1970: 1_700_000_000),
+                        exportedAt: Date(timeIntervalSince1970: 1_765_000_000), appVersion: "0.6.0")
+check(stamp.fileBase == "فيلا-الدور- 1" && stamp.fileName("pdf") == "فيلا-الدور- 1.pdf", "file name keeps the project name: \(stamp.fileBase)")
+check(ExportStamp.fileBase("  Villa A  ") == "Villa A" && ExportStamp.fileBase("..") == "3Eplan" && ExportStamp.fileBase("a\nb") == "a-b",
+      "file name edge cases")
+check(stamp.fileName("csv", suffix: "Elements") == "فيلا-الدور- 1 - Elements.csv", "suffixed file name")
+check(stamp.line.contains("3Eplan") && stamp.line.contains(stamp.exportedText) && stamp.exportedText.count == 16, "stamp line")
+
+var allTrades = design
+let db = PlanItem(code: allTrades.newCode(for: .electrical), typeId: "el.db", position: Vec3(0.3, 0, 1.6), wallId: "W1", roomId: "R1")
+allTrades.put(db)
+allTrades.put(PlanItem(code: allTrades.newCode(for: .electrical), typeId: "el.lceil", position: Vec3(2, 1.5, 2.7), roomId: "R1"))
+allTrades.put(PlanItem(code: allTrades.newCode(for: .furniture), typeId: "fu.sofa", status: .existing, position: Vec3(2, 2, 0), roomId: "R1", rotation: 30))
+allTrades.put(PlanItem(code: allTrades.newCode(for: .plumbing), typeId: "pl.wc", position: Vec3(3.5, 2.5, 0), roomId: "R1"))
+allTrades.put(TradeRoute(code: allTrades.newRouteCode(for: .power), layer: .power, startId: db.id, endId: sw.id, waypoints: [],
+                    elevation: 2.5, diameterMM: 20, quantity: 1))
+allTrades.put(RoomFinish(roomId: "R1", walls: "fin.plastic", ceiling: "fin.ceilpaint", floor: "fin.floortile"))
+
+let drawing = PlanDrawing.build(plan: plan, design: allTrades, stamp: stamp)
+let layerIds = drawing.layers.map(\.id)
+check(Set(layerIds).count == layerIds.count && layerIds.count == PlanLayers.all.count, "layer names are unique")
+check(drawing.layers.allSatisfy { $0.id.unicodeScalars.allSatisfy(\.isASCII) }, "CAD layer names are ASCII")
+for t in Trade.allCases where t.placesItems {
+    for st in ItemStatus.allCases { check(layerIds.contains(PlanLayers.itemLayerId(trade: t, network: .none, status: st)), "general layer for \(t)") }
+}
+check(SystemLayer.allCases.filter(\.isRoutable).allSatisfy { layerIds.contains(PlanLayers.routeLayerId($0)) }, "a route layer per network")
+check(Catalog.items.allSatisfy { c in ItemStatus.allCases.allSatisfy { st in
+    layerIds.contains(PlanLayers.itemLayerId(PlanItem(code: "", typeId: c.id, status: st, position: Vec3(0, 0, 0)))) } },
+      "every catalog element has a declared layer")
+check(drawing.shapes.keys.allSatisfy { layerIds.contains($0) }, "no shape on an undeclared layer")
+for id in [PlanLayers.floor, PlanLayers.wall, PlanLayers.door, PlanLayers.window, PlanLayers.dimension, PlanLayers.roomText,
+           PlanLayers.finish, PlanLayers.routeLayerId(.power), "I-FURNITURE-EXIST", "P-DRAIN-NEW"] {
+    check(!drawing.shapes(in: id).isEmpty, "drawing has content on \(id)")
+}
+check(drawing.shapes(in: PlanLayers.wall).count == 6, "walls broken at the door and the window: \(drawing.shapes(in: PlanLayers.wall).count)")
+check(drawing.tradesWithContent == [.electrical, .plumbing, .finishes, .furniture], "trades with content \(drawing.tradesWithContent)")
+
+let dxf = DXFExport.text(drawing)
+try DXFExport.validate(dxf)
+for id in layerIds + [PlanLayers.sheet] { check(dxf.contains("\n2\n\(id)\n"), "DXF declares \(id)") }
+check(dxf.components(separatedBy: "\n0\nLAYER\n").count - 1 == layerIds.count + 2, "DXF layer table size")
+check(dxf.contains("AC1021") && dxf.contains("3Eplan") && dxf.contains(stamp.exportedText) && dxf.contains("فيلا/الدور: 1"), "DXF stamp")
+check(dxf.contains("\n8\nE-POWER-ROUTE\n") && dxf.contains("\n8\nA-WALL\n"), "DXF entities on their layers")
+var broken = dxf
+broken.removeLast(4)
+check((try? DXFExport.validate(broken)) == nil, "validator rejects a cut file")
+
+let csv = allTrades.itemCSV(plan: plan, stamp: stamp)
+check(csv.hasPrefix("\u{FEFF}\"3Eplan\"") && csv.contains(stamp.exportedText), "CSV stamp row")
+let stampedScene = try stamp.json(plan)
+check(try JSONCoding.decoder.decode(FloorPlanData.self, from: stampedScene) == plan, "stamped scene.json still decodes")
+let sceneObject = try JSONSerialization.jsonObject(with: stampedScene) as? [String: Any]
+check((sceneObject?["_exportInfo"] as? [String: Any])?["app"] as? String == "3Eplan", "scene.json export info")
+let emptyObject = try JSONSerialization.jsonObject(with: stamp.json([String: Int]())) as? [String: Any]
+check(emptyObject?.count == 1, "stamp on an empty object")
+print("PASS exports")
 print("ALL PASS")

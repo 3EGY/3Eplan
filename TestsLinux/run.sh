@@ -20,6 +20,9 @@ swiftc \
   ThreeEPlan/Core/Model/Takeoff.swift \
   ThreeEPlan/Core/Model/TradeDesign.swift \
   ThreeEPlan/Core/Model/TradeSettings.swift \
+  ThreeEPlan/Core/Export/ExportStamp.swift \
+  ThreeEPlan/Core/Export/PlanDrawing.swift \
+  ThreeEPlan/Core/Export/DXFExport.swift \
   ThreeEPlan/Core/Geometry/Geo.swift \
   ThreeEPlan/Core/Geometry/PlanGeometry.swift \
   ThreeEPlan/Core/Geometry/WallCleanup.swift \

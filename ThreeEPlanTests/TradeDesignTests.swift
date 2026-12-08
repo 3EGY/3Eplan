@@ -80,7 +80,8 @@ final class TradeDesignTests: XCTestCase {
 
     func testWorkbookIsAZipWithSheets() throws {
         let plan = SampleData.plan()
-        let data = TakeoffWorkbook.data(plan: plan, design: SampleData.design(for: plan), settings: TradeSettings(), title: "T & <T>")
+        let data = TakeoffWorkbook.data(plan: plan, design: SampleData.design(for: plan), settings: TradeSettings(),
+                                     stamp: ExportStamp(projectName: "T & <T>", projectCreatedAt: Date()))
         XCTAssertEqual(Array(data.prefix(2)), [0x50, 0x4B])
         let text = String(decoding: data, as: UTF8.self)
         XCTAssertTrue(text.contains("xl/worksheets/sheet1.xml"))

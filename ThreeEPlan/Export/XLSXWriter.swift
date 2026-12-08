@@ -24,13 +24,29 @@ struct XLSXSheet {
     var columnWidths: [Double]
     /// Rows frozen at the top (title + header)
     var frozenRows = 2
+    /// Printed page header and footer (Excel codes: &L &C &R sections, &P page, &N pages)
+    var header: String? = nil
+    var footer: String? = nil
+}
+
+/// Document properties (File › Info in Excel): who made the file and when.
+struct XLSXProperties {
+    var title: String
+    var subject: String
+    var creator = ExportStamp.appName
+    var keywords: String
+    var created: Date
 }
 
 enum XLSXWriter {
-    static func data(sheets: [XLSXSheet], rightToLeft: Bool) -> Data {
+    static func data(sheets: [XLSXSheet], rightToLeft: Bool, properties: XLSXProperties? = nil) -> Data {
         var archive = StoredZIPArchive()
-        archive.add(name: "[Content_Types].xml", text: contentTypes(sheets.count))
-        archive.add(name: "_rels/.rels", text: rootRels)
+        archive.add(name: "[Content_Types].xml", text: contentTypes(sheets.count, properties: properties != nil))
+        archive.add(name: "_rels/.rels", text: properties == nil ? rootRels : rootRelsWithProperties)
+        if let properties {
+            archive.add(name: "docProps/core.xml", text: core(properties))
+            archive.add(name: "docProps/app.xml", text: app)
+        }
         archive.add(name: "xl/workbook.xml", text: workbook(sheets))
         archive.add(name: "xl/_rels/workbook.xml.rels", text: workbookRels(sheets.count))
         archive.add(name: "xl/styles.xml", text: styles)
@@ -42,7 +58,7 @@ enum XLSXWriter {
 
     // MARK: - Parts
 
-    private static func contentTypes(_ count: Int) -> String {
+    private static func contentTypes(_ count: Int, properties: Bool) -> String {
         let sheets = (1...max(count, 1)).map {
             "<Override PartName=\"/xl/worksheets/sheet\($0).xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>"
         }.joined()
@@ -53,7 +69,7 @@ enum XLSXWriter {
         <Default Extension="xml" ContentType="application/xml"/>\
         <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>\
         <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>\
-        \(sheets)</Types>
+        \(properties ? propertyTypes : "")\(sheets)</Types>
         """
     }
 
@@ -63,6 +79,48 @@ enum XLSXWriter {
     <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>\
     </Relationships>
     """
+
+    private static let propertyTypes = """
+    <Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>\
+    <Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>
+    """
+
+    private static let rootRelsWithProperties = """
+    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">\
+    <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>\
+    <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/>\
+    <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>\
+    </Relationships>
+    """
+
+    private static func core(_ p: XLSXProperties) -> String {
+        let f = ISO8601DateFormatter()
+        f.timeZone = TimeZone(secondsFromGMT: 0)
+        let date = f.string(from: p.created)
+        return """
+        <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+        <cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" \
+        xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" \
+        xmlns:dcmitype="http://purl.org/dc/dcmitype/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">\
+        <dc:title>\(escape(p.title))</dc:title><dc:subject>\(escape(p.subject))</dc:subject>\
+        <dc:creator>\(escape(p.creator))</dc:creator><cp:keywords>\(escape(p.keywords))</cp:keywords>\
+        <cp:lastModifiedBy>\(escape(p.creator))</cp:lastModifiedBy>\
+        <dcterms:created xsi:type="dcterms:W3CDTF">\(date)</dcterms:created>\
+        <dcterms:modified xsi:type="dcterms:W3CDTF">\(date)</dcterms:modified></cp:coreProperties>
+        """
+    }
+
+    private static let app = """
+    <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    <Properties xmlns="http://schemas.openxmlformats.org/officeDocument/2006/extended-properties" \
+    xmlns:vt="http://schemas.openxmlformats.org/officeDocument/2006/docPropsVTypes"><Application>3Eplan</Application></Properties>
+    """
+
+    /// Text for a header / footer section: a literal & is written &&, at most 80 characters
+    static func headerText(_ s: String) -> String {
+        String(s.prefix(80)).replacingOccurrences(of: "&", with: "&&")
+    }
 
     private static func workbook(_ sheets: [XLSXSheet]) -> String {
         var used = Set<String>()
@@ -143,8 +201,16 @@ enum XLSXWriter {
         <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
         <worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">\
         <sheetViews><sheetView workbookViewId="0"\(rightToLeft ? " rightToLeft=\"1\"" : "")>\(pane)</sheetView></sheetViews>\
-        \(cols.isEmpty ? "" : "<cols>\(cols)</cols>")<sheetData>\(rows)</sheetData></worksheet>
+        \(cols.isEmpty ? "" : "<cols>\(cols)</cols>")<sheetData>\(rows)</sheetData>\(pageSetup(sheet))</worksheet>
         """
+    }
+
+    private static func pageSetup(_ sheet: XLSXSheet) -> String {
+        guard sheet.header != nil || sheet.footer != nil else { return "" }
+        let header = sheet.header.map { "<oddHeader>\(escape($0))</oddHeader>" } ?? ""
+        let footer = sheet.footer.map { "<oddFooter>\(escape($0))</oddFooter>" } ?? ""
+        return "<pageMargins left=\"0.5\" right=\"0.5\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>"
+            + "<headerFooter>\(header)\(footer)</headerFooter>"
     }
 
     static func column(_ index: Int) -> String {

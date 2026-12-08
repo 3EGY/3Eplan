@@ -396,6 +396,32 @@ enum FloorPlanRenderer {
         text(L10n.isArabic ? "1 م" : "1 m", at: CGPoint(x: barX + s / 2, y: barY - 10 * k), font: .systemFont(ofSize: 10 * k), color: .black, ctx: ctx)
     }
 
+    /// Stamp band under an exported image: 3Eplan, the project, creation and export date and time
+    static func drawStamp(_ stamp: ExportStamp, in rect: CGRect, ctx: CGContext) {
+        let k = rect.width / 1000
+        ctx.setFillColor(UIColor(white: 0.95, alpha: 1).cgColor)
+        ctx.fill(rect)
+        ctx.setStrokeColor(UIColor(white: 0.75, alpha: 1).cgColor)
+        ctx.setLineWidth(1 * k)
+        ctx.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        ctx.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        ctx.strokePath()
+        let arabic = L10n.isArabic
+        let margin = 24 * k
+        let lead = arabic ? rect.maxX - margin : rect.minX + margin
+        let trail = arabic ? rect.minX + margin : rect.maxX - margin
+        let leadAlign: Align = arabic ? .right : .left
+        let trailAlign: Align = arabic ? .left : .right
+        text(ExportStamp.appName, at: CGPoint(x: lead, y: rect.midY), font: .systemFont(ofSize: 15 * k, weight: .heavy),
+             color: UIColor(red: 0.11, green: 0.36, blue: 0.72, alpha: 1), align: leadAlign, ctx: ctx)
+        let brandWidth = (ExportStamp.appName as NSString).size(withAttributes: [.font: UIFont.systemFont(ofSize: 15 * k, weight: .heavy)]).width
+        let after = arabic ? lead - brandWidth - 14 * k : lead + brandWidth + 14 * k
+        text(stamp.projectLine + "   ·   " + stamp.createdLine, at: CGPoint(x: after, y: rect.midY),
+             font: .systemFont(ofSize: 10 * k, weight: .medium), color: .darkGray, align: leadAlign, ctx: ctx)
+        text(stamp.exportLine, at: CGPoint(x: trail, y: rect.midY), font: .systemFont(ofSize: 10 * k, weight: .semibold),
+             color: .black, align: trailAlign, ctx: ctx)
+    }
+
     // MARK: - Text
 
     private enum Align { case center, left, right }
