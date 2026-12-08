@@ -519,12 +519,7 @@ check(readDXF.entities.contains { $0.kind == .text && $0.text == "غرفة نو�
 check(readDXF.entities.contains { $0.kind == .circle && $0.layer == "HIDDEN" }, "circle")
 check(readDXF.entities.contains { $0.kind == .polyline && $0.vertices.count == 3 && $0.layer == "A-WALL" }, "old-style polyline")
 check(DXFReader.singleByte(Data([0xC7, 0xE1, 0x20, 0x41]), table: DXFReader.cp1256) == "ال A", "Arabic code page")
-check(DXFReader.decode(Data("  9
-$DWGCODEPAGE
-  3
-ANSI_1256
-  1
-".utf8) + Data([0xC7, 0xE1])).hasSuffix("ال"),
+check(DXFReader.decode(Data("  9\n$DWGCODEPAGE\n  3\nANSI_1256\n  1\n".utf8) + Data([0xC7, 0xE1])).hasSuffix("ال"),
       "older files written in the Arabic code page")
 check((try? DXFReader.read(Data("hello".utf8), name: "x")) == nil, "not a DXF")
 check(readDXF.snapPoints().contains(Vec2(5000, 0)), "line ends are snap points")
