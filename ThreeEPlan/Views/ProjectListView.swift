@@ -1,3 +1,4 @@
+import PhotosUI
 import RoomPlan
 import SwiftUI
 import UniformTypeIdentifiers
@@ -30,7 +31,17 @@ struct ProjectListView: View {
     @State private var fileMessage: String?
     @State private var busyText: String?
     @State private var sharedFiles: SharedFiles?
+    /// Drawings opened from DXF, PDF or pictures
+    @State private var importKind: ImportKind = .project
+    @State private var drawingItems: [DrawingItem] = []
+    @State private var drawingRequest: DrawingImportRequest?
+    @State private var openDrawing: DrawingItem?
+    @State private var pendingDrawingDelete: DrawingItem?
+    @State private var pickingPhoto = false
+    @State private var photoItem: PhotosPickerItem?
     @AppStorage("didShowOnboarding") private var didShowOnboarding = false
+
+    private enum ImportKind { case project, drawing }
 
     private let scanSupported = RoomCaptureSession.isSupported
 
@@ -66,6 +77,7 @@ struct ProjectListView: View {
                         }
                     }
                 }
+                drawingsSection
             }
             .listStyle(.insetGrouped)
             .navigationTitle(Text(verbatim: "3Eplan"))
@@ -75,8 +87,10 @@ struct ProjectListView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Menu {
                         Button(tr("Open a project file (.3EQTO)", "فتح ملف مشروع (.3EQTO)"), systemImage: "shippingbox") {
+                            importKind = .project
                             importingFile = true
                         }
+                        openDrawingButtons
                         Button(tr("Show the app folder in Files", "اعرض مجلد التطبيق في الملفات"), systemImage: "folder") {
                             AppFolders.openInFiles(AppFolders.documents)
                         }
@@ -126,6 +140,7 @@ struct ProjectListView: View {
                 showOnboarding = true
             }
             refreshDrafts()
+            refreshDrawings()
         }
         .sheet(isPresented: $showNewProject, onDismiss: {
             if pendingScan { pendingScan = false; showScanner = true }
@@ -155,6 +170,8 @@ struct ProjectListView: View {
         }
         .background(draftsLayer)
         .background(filesLayer)
+        .background(drawingImportLayer)
+        .background(drawingViewerLayer)
         .overlay { if buildingDraft { buildingOverlay } }
         .overlay { if let busyText { busyOverlay(busyText) } }
         .onOpenURL { url in openFile(url) }
@@ -252,7 +269,7 @@ struct ProjectListView: View {
     /// File picker, share sheet and alerts of project files, kept out of `body` so the compiler checks them separately
     private var filesLayer: some View {
         Color.clear
-            .fileImporter(isPresented: $importingFile, allowedContentTypes: [.threeEQTO, .zip], allowsMultipleSelection: false) { result in
+            .fileImporter(isPresented: $importingFile, allowedContentTypes: importTypes, allowsMultipleSelection: false) { result in
                 if case .success(let urls) = result, let url = urls.first { openFile(url) }
             }
             .sheet(item: $sharedFiles) { files in ShareSheet(items: files.urls) }
@@ -283,9 +300,17 @@ struct ProjectListView: View {
         }
     }
 
+    private var importTypes: [UTType] {
+        importKind == .project ? [.threeEQTO, .zip] : [.dxfDrawing, .pdf, .image]
+    }
+
     /// A file opened from Files, AirDrop or another app, or picked with the import button
     private func openFile(_ url: URL) {
         let ext = url.pathExtension.lowercased()
+        if DrawingFileKind.accepts(url) {
+            drawingRequest = .file(url)
+            return
+        }
         guard ext == ProjectPackage.fileExtension.lowercased() || ext == "zip" else {
             fileMessage = tr("3Eplan can’t open this kind of file.", "لا يستطيع 3Eplan فتح هذا النوع من الملفات.")
             return
@@ -335,6 +360,88 @@ struct ProjectListView: View {
             }
         }
     }
+
+    // MARK: - Drawings (DXF, PDF, pictures of plans)
+
+    @ViewBuilder
+    private var openDrawingButtons: some View {
+        Button(tr("Open a drawing (DXF, PDF, picture)", "فتح مخطط (DXF أو PDF أو صورة)"), systemImage: "doc.viewfinder") {
+            importKind = .drawing
+            importingFile = true
+        }
+        Button(tr("Plan photo from Photos", "صورة مخطط من الصور"), systemImage: "photo.on.rectangle") { pickingPhoto = true }
+    }
+
+    @ViewBuilder
+    private var drawingsSection: some View {
+        if !drawingItems.isEmpty {
+            Section {
+                ForEach(drawingItems) { item in
+                    Button { openDrawing = item } label: { DrawingRow(item: item) }
+                        .buttonStyle(.plain)
+                        .swipeActions { Button(tr("Delete", "حذف")) { pendingDrawingDelete = item }.tint(.red) }
+                        .contextMenu {
+                            Button(tr("Show in Files", "اعرضه في الملفات"), systemImage: "folder") { AppFolders.openInFiles(item.folder) }
+                            Button(tr("Delete", "حذف"), systemImage: "trash", role: .destructive) { pendingDrawingDelete = item }
+                        }
+                }
+            } header: {
+                Text(tr("Drawings", "المخططات"))
+            } footer: {
+                Text(tr("Plans opened from DXF, PDF or pictures. Measure on them, set their scale and export them to AutoCAD.",
+                        "مخططات مفتوحة من DXF أو PDF أو صور. قِس عليها وحدّد مقياسها وصدّرها إلى أوتوكاد."))
+            }
+        }
+    }
+
+    /// The import screen of a drawing, and the photo picker, kept out of `body` so the compiler checks them separately
+    private var drawingImportLayer: some View {
+        Color.clear
+            .fullScreenCover(item: $drawingRequest) { request in
+                DrawingImportScreen(request: request) { folder in
+                    drawingRequest = nil
+                    refreshDrawings()
+                    let saved = drawingItems.first { $0.folderName == folder.lastPathComponent }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openDrawing = saved }
+                }
+            }
+            .photosPicker(isPresented: $pickingPhoto, selection: $photoItem, matching: .images)
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                photoItem = nil
+                Task {
+                    let data = try? await item.loadTransferable(type: Data.self)
+                    await MainActor.run {
+                        if let data {
+                            drawingRequest = .photo(data)
+                        } else {
+                            fileMessage = tr("This photo can’t be read.", "تعذّرت قراءة هذه الصورة.")
+                        }
+                    }
+                }
+            }
+    }
+
+    private var drawingViewerLayer: some View {
+        Color.clear
+            .fullScreenCover(item: $openDrawing, onDismiss: refreshDrawings) { item in
+                DrawingScreen(folder: item.folder, onChange: refreshDrawings)
+            }
+            .alert(tr("Delete this drawing?", "حذف هذا المخطط؟"),
+                   isPresented: Binding(get: { pendingDrawingDelete != nil }, set: { if !$0 { pendingDrawingDelete = nil } }),
+                   presenting: pendingDrawingDelete) { item in
+                Button(tr("Delete", "حذف"), role: .destructive) {
+                    DrawingLibrary.delete(item.folder)
+                    refreshDrawings()
+                }
+                Button(tr("Cancel", "إلغاء"), role: .cancel) {}
+            } message: { item in
+                Text(tr("“\(item.name)” and the file it was opened from will be deleted. Its exports stay in Files.",
+                        "سيُحذف «\(item.name)» والملف الذي فُتح منه. تبقى ملفاته المصدَّرة في تطبيق الملفات."))
+            }
+    }
+
+    private func refreshDrawings() { drawingItems = DrawingLibrary.list() }
 
     private var buildingOverlay: some View {
         ZStack {
@@ -404,10 +511,19 @@ struct ProjectListView: View {
             .controlSize(.large)
             .disabled(!scanSupported)
 
-            Button { loadSample() } label: {
-                Label(EL("Workspace.sample"), systemImage: "square.stack.3d.up")
-                    .frame(maxWidth: .infinity).padding(.vertical, 3)
-            }.buttonStyle(.bordered)
+            HStack(spacing: 8) {
+                Menu {
+                    openDrawingButtons
+                } label: {
+                    Label(tr("Open a drawing", "فتح مخطط"), systemImage: "doc.viewfinder")
+                        .frame(maxWidth: .infinity).padding(.vertical, 3)
+                }
+                .buttonStyle(.bordered)
+                Button { loadSample() } label: {
+                    Label(EL("Workspace.sample"), systemImage: "square.stack.3d.up")
+                        .frame(maxWidth: .infinity).padding(.vertical, 3)
+                }.buttonStyle(.bordered)
+            }
             Text(scanSupported ? String(localized: "Scan room by room — they’re merged into one floor plan automatically") : String(localized: "This device has no LiDAR, so it can’t scan. Load the sample floor plan from the top-right menu to try it out"))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -433,6 +549,53 @@ struct ProjectListView: View {
         store.save(project)
         search = ""
         path.append(project.id)
+    }
+}
+
+/// A drawing in the projects list
+private struct DrawingRow: View {
+    let item: DrawingItem
+
+    private var style: (icon: String, color: Color) {
+        switch item.source {
+        case .dxf: return ("square.3.layers.3d", .orange)
+        case .pdf: return ("doc.richtext", .red)
+        case .scan: return ("doc.viewfinder", .purple)
+        case .image: return ("photo", .green)
+        }
+    }
+
+    private var kindText: String {
+        switch item.source {
+        case .dxf: return "DXF"
+        case .pdf: return "PDF"
+        case .scan: return tr("Scanned PDF", "PDF ممسوح")
+        case .image: return tr("Picture", "صورة")
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: style.icon)
+                .font(.title2)
+                .foregroundStyle(style.color)
+                .frame(width: 52, height: 52)
+                .background(style.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(item.name).font(.headline).foregroundStyle(.primary)
+                Text(kindText + " · " + tr("\(item.lineCount) lines", "\(item.lineCount) خط") + " · " + item.scaleText)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Text(item.updatedAt.formatted(date: .abbreviated, time: .shortened) + (item.detail.map { " · " + $0 } ?? ""))
+                    .font(.caption)
+                    .foregroundStyle(.tertiary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: "chevron.forward").font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(.vertical, 4)
+        .contentShape(Rectangle())
     }
 }
 

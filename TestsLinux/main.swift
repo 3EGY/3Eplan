@@ -497,4 +497,79 @@ check(ProjectPackage.fileName("Villa: 1") == "Villa- 1.3EQTO", "file name from t
 check(FileNaming.unique("Villa", taken: ["villa", "Villa (2)"]) == "Villa (3)" && FileNaming.unique("Flat", taken: ["Villa"]) == "Flat",
       "free folder names")
 print("PASS project files")
+
+// MARK: - Drawings: DXF, PDF and pictures of plans
+let sampleDXF = "  0\r\nSECTION\r\n  2\r\nHEADER\r\n  9\r\n$ACADVER\r\n  1\r\nAC1015\r\n  9\r\n$INSUNITS\r\n 70\r\n4\r\n  0\r\nENDSEC\r\n  0\r\nSECTION\r\n  2\r\nTABLES\r\n  0\r\nTABLE\r\n  2\r\nLAYER\r\n 70\r\n3\r\n  0\r\nLAYER\r\n  2\r\nA-WALL\r\n 70\r\n0\r\n 62\r\n1\r\n  6\r\nCONTINUOUS\r\n  0\r\nLAYER\r\n  2\r\nA-DOOR\r\n 70\r\n0\r\n 62\r\n3\r\n  6\r\nCONTINUOUS\r\n  0\r\nLAYER\r\n  2\r\nHIDDEN\r\n 70\r\n0\r\n 62\r\n-5\r\n  6\r\nCONTINUOUS\r\n  0\r\nENDTAB\r\n  0\r\nENDSEC\r\n  0\r\nSECTION\r\n  2\r\nBLOCKS\r\n  0\r\nBLOCK\r\n  8\r\n0\r\n  2\r\nDOOR\r\n 70\r\n0\r\n 10\r\n0\r\n 20\r\n0\r\n 30\r\n0\r\n  0\r\nLINE\r\n  8\r\n0\r\n 10\r\n0\r\n 20\r\n0\r\n 11\r\n900\r\n 21\r\n0\r\n  0\r\nARC\r\n  8\r\n0\r\n 10\r\n0\r\n 20\r\n0\r\n 40\r\n900\r\n 50\r\n0\r\n 51\r\n90\r\n  0\r\nENDBLK\r\n  8\r\n0\r\n  0\r\nENDSEC\r\n  0\r\nSECTION\r\n  2\r\nENTITIES\r\n  0\r\nLINE\r\n  8\r\nA-WALL\r\n 10\r\n0\r\n 20\r\n0\r\n 30\r\n0\r\n 11\r\n5000\r\n 21\r\n0\r\n 31\r\n0\r\n  0\r\nLWPOLYLINE\r\n  8\r\nA-WALL\r\n 90\r\n4\r\n 70\r\n1\r\n 10\r\n0\r\n 20\r\n0\r\n 10\r\n4000\r\n 20\r\n0\r\n 42\r\n1\r\n 10\r\n4000\r\n 20\r\n3000\r\n 10\r\n0\r\n 20\r\n3000\r\n  0\r\nINSERT\r\n  8\r\nA-DOOR\r\n  2\r\ndoor\r\n 10\r\n1000\r\n 20\r\n0\r\n 41\r\n1\r\n 42\r\n1\r\n 50\r\n90\r\n  0\r\nTEXT\r\n  8\r\nA-WALL\r\n 10\r\n100\r\n 20\r\n200\r\n 40\r\n250\r\n  1\r\n%%c50\r\n  0\r\nMTEXT\r\n  8\r\nA-WALL\r\n 10\r\n500\r\n 20\r\n600\r\n 40\r\n200\r\n  1\r\n{\\fArial|b0;غرفة}\\Pنوم\r\n  0\r\nCIRCLE\r\n  8\r\nHIDDEN\r\n 10\r\n2000\r\n 20\r\n1500\r\n 40\r\n100\r\n  0\r\nPOLYLINE\r\n  8\r\nA-WALL\r\n 66\r\n1\r\n 70\r\n0\r\n  0\r\nVERTEX\r\n  8\r\nA-WALL\r\n 10\r\n0\r\n 20\r\n5000\r\n  0\r\nVERTEX\r\n  8\r\nA-WALL\r\n 10\r\n1000\r\n 20\r\n5000\r\n  0\r\nVERTEX\r\n  8\r\nA-WALL\r\n 10\r\n1000\r\n 20\r\n6000\r\n  0\r\nSEQEND\r\n  8\r\nA-WALL\r\n  0\r\nENDSEC\r\n  0\r\nEOF\r\n"
+let readDXF = try! DXFReader.read(Data(sampleDXF.utf8), name: "Sample")
+check(readDXF.metresPerUnit == 0.001 && readDXF.scaleSource == .fileUnits, "units from $INSUNITS")
+check(readDXF.layer("A-WALL")?.aci == 1 && readDXF.layer("A-DOOR")?.aci == 3 && readDXF.layer("HIDDEN")?.visible == false,
+      "layers with colours, a negative colour is a hidden layer: \(readDXF.layers)")
+let wallLine = readDXF.entities.first { $0.kind == .line && $0.layer == "A-WALL" }!
+check(wallLine.points == [0, 0, 5000, 0], "line")
+let bulged = readDXF.entities.first { $0.kind == .polyline && $0.closed == true }!
+check(bulged.vertices.count > 6 && bulged.vertices.contains { $0.x > 5400 }, "bulge becomes a half circle outside the box: \(bulged.vertices.count)")
+let doorLeaf = readDXF.entities.first { $0.kind == .line && $0.layer == "A-DOOR" }!
+check(close(doorLeaf.points[0], 1000) && close(doorLeaf.points[1], 0) && close(doorLeaf.points[2], 1000, 1e-6)
+      && close(doorLeaf.points[3], 900, 1e-6), "block inserted turned 90°, on the insert's layer: \(doorLeaf.points)")
+let doorSwing = readDXF.entities.first { $0.kind == .arc }!
+check(close(doorSwing.arc![0], 1000) && close(doorSwing.arc![2], 900) && close(doorSwing.arc![3], 90) && close(doorSwing.arc![4], 180),
+      "arc of the block turned with it: \(doorSwing.arc!)")
+check(readDXF.entities.contains { $0.kind == .text && $0.text == "Ø50" }, "AutoCAD symbols in text")
+check(readDXF.entities.contains { $0.kind == .text && $0.text == "غرفة نوم" }, "MTEXT without its formatting codes")
+check(readDXF.entities.contains { $0.kind == .circle && $0.layer == "HIDDEN" }, "circle")
+check(readDXF.entities.contains { $0.kind == .polyline && $0.vertices.count == 3 && $0.layer == "A-WALL" }, "old-style polyline")
+check(DXFReader.singleByte(Data([0xC7, 0xE1, 0x20, 0x41]), table: DXFReader.cp1256) == "ال A", "Arabic code page")
+check(DXFReader.decode(Data("  9
+$DWGCODEPAGE
+  3
+ANSI_1256
+  1
+".utf8) + Data([0xC7, 0xE1])).hasSuffix("ال"),
+      "older files written in the Arabic code page")
+check((try? DXFReader.read(Data("hello".utf8), name: "x")) == nil, "not a DXF")
+check(readDXF.snapPoints().contains(Vec2(5000, 0)), "line ends are snap points")
+check(close(CADDrawing.area([Vec2(0, 0), Vec2(4, 0), Vec2(4, 3), Vec2(0, 3)]), 12) && close(CADDrawing.length([Vec2(0, 0), Vec2(3, 4)]), 5),
+      "measuring")
+var calibrated = readDXF
+calibrated.calibrate(units: 5000, metres: 4.5)
+check(close(calibrated.metresPerUnit!, 0.0009) && calibrated.scaleSource == .calibrated, "calibrating by a known distance")
+check(close(CADDrawing.pdfMetresPerPoint(paperScale: 100), 0.0254 / 72 * 100), "PDF points at 1:100")
+// Written again as DXF (millimetres) and read back
+let rewritten = try! DrawingDXF.data(readDXF, stamp: DrawingDXF.stamp(for: readDXF, at: Date(timeIntervalSince1970: 1_700_000_000)))
+let reread = try! DXFReader.read(rewritten, name: "Again")
+check(reread.metresPerUnit == 0.001 && reread.lineCount == readDXF.lineCount && reread.textCount == readDXF.textCount,
+      "DXF round trip: \(reread.lineCount) vs \(readDXF.lineCount)")
+check(Set(reread.layers.map(\.id)).isSuperset(of: ["A-WALL", "A-DOOR"]), "layers kept")
+check(DrawingDXF.layerName("A/B:C") == "A_B_C", "layer names AutoCAD accepts")
+// Lines found in a picture: a room outline 3 px thick, a thin diagonal and a speck
+var picture = GrayImage(width: 240, height: 180)
+picture.drawLine(Vec2(30, 30), Vec2(210, 30), thickness: 3)
+picture.drawLine(Vec2(210, 30), Vec2(210, 150), thickness: 3)
+picture.drawLine(Vec2(210, 150), Vec2(30, 150), thickness: 3)
+picture.drawLine(Vec2(30, 150), Vec2(30, 30), thickness: 3)
+picture.drawLine(Vec2(60, 60), Vec2(180, 130), thickness: 2)
+picture.drawLine(Vec2(100, 100), Vec2(101, 100), thickness: 3)
+let found = LineExtractor.extract(picture)
+let foundLines = found.segments
+func spans(_ s: (Vec2, Vec2), horizontalAt y: Double) -> Bool {
+    close(s.0.y, s.1.y, 0.01) && abs(s.0.y - y) <= 2.5 && min(s.0.x, s.1.x) <= 35 && max(s.0.x, s.1.x) >= 205
+}
+func spans(_ s: (Vec2, Vec2), verticalAt x: Double) -> Bool {
+    close(s.0.x, s.1.x, 0.01) && abs(s.0.x - x) <= 2.5 && min(s.0.y, s.1.y) <= 35 && max(s.0.y, s.1.y) >= 145
+}
+let foundText = foundLines.map { "(\(Int($0.0.x)),\(Int($0.0.y)))-(\(Int($0.1.x)),\(Int($0.1.y)))" }.joined(separator: " ")
+check(found.threshold > 0 && found.threshold < 255, "threshold between ink and paper")
+check(foundLines.contains { spans($0, horizontalAt: 30.5) } && foundLines.contains { spans($0, horizontalAt: 150.5) },
+      "top and bottom walls found whole: \(foundText)")
+check(foundLines.contains { spans($0, verticalAt: 30.5) } && foundLines.contains { spans($0, verticalAt: 210.5) },
+      "side walls found whole: \(foundText)")
+check(foundLines.contains { ($0.1 - $0.0).length > 120 && abs(LineExtractor.angle($0) - 30.3) < 4 }, "diagonal found: \(foundText)")
+check(foundLines.count <= 10 && foundLines.allSatisfy { ($0.1 - $0.0).length >= 14 }, "no specks or broken pieces: \(foundText)")
+let traced = LineExtractor.drawing(found, name: "Photo", source: .image)
+check(traced.lineCount == foundLines.count && traced.underlayRect == [0, 0, 240, 180]
+      && traced.entities.allSatisfy { $0.vertices.allSatisfy { $0.y >= 0 && $0.y <= 180 } }, "lines become a drawing with Y up")
+check(LineExtractor.straighten((Vec2(0, 0), Vec2(100, 1.5)), degrees: 2).1.y == 0.75, "almost level becomes level")
+check(LineExtractor.join((Vec2(0, 0), Vec2(50, 0)), (Vec2(53, 0.5), Vec2(90, 0.5)), degrees: 3, distance: 2, gap: 6).map { $0.1.x } == 90,
+      "pieces of one line are joined")
+print("PASS drawings")
 print("ALL PASS")

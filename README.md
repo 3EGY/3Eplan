@@ -4,7 +4,7 @@
 
 هذا المستودع هو **المشروع الموحّد**. يجمع أفضل ما في 3Eplan وتطبيق 3EQTO (النسختين). الخطة الكاملة ومراحلها في [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md).
 
-## الحالة الحالية (الإصدار 0.10: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع)
+## الحالة الحالية (الإصدار 0.11: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات)
 
 موجود الآن:
 - مسح غرف متعددة في جلسة واحدة ودمجها تلقائيًا (Apple RoomPlan + `StructureBuilder`). الأثاث والأدوات الصحية التي يتعرف عليها المسح تُسجَّل عناصرَ قائمة.
@@ -23,6 +23,7 @@
 
 - **مجلد التطبيق في «الملفات»**: كل ما يحفظه التطبيق في «الملفات › على الـ iPhone › 3Eplan»: `Projects` (مجلد لكل مشروع باسمه، فيه `project.json` والصور والمسح الأصلي والخريطة المكانية)، و`Exports` (نسخة من كل ملف تصدّره، في مجلد باسم المشروع)، و`Unfinished Scans` (المسح الذي لم يكتمل). زر «اعرضها في الملفات» يفتح المجلد مباشرة.
 - **ملف المشروع `.3EQTO`**: المشروع كاملًا بكل تفاصيله في ملف واحد مضغوط (ZIP): المخطط والعناصر والصور والمسح الأصلي والخريطة المكانية والنسخ الاحتياطية، مع `manifest.json` يصف المشروع. يُصدَّر من مركز التصدير أو بالسحب على المشروع في القائمة، ويُفتح بالضغط عليه في «الملفات» أو بـ AirDrop أو من زر الاستيراد. لو كان المشروع موجودًا على الجهاز تختار «استبدله» أو «احتفظ بالاثنين».
+- **فتح المخططات** (DXF وPDF والصور): من «فتح مخطط» في قائمة المشاريع أو بالضغط على الملف في «الملفات». ملف DXF يُقرأ بطبقاته وألوانها والبلوكات والأقواس والدوائر والنصوص العربية ووحدة الرسم. ملف PDF المرسوم ببرنامج تُقرأ خطوطه كما هي، والممسوح ضوئيًا يُعامل كصورة. **صورة المخطط** (من «الملفات» أو الصور) تُستخرج منها الخطوط: تحويل للأبيض والأسود، ثم تنحيف، ثم تتبع وتبسيط، ثم تعديل الخطوط شبه الأفقية والرأسية ووصل الأركان، مع أزرار لدرجة الحبر وأقل طول للخط. بعد الفتح: تكبير وتحريك، وإظهار وإخفاء الطبقات، و**القياس** (طول ومساحة مع الالتصاق بأطراف الخطوط)، و**المقياس** (بنقطتين ومسافة حقيقية، أو مقياس الورق للـ PDF، أو وحدة ملف DXF)، و**التصدير** إلى DXF لأوتوكاد (بالمليمتر) أو PDF أو صورة. المخططات تُحفظ في `Drawings/<الاسم>/` ومعها الملف الأصلي.
 
 الواجهة بالعربية والإنجليزية.
 
@@ -73,6 +74,8 @@ open ThreeEPlan.xcodeproj
 | `ThreeEPlan/Trades` | التخصصات: المحرر، واجهة الحائط، الكاميرا، الحصر، الإعدادات |
 | `ThreeEPlan/Export` | كل صيغ التصدير |
 | `ThreeEPlan/Core/Files` | ملفات ZIP (كتابة وقراءة بدون مكتبات) وملف المشروع `.3EQTO` |
+| `ThreeEPlan/Core/Drawing` | نموذج المخطط المفتوح، قارئ DXF، استخراج الخطوط من الصور، وكتابة المخطط DXF |
+| `ThreeEPlan/Drawings` | شاشات فتح المخطط وعرضه وقياسه، وقراءة PDF، وحفظ المخططات |
 | `ThreeEPlan/Storage` | حفظ المشاريع في مجلد التطبيق، وفتح الملفات من التطبيقات الأخرى |
 | `ThreeEPlan/Views` | الشاشات الرئيسية |
 | `ThreeEPlan/Resources` | سكربت Blender ودليل التصدير للذكاء الاصطناعي |
@@ -96,7 +99,8 @@ open ThreeEPlan.xcodeproj
 - **Build on GitHub:** every push to `main` or a `phase-*` branch runs [Build and test](.github/workflows/ios.yml). It runs the Linux core tests, builds the app, uploads `3Eplan-unsigned.ipa` and runs the XCTest suite on a simulator.
 - **Build on a Mac:** `brew install xcodegen && xcodegen generate`, open `ThreeEPlan.xcodeproj`, set your signing team and run on a LiDAR iPhone.
 - **Identity:** display name 3Eplan, bundle ID `com.essam.3E.plan`, target and scheme `ThreeEPlan`.
-- **Files:** everything is saved in the app's folder in Files (On My iPhone › 3Eplan): `Projects/<project>/`, `Exports/<project>/`, `Unfinished Scans/`. A whole project, with photos, the original scan and the room map, is exported and opened as one `.3EQTO` file (a ZIP with `manifest.json` and `project.json`).
+- **Files:** everything is saved in the app's folder in Files (On My iPhone › 3Eplan): `Projects/<project>/`, `Exports/<project>/`, `Drawings/<name>/`, `Unfinished Scans/`. A whole project, with photos, the original scan and the room map, is exported and opened as one `.3EQTO` file (a ZIP with `manifest.json` and `project.json`).
+- **Drawings:** open DXF files (layers, colours, blocks, arcs, Arabic text, drawing units), vector PDF plans, and pictures of plans, whose lines are traced into straight segments. Pan and zoom, toggle layers, measure lengths and areas with snapping, set the scale (two points, PDF paper scale or DXF units), and export to DXF, PDF or PNG. Drawings are kept in `Drawings/<name>/` with the original file.
 - **Languages:** Arabic and English. Localization keys are English.
 - **Coordinates:** right-handed, Z up, metres, floor at z = 0.
 - **License:** originally based on [Shellplan](https://github.com/srmming/Shellplan) by ming zeng (MIT). The original copyright notice is kept in [LICENSE](LICENSE).

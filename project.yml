@@ -13,8 +13,8 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.10.0"
-    CURRENT_PROJECT_VERSION: "12"
+    MARKETING_VERSION: "0.11.0"
+    CURRENT_PROJECT_VERSION: "13"
 targets:
   ThreeEPlan:
     type: application
@@ -47,6 +47,25 @@ targets:
             CFBundleTypeRole: Editor
             LSHandlerRank: Owner
             LSItemContentTypes: [com.essam.3E.plan.project]
+          - CFBundleTypeName: DXF drawing
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Default
+            LSItemContentTypes: [com.autodesk.dxf]
+          - CFBundleTypeName: PDF plan
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.adobe.pdf]
+          - CFBundleTypeName: Plan picture
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.autodesk.dxf
+            UTTypeDescription: AutoCAD DXF drawing
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [dxf, DXF]
+              public.mime-type: [image/vnd.dxf, application/dxf]
         UTExportedTypeDeclarations:
           - UTTypeIdentifier: com.essam.3E.plan.project
             UTTypeDescription: 3EQTO project

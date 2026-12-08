@@ -31,6 +31,10 @@ swiftc \
   ThreeEPlan/Core/Geometry/WallEdit.swift \
   ThreeEPlan/Core/Files/ZipArchive.swift \
   ThreeEPlan/Core/Files/ProjectPackage.swift \
+  ThreeEPlan/Core/Drawing/CADDrawing.swift \
+  ThreeEPlan/Core/Drawing/DXFReader.swift \
+  ThreeEPlan/Core/Drawing/DrawingDXF.swift \
+  ThreeEPlan/Core/Drawing/LineExtractor.swift \
   "$tmp/DeviceInfoStub.swift" \
   TestsLinux/main.swift \
   -o "$tmp/test"
