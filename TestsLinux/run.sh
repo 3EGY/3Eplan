@@ -28,6 +28,7 @@ swiftc \
   ThreeEPlan/Core/Geometry/WallCleanup.swift \
   ThreeEPlan/Core/Geometry/WhiteboxBuilder.swift \
   ThreeEPlan/Core/Geometry/PlanMerge.swift \
+  ThreeEPlan/Core/Geometry/WallEdit.swift \
   "$tmp/DeviceInfoStub.swift" \
   TestsLinux/main.swift \
   -o "$tmp/test"

@@ -388,4 +388,66 @@ check(ScanResume.splitIndex(frameStart: 2, roomCount: 3) == 2, "saved rooms not 
 check(ScanResume.splitIndex(frameStart: 3, roomCount: 3) == nil, "no new room yet: only the saved rooms")
 check(ScanResume.splitIndex(frameStart: 0, roomCount: 3) == nil, "nothing saved before")
 print("PASS saving scan progress")
+
+// MARK: - Editing walls (4 × 3 m room: W1 south, W2 east with WIN1, W3 north, W4 west; D1 on W1)
+let wallPlan = testPlan()
+var wallDesign = TradeDesign()
+let eastSocket = PlanItem(code: wallDesign.newCode(for: .electrical), typeId: "el.so1", status: .proposed,
+                          position: Vec3(4, 1, 0.3), wallId: "W2", roomId: "R1")
+wallDesign.put(eastSocket)
+func wallsEdited(_ r: Result<WallEdit.Edited, WallEditError>) -> WallEdit.Edited {
+    switch r {
+    case .success(let e): return e
+    case .failure(let error): check(false, "wall edit failed: \(error)"); fatalError()
+    }
+}
+func refused(_ r: Result<WallEdit.Edited, WallEditError>) -> Bool {
+    if case .failure(.tooShort) = r { return true }
+    return false
+}
+// Moving the east wall 50 cm out: the south and north walls stretch, the room grows, the socket and window go along
+let movedEast = wallsEdited(WallEdit.move("W2", by: 0.5, plan: wallPlan, design: wallDesign))
+let mp = movedEast.plan
+check(close(mp.wall("W2")!.start.x, 4.5) && close(mp.wall("W2")!.end.x, 4.5) && close(mp.wall("W2")!.length, 3), "east wall moved out")
+check(close(mp.wall("W1")!.length, 4.5) && close(mp.wall("W3")!.length, 4.5) && close(mp.wall("W4")!.length, 3), "joined walls stretch")
+check(close(mp.rooms[0].area, 13.5), "room grows: \(mp.rooms[0].area)")
+check(close(mp.opening("WIN1")!.centerOffset, 1.5) && close(mp.opening("D1")!.centerOffset, 2.0), "doors and windows keep their place")
+let movedSocket = movedEast.design.item(eastSocket.id)!
+check(close(movedSocket.position.x, 4.5) && close(movedSocket.position.y, 1), "element on the wall moves with it")
+check(refused(WallEdit.move("W2", by: -4.0, plan: wallPlan, design: wallDesign)), "too far is refused")
+// Length: the wall at the moving end follows, so the room stays closed
+let longer = wallsEdited(WallEdit.setLength("W1", to: 5, moving: .end, plan: wallPlan, design: wallDesign)).plan
+check(close(longer.wall("W1")!.length, 5) && close(longer.wall("W3")!.length, 5) && close(longer.wall("W2")!.start.x, 5),
+      "longer from the end moves the east wall")
+let shorter = wallsEdited(WallEdit.setLength("W1", to: 3.5, moving: .start, plan: wallPlan, design: wallDesign)).plan
+let shortDoor = shorter.opening("D1")!, shortWall = shorter.wall("W1")!
+check(close(shortWall.length, 3.5) && close(shortWall.start.x, 0.5) && close(shorter.wall("W4")!.start.x, 0.5),
+      "shorter from the start moves the west wall")
+check(close(shortWall.start.x + shortDoor.centerOffset, 2.0), "the door stays where it was in the room")
+// Thickness and height: windows stay inside a lower wall
+let lower = wallsEdited(WallEdit.setSize("W2", thickness: 0.2, height: 2.0, plan: wallPlan, design: wallDesign)).plan
+check(close(lower.wall("W2")!.thickness, 0.2) && close(lower.wall("W2")!.height, 2.0), "thickness and height set")
+check(close(lower.opening("WIN1")!.sillHeight + lower.opening("WIN1")!.height, 2.0), "window fits the lower wall")
+// Adding a wall: squared onto the plan's directions, snapped to wall ends, numbered after the others
+check(close(WallEdit.squared(Vec2(0, 0), Vec2(3, 0.2), plan: wallPlan).y, 0), "almost straight is squared")
+let snappedStart = WallEdit.snapStart(Vec2(3.9, 0.1), in: wallPlan)
+check(close(snappedStart.x, 4) && close(snappedStart.y, 0), "start snaps to a wall end")
+let partitionEnd = WallEdit.snapEnd(from: Vec2(2, 0), tapped: Vec2(2.15, 2.9), in: wallPlan)
+check(close(partitionEnd.x, 2) && close(partitionEnd.y, 3), "end squared and stopped on the north wall: \(partitionEnd)")
+guard case .success(let added) = WallEdit.add(from: Vec2(2, 0), to: partitionEnd, plan: wallPlan, design: wallDesign) else {
+    check(false, "adding a wall failed"); fatalError()
+}
+let withPartition = added.0, partitionId = added.1
+check(partitionId == "W05" && withPartition.plan.wall("W05")!.roomIds == ["R1"] && close(withPartition.plan.wall("W05")!.height, 2.7),
+      "new wall belongs to its room")
+// A wall stopping against a moved wall stretches with it
+let movedNorth = wallsEdited(WallEdit.move("W3", by: 0.5, plan: withPartition.plan, design: wallDesign)).plan
+check(close(movedNorth.wall("W05")!.end.y, 3.5) && close(movedNorth.wall("W05")!.start.y, 0), "partition follows the moved wall")
+// Deleting: the wall goes with the doors and windows and elements on it
+guard case .success(let removal) = WallEdit.delete("W2", plan: wallPlan, design: wallDesign) else {
+    check(false, "delete failed"); fatalError()
+}
+check(removal.plan.walls.count == 3 && removal.openings == 1 && removal.items == 1 && removal.design.items.isEmpty,
+      "wall deleted with what is on it")
+print("PASS editing walls")
 print("ALL PASS")

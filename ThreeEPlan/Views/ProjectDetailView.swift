@@ -53,6 +53,19 @@ struct ProjectDetailView: View {
     @State private var pendingAddition: PendingAddition?
     @State private var addRoomsMessage: String?
     @State private var confirmUndoAddRooms = false
+    // Editing walls on the floor plan
+    @State private var editingWall: FloorPlanData.Wall?
+    @State private var movingWallId: String?
+    /// The plan as it was when moving started; every step is worked out from it
+    @State private var moveOrigin: PlanSnapshot?
+    @State private var moveDistance: Double = 0
+    @State private var dragDistance: Double?
+    @State private var addingWall = false
+    @State private var wallStart: Vec2?
+    @State private var undoStack: [PlanSnapshot] = []
+    @State private var showMoveInput = false
+    @State private var moveInput = ""
+    @State private var toast: ToastMessage?
 
     init(project: Project) {
         _project = State(initialValue: project)
@@ -82,6 +95,7 @@ struct ProjectDetailView: View {
             if showOverview { overview } else { surveyView }
         }
         .background(addRoomsLayer)
+        .background(wallLayer)
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -232,14 +246,21 @@ struct ProjectDetailView: View {
                     ModelViewer(plan: plan, options: viewOptions, onTap: handleHit)
                 case .plan:
                     FloorPlanView(plan: plan, highlightRoomId: selectedRoomId, selectedOpeningId: editingOpening?.id,
-                                  selectedWallId: selectedWallId, selectedColumnId: editingColumn?.id, onTap: handlePlanHit)
+                                  selectedWallId: movingWallId ?? selectedWallId, selectedColumnId: editingColumn?.id,
+                                  onTap: handlePlanHit, guide: wallGuide,
+                                  onDrag: wallDragHandler, onTapPoint: wallTapHandler)
                 }
                 VStack(spacing: 8) {
                     if let hint { hintBubble(hint) }
-                    if let wall = selectedWall { wallCard(wall) }
+                    if let id = movingWallId, let wall = plan.wall(id) {
+                        moveCard(wall)
+                    } else if let wall = selectedWall {
+                        wallCard(wall)
+                    }
                 }
                 .padding()
             }
+            .toast($toast)
 
             if mode == .model { toolBar } else { planBar }
         }
@@ -555,16 +576,33 @@ struct ProjectDetailView: View {
         .background(.bar)
     }
 
-    /// Bottom of the floor plan: add a column
+    /// Bottom of the floor plan: add a column or a wall, undo
     private var planBar: some View {
         HStack {
             Button {
                 addingColumn.toggle()
+                addingWall = false
+                wallStart = nil
                 selectedWallId = nil
             } label: {
                 toolLabel("Add column", "square.dashed.inset.filled", active: addingColumn)
             }
             .frame(maxWidth: .infinity)
+            Button {
+                toggleAddWall()
+            } label: {
+                toolLabel(LocalizedStringKey(tr("Add wall", "إضافة حائط")), "line.diagonal", active: addingWall)
+            }
+            .frame(maxWidth: .infinity)
+            .disabled(movingWallId != nil)
+            Button {
+                undoPlan()
+            } label: {
+                toolLabel(LocalizedStringKey(tr("Undo", "تراجع")), "arrow.uturn.backward", active: false)
+            }
+            .frame(maxWidth: .infinity)
+            .disabled(undoStack.isEmpty || movingWallId != nil)
+            .opacity(undoStack.isEmpty || movingWallId != nil ? 0.4 : 1)
         }
         .padding(.top, 8)
         .padding(.bottom, 4)
@@ -586,8 +624,17 @@ struct ProjectDetailView: View {
 
     private var hint: String? {
         if mode == .plan {
+            if movingWallId != nil { return nil }
+            if addingWall {
+                return wallStart == nil
+                    ? tr("Tap where the new wall starts (it snaps to wall ends)", "اضغط مكان بداية الحائط الجديد (يلتصق بأطراف الحوائط)")
+                    : tr("Tap where it ends; it squares with the plan and stops on the wall it reaches", "اضغط مكان نهايته؛ يستقيم مع المخطط ويقف عند الحائط الذي يصل إليه")
+            }
             if addingColumn { return String(localized: "Tap to place a column; near a wall it snaps to the wall") }
-            return selectedWallId == nil ? String(localized: "Tap a door, window or column to edit it; tap a wall to add a door or window") : nil
+            return selectedWallId == nil
+                ? tr("Tap a wall to move or edit it or add a door or window; tap a door, window or column to edit it",
+                     "اضغط على حائط لتحريكه أو تعديله أو إضافة باب أو شباك، أو على باب أو شباك أو عمود لتعديله")
+                : nil
         }
         switch tool {
         case .inspect: return selectedWallId == nil ? String(localized: "Tap a wall for its size or to add a measured value; tap a blue pin to see a note. Units: mm") : nil
@@ -627,6 +674,7 @@ struct ProjectDetailView: View {
             }
             Text("Scanned length \(Fmt.mm(wall.length)) · Height \(Fmt.mm(wall.height))") + Text(wall.isCurved ? String(localized: " · curved wall (approx.)") : "")
                 .font(.subheadline)
+            wallEditRow(wall)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(plan.columns.filter { $0.wallIds.contains(wall.id) }) { c in
@@ -709,6 +757,7 @@ struct ProjectDetailView: View {
     }
 
     private func handlePlanHit(_ hit: PlanHit) {
+        guard movingWallId == nil else { return }
         if addingColumn {
             switch hit {
             case .floor(let p), .wall(_, let p):
@@ -765,6 +814,7 @@ struct ProjectDetailView: View {
     }
 
     private func saveColumn(_ c: FloorPlanData.Column) {
+        pushUndo(snapshot)
         if let i = project.plan.columns.firstIndex(where: { $0.id == c.id }) {
             project.plan.columns[i] = c
         } else {
@@ -774,6 +824,7 @@ struct ProjectDetailView: View {
     }
 
     private func deleteColumn(_ id: String) {
+        pushUndo(snapshot)
         project.plan.columns.removeAll { $0.id == id }
         persist()
     }
@@ -787,6 +838,7 @@ struct ProjectDetailView: View {
     private var hasCleanupBackup: Bool { FileManager.default.fileExists(atPath: cleanupBackupURL.path) }
 
     private func cleanupWalls() {
+        pushUndo(snapshot)
         // Back up only the state before the first cleanup
         if !hasCleanupBackup, let data = try? JSONCoding.encoder.encode(project.plan) {
             try? data.write(to: cleanupBackupURL, options: .atomic)
@@ -807,6 +859,7 @@ struct ProjectDetailView: View {
     }
 
     private func saveOpening(_ o: FloorPlanData.Opening) {
+        pushUndo(snapshot)
         if let i = project.plan.openings.firstIndex(where: { $0.id == o.id }) {
             project.plan.openings[i] = o
         } else {
@@ -816,6 +869,7 @@ struct ProjectDetailView: View {
     }
 
     private func deleteOpening(_ id: String) {
+        pushUndo(snapshot)
         project.plan.openings.removeAll { $0.id == id }
         persist()
     }
@@ -873,6 +927,300 @@ struct ProjectDetailView: View {
         persist()
     }
 
+    // MARK: - Editing walls
+
+    /// Sheets and alerts of wall editing, kept out of `body` so the compiler checks them separately
+    private var wallLayer: some View {
+        Color.clear
+            .sheet(item: $editingWall) { wall in
+                WallEditor(plan: plan, wall: wall, itemCount: project.design.items.filter { $0.wallId == wall.id }.count,
+                           onSave: { change in applyWallChange(wall.id, change) },
+                           onDelete: { deleteWall(wall.id) })
+            }
+            .alert(tr("Distance from where it was", "المسافة من مكانه الأصلي"), isPresented: $showMoveInput) {
+                TextField(tr("cm, e.g. 12 or -5", "سم، مثل 12 أو -5"), text: $moveInput)
+                    .keyboardType(.numbersAndPunctuation)
+                Button(tr("Move", "حرّك")) { moveByInput() }
+                Button(tr("Cancel", "إلغاء"), role: .cancel) {}
+            } message: {
+                Text(tr("Positive moves the wall outward (the room gets bigger), negative inward.",
+                        "الموجب يحرك الحائط للخارج (الغرفة تكبر)، والسالب للداخل (الغرفة تصغر)."))
+            }
+            .onChange(of: mode) { _, _ in leaveWallTools() }
+    }
+
+    private var snapshot: PlanSnapshot { PlanSnapshot(plan: project.plan, design: project.design) }
+
+    private func pushUndo(_ s: PlanSnapshot) {
+        undoStack.append(s)
+        if undoStack.count > 30 { undoStack.removeFirst() }
+    }
+
+    private func undoPlan() {
+        guard movingWallId == nil, let last = undoStack.popLast() else { return }
+        project.plan = last.plan
+        project.design = last.design
+        selectedWallId = nil
+        persist()
+        toast = ToastMessage(text: tr("Undone", "تم التراجع"))
+    }
+
+    /// Move and edit buttons on the selected wall's card
+    private func wallEditRow(_ wall: FloorPlanData.Wall) -> some View {
+        HStack(spacing: 8) {
+            if mode == .plan {
+                Button { startMove(wall) } label: {
+                    Label(tr("Move", "تحريك"), systemImage: "arrow.left.and.right").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+            } else {
+                Button { mode = .plan } label: {
+                    Label(tr("Move in the plan", "حرّكه في المسقط"), systemImage: "square.grid.3x3").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+            }
+            Button { editingWall = wall } label: {
+                Label(tr("Length, thickness…", "الطول والسُمك…"), systemImage: "slider.horizontal.3").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+        }
+        .controlSize(.small)
+    }
+
+    private func moveCard(_ wall: FloorPlanData.Wall) -> some View {
+        let total: Double = moveDistance + (dragDistance ?? 0)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(tr("Moving wall \(wall.id)", "تحريك الحائط \(wall.id)"), systemImage: "arrow.left.and.right")
+                    .font(.headline)
+                Spacer()
+                Text(moveText(total))
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(.orange)
+            }
+            HStack(spacing: 6) {
+                ForEach([-10, -1, 1, 10], id: \.self) { cm in
+                    Button(cm > 0 ? "+\(cm)" : "\(cm)") { applyMove(moveDistance + Double(cm) / 100) }
+                        .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .environment(\.layoutDirection, .leftToRight)
+            Text(tr("cm: − inward, + outward. Or drag on the plan. Joined walls stretch with it.",
+                    "بالسنتيمتر: − للداخل و+ للخارج، أو اسحب على المخطط. الحوائط المتصلة تتمدد معه."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack {
+                Button(tr("Type distance", "اكتب المسافة")) {
+                    moveInput = ""
+                    showMoveInput = true
+                }
+                .buttonStyle(.bordered)
+                Spacer()
+                Button(tr("Cancel", "إلغاء")) { cancelMove() }
+                    .buttonStyle(.bordered)
+                Button(tr("Done", "تم")) { finishMove() }
+                    .buttonStyle(.borderedProminent)
+            }
+        }
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private func moveText(_ d: Double) -> String {
+        let cm = Int((d * 100).rounded())
+        if cm == 0 { return tr("not moved", "بدون تحريك") }
+        return cm > 0 ? tr("\(cm) cm outward", "\(cm) سم للخارج") : tr("\(-cm) cm inward", "\(-cm) سم للداخل")
+    }
+
+    /// While a wall is moved, dragging on the plan moves it
+    private var wallDragHandler: ((Vec2, Vec2, Bool) -> Void)? {
+        guard movingWallId != nil else { return nil }
+        return { (a: Vec2, b: Vec2, ended: Bool) in dragWall(a, b, ended) }
+    }
+
+    /// While a wall is drawn, taps give its start and end
+    private var wallTapHandler: ((Vec2) -> Void)? {
+        guard addingWall else { return nil }
+        return { (p: Vec2) in tapNewWall(p) }
+    }
+
+    /// The wall being moved (orange, dashed) or the start of a wall being drawn
+    private var wallGuide: PlanGuide? {
+        if let id = movingWallId, let wall = plan.wall(id) {
+            let drag: Double = dragDistance ?? 0
+            let shift: Vec2 = wall.outward * drag
+            let a: Vec2 = wall.start + shift
+            let b: Vec2 = wall.end + shift
+            return PlanGuide(segments: [(a, b)], points: [], label: moveText(moveDistance + drag), labelAt: (a + b) * 0.5)
+        }
+        if addingWall, let s = wallStart { return PlanGuide(points: [s]) }
+        return nil
+    }
+
+    private func startMove(_ wall: FloorPlanData.Wall) {
+        addingWall = false
+        wallStart = nil
+        addingColumn = false
+        moveOrigin = snapshot
+        moveDistance = 0
+        dragDistance = nil
+        movingWallId = wall.id
+        selectedWallId = nil
+    }
+
+    /// Works the move out from the plan as it was when moving started, so steps don't pile up rounding
+    private func applyMove(_ distance: Double) {
+        guard let id = movingWallId, let origin = moveOrigin else { return }
+        switch WallEdit.move(id, by: distance, plan: origin.plan, design: origin.design) {
+        case .success(let edited):
+            project.plan = edited.plan
+            project.design = edited.design
+            moveDistance = distance
+            persist()
+        case .failure(let error):
+            toast = ToastMessage(text: error.message, isError: true)
+        }
+    }
+
+    private func dragWall(_ start: Vec2, _ current: Vec2, _ ended: Bool) {
+        guard let id = movingWallId, let wall = plan.wall(id) else { return }
+        let raw: Double = (current - start).dot(wall.outward)
+        let delta: Double = (raw * 100).rounded() / 100
+        if ended {
+            dragDistance = nil
+            applyMove(moveDistance + delta)
+        } else {
+            dragDistance = delta
+        }
+    }
+
+    private func moveByInput() {
+        var digits = ""
+        for ch in moveInput {
+            if let v = ch.wholeNumberValue {
+                digits += String(v)
+            } else if ch == "-" || ch == "−" {
+                digits += "-"
+            } else if ch == "." || ch == "," || ch == "٫" {
+                digits += "."
+            }
+        }
+        guard let cm = Double(digits) else {
+            toast = ToastMessage(text: tr("Type a number of centimetres", "اكتب عدد السنتيمترات"), isError: true)
+            return
+        }
+        applyMove(cm / 100)
+    }
+
+    private func finishMove() {
+        guard let id = movingWallId else { return }
+        if let origin = moveOrigin, abs(moveDistance) > 1e-6 {
+            pushUndo(origin)
+            toast = ToastMessage(text: tr("Wall \(id) moved \(moveText(moveDistance))", "تم تحريك الحائط \(id) \(moveText(moveDistance))"))
+        }
+        movingWallId = nil
+        moveOrigin = nil
+        moveDistance = 0
+        dragDistance = nil
+        selectedWallId = id
+    }
+
+    private func cancelMove() {
+        if let origin = moveOrigin, abs(moveDistance) > 1e-6 {
+            project.plan = origin.plan
+            project.design = origin.design
+            persist()
+        }
+        let id = movingWallId
+        movingWallId = nil
+        moveOrigin = nil
+        moveDistance = 0
+        dragDistance = nil
+        selectedWallId = id
+    }
+
+    /// Leaving the floor plan keeps a move and stops drawing a wall
+    private func leaveWallTools() {
+        if movingWallId != nil { finishMove() }
+        addingWall = false
+        wallStart = nil
+    }
+
+    private func toggleAddWall() {
+        addingWall.toggle()
+        wallStart = nil
+        addingColumn = false
+        selectedWallId = nil
+    }
+
+    private func tapNewWall(_ p: Vec2) {
+        guard let start = wallStart else {
+            wallStart = WallEdit.snapStart(p, in: plan)
+            return
+        }
+        let end: Vec2 = WallEdit.snapEnd(from: start, tapped: p, in: plan)
+        switch WallEdit.add(from: start, to: end, plan: plan, design: project.design) {
+        case .success(let added):
+            pushUndo(snapshot)
+            project.plan = added.0.plan
+            project.design = added.0.design
+            persist()
+            addingWall = false
+            wallStart = nil
+            selectedWallId = added.1
+            let length: Double = (end - start).length
+            toast = ToastMessage(text: tr("Wall \(added.1) added · \(Fmt.mm(length)) mm", "تمت إضافة الحائط \(added.1) · \(Fmt.mm(length)) مم"))
+        case .failure(let error):
+            wallStart = nil
+            toast = ToastMessage(text: error.message, isError: true)
+        }
+    }
+
+    private func applyWallChange(_ id: String, _ change: WallChange) {
+        let before = snapshot
+        var p = project.plan
+        var d = project.design
+        if change.thickness != nil || change.height != nil {
+            switch WallEdit.setSize(id, thickness: change.thickness, height: change.height, plan: p, design: d) {
+            case .success(let edited):
+                p = edited.plan
+                d = edited.design
+            case .failure(let error):
+                toast = ToastMessage(text: error.message, isError: true)
+                return
+            }
+        }
+        if let length = change.length {
+            switch WallEdit.setLength(id, to: length, moving: change.movingEnd, plan: p, design: d) {
+            case .success(let edited):
+                p = edited.plan
+                d = edited.design
+            case .failure(let error):
+                toast = ToastMessage(text: error.message, isError: true)
+                return
+            }
+        }
+        guard p != project.plan || d != project.design else { return }
+        pushUndo(before)
+        project.plan = p
+        project.design = d
+        persist()
+        selectedWallId = id
+        toast = ToastMessage(text: tr("Wall \(id) saved", "تم حفظ الحائط \(id)"))
+    }
+
+    private func deleteWall(_ id: String) {
+        guard case .success(let removal) = WallEdit.delete(id, plan: project.plan, design: project.design) else { return }
+        pushUndo(snapshot)
+        project.plan = removal.plan
+        project.design = removal.design
+        persist()
+        selectedWallId = nil
+        toast = ToastMessage(text: tr("Wall \(id) deleted · doors and windows: \(removal.openings) · elements: \(removal.items)",
+                                      "تم حذف الحائط \(id) · أبواب وشبابيك: \(removal.openings) · عناصر: \(removal.items)"))
+    }
+
     private func renameRoom() {
         let name = renameText.trimmingCharacters(in: .whitespaces)
         guard let id = renamingRoomId, !name.isEmpty,
@@ -881,4 +1229,10 @@ struct ProjectDetailView: View {
         renamingRoomId = nil
         persist()
     }
+}
+
+/// The plan and elements before an edit, for Undo
+private struct PlanSnapshot {
+    var plan: FloorPlanData
+    var design: TradeDesign
 }
