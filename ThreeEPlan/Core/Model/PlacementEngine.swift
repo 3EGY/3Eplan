@@ -11,6 +11,7 @@ enum PlacementQuestion: Equatable {
 enum PlacementError: Error, Equatable {
     case insideOpening(String)
     case wallMissing
+    case noRoom
 
     var message: String {
         switch self {
@@ -19,6 +20,8 @@ enum PlacementError: Error, Equatable {
                       "هذا الموضع داخل \(name). اختر نقطة أخرى على الحائط.")
         case .wallMissing:
             return tr("The wall was not found.", "لم يتم العثور على الحائط.")
+        case .noRoom:
+            return tr("There is no room beside it on this wall.", "لا توجد مساحة بجانبه على هذا الحائط.")
         }
     }
 }
@@ -308,5 +311,145 @@ enum PlacementEngine {
             design.items[i].position.y = p.y
             design.items[i].position.z = min(design.items[i].position.z, wall.height)
         }
+    }
+}
+
+// MARK: - Copying elements
+
+/// Where copies go: a point along a wall (wall elements) or a point on the plan (floor and ceiling elements).
+enum CopyTarget: Equatable {
+    case wall(String, at: Double)
+    case point(Vec2)
+}
+
+extension PlacementEngine {
+    /// The element and every element sharing its plate, the element itself first.
+    static func plate(of item: PlanItem, in design: TradeDesign) -> [PlanItem] {
+        guard let group = item.groupId else { return [item] }
+        let mates: [PlanItem] = design.items.filter { (other: PlanItem) -> Bool in
+            other.groupId == group && other.id != item.id
+        }
+        return [item] + mates
+    }
+
+    /// Copies an element, with the rest of its plate, to a new place. Wall elements keep their heights and their
+    /// order on the plate as seen from inside the room; floor and ceiling elements keep their rotation and size.
+    /// Every copy gets a new code. The design changes only when every copy fits.
+    static func copy(_ sourceId: UUID, to target: CopyTarget, design: inout TradeDesign, plan: FloorPlanData,
+                     settings: TradeSettings) -> Result<[PlanItem], PlacementError> {
+        guard let source = design.item(sourceId) else { return .failure(.wallMissing) }
+        let members: [PlanItem] = plate(of: source, in: design)
+        let newGroup: UUID? = members.count > 1 ? UUID() : nil
+        var working: TradeDesign = design
+        var copies: [PlanItem] = []
+
+        if source.catalog.mount == .wall {
+            guard case .wall(let wallId, at: let at) = target, let dst = plan.wall(wallId) else { return .failure(.wallMissing) }
+            let srcWall: FloorPlanData.Wall = source.wallId.flatMap { plan.wall($0) } ?? dst
+            let srcSign: Double = rightSign(srcWall)
+            let dstSign: Double = rightSign(dst)
+            let srcAt: Double = offset(of: source.position.xy, on: srcWall)
+            for member in members {
+                let memberAt: Double = offset(of: member.position.xy, on: srcWall)
+                let rel: Double = (memberAt - srcAt) * srcSign
+                let half: Double = member.resolvedSize.x / 2
+                let wanted: Double = at + rel * dstSign
+                let x: Double = clampOffset(wanted, wall: dst, halfWidth: half)
+                let z: Double = min(member.position.z, dst.height)
+                if member.status == .proposed, settings.electrical.avoidOpenings,
+                   let o = opening(containing: x, height: z, halfWidth: half, wall: dst, plan: plan) {
+                    return .failure(.insideOpening(o.kind == .window ? tr("a window", "شباك") : tr("a door", "باب")))
+                }
+                let p: Vec2 = point(on: dst, offset: x)
+                var twin: PlanItem = member
+                twin.id = UUID()
+                twin.code = working.newCode(for: member.trade)
+                twin.position = Vec3(p.x, p.y, z)
+                twin.wallId = dst.id
+                twin.roomId = roomId(for: dst)
+                twin.groupId = newGroup
+                twin.autoAdjusted = false
+                twin.source = "copy"
+                working.put(twin)
+                copies.append(twin)
+            }
+        } else {
+            let anchor: Vec2
+            switch target {
+            case .point(let p):
+                anchor = p
+            case .wall(let wallId, at: let at):
+                guard let w = plan.wall(wallId) else { return .failure(.wallMissing) }
+                anchor = point(on: w, offset: at)
+            }
+            let start: Vec2 = source.position.xy
+            let delta: Vec2 = anchor - start
+            for member in members {
+                let p: Vec2 = member.position.xy + delta
+                let onCeiling: Bool = member.catalog.mount == .ceiling
+                let z: Double = onCeiling ? ceilingHeight(at: p, plan: plan) : member.position.z
+                var twin: PlanItem = member
+                twin.id = UUID()
+                twin.code = working.newCode(for: member.trade)
+                twin.position = Vec3(p.x, p.y, z)
+                twin.wallId = nil
+                twin.roomId = roomId(at: p, plan: plan)
+                twin.groupId = newGroup
+                twin.autoAdjusted = false
+                twin.source = "copy"
+                working.put(twin)
+                copies.append(twin)
+            }
+        }
+        design = working
+        return .success(copies)
+    }
+
+    /// A copy of the element (and its plate) right beside it: on a wall to the right when there is room,
+    /// otherwise to the left; on the floor or ceiling one width further along its own direction.
+    static func duplicate(_ sourceId: UUID, design: inout TradeDesign, plan: FloorPlanData, settings: TradeSettings,
+                          gap: Double = 0.1) -> Result<[PlanItem], PlacementError> {
+        guard let source = design.item(sourceId) else { return .failure(.wallMissing) }
+        guard source.catalog.mount == .wall else {
+            let angle: Double = source.rotation * Double.pi / 180
+            let step: Double = source.resolvedSize.x + gap
+            let shift: Vec2 = Vec2(cos(angle) * step, sin(angle) * step)
+            let target: Vec2 = source.position.xy + shift
+            return copy(sourceId, to: .point(target), design: &design, plan: plan, settings: settings)
+        }
+        guard let wallId = source.wallId, let wall = plan.wall(wallId) else { return .failure(.wallMissing) }
+        let members: [PlanItem] = plate(of: source, in: design)
+        let sign: Double = rightSign(wall)
+        let srcAt: Double = offset(of: source.position.xy, on: wall)
+        let length: Double = wallLength(wall)
+        // Positions on the plate in "to the right" units, and the plate's extent
+        let rels: [Double] = members.map { (m: PlanItem) -> Double in
+            let mAt: Double = offset(of: m.position.xy, on: wall)
+            return (mAt - srcAt) * sign
+        }
+        var lo: Double = 0
+        var hi: Double = 0
+        for (i, m) in members.enumerated() {
+            let half: Double = m.resolvedSize.x / 2
+            lo = Swift.min(lo, rels[i] - half)
+            hi = Swift.max(hi, rels[i] + half)
+        }
+        let shift: Double = hi - lo + gap
+        var lastError: PlacementError = .noRoom
+        for side in [1.0, -1.0] {
+            let at: Double = srcAt + sign * side * shift
+            var fits = true
+            for (i, m) in members.enumerated() {
+                let half: Double = m.resolvedSize.x / 2
+                let x: Double = at + rels[i] * sign
+                if x < half - 0.001 || x > length - half + 0.001 { fits = false }
+            }
+            guard fits else { continue }
+            switch copy(sourceId, to: .wall(wall.id, at: at), design: &design, plan: plan, settings: settings) {
+            case .success(let made): return .success(made)
+            case .failure(let error): lastError = error
+            }
+        }
+        return .failure(lastError)
     }
 }

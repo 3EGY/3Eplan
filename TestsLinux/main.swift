@@ -106,6 +106,42 @@ if case .failure(.insideOpening) = PlacementEngine.finalize(draft, design: desig
 check(PlacementEngine.lightGrid(room: plan.rooms[0], rows: 2, columns: 3, angle: 0).count == 6, "light grid 2 × 3")
 print("PASS placement rules")
 
+// MARK: - Copying elements
+var copyDesign = design
+let w3 = plan.wall("W3")!
+check(PlacementEngine.rightSign(w3) == -1, "facing the north wall from inside, right is +x")
+let plateCopies = try PlacementEngine.copy(sw.id, to: .wall("W3", at: 2.0), design: &copyDesign, plan: plan, settings: settings).get()
+check(plateCopies.count == 2, "the whole plate is copied: \(plateCopies.count)")
+let swCopy = plateCopies[0], soCopy = plateCopies[1]
+check(close(swCopy.position.x, 2.0) && close(swCopy.position.y, 3.0) && close(swCopy.position.z, sw.position.z), "switch copy on W3: \(swCopy.position)")
+check(close(soCopy.position.x, 1.85) && close(soCopy.position.z, socket.position.z), "socket stays on the left of the switch: \(soCopy.position)")
+check(swCopy.groupId != nil && swCopy.groupId == soCopy.groupId && swCopy.groupId != socket.groupId, "copies share a new plate")
+check(swCopy.wallId == "W3" && swCopy.roomId == "R1" && swCopy.source == "copy" && swCopy.id != sw.id, "copy is a new element on W3")
+check(copyDesign.items.count == design.items.count + 2, "two new elements")
+check(Set(copyDesign.items.map(\.code)).count == copyDesign.items.count, "every copy has a new code")
+check(design.item(sw.id)?.groupId == socket.groupId && copyDesign.item(sw.id) == design.item(sw.id), "the original plate is untouched")
+
+let beforeRefused = copyDesign
+if case .failure(.insideOpening) = PlacementEngine.copy(sw.id, to: .wall("W1", at: 2.0), design: &copyDesign, plan: plan, settings: settings) {} else { check(false, "copy into the door refused") }
+check(copyDesign == beforeRefused, "a refused copy changes nothing")
+if case .failure(.wallMissing) = PlacementEngine.copy(sw.id, to: .point(Vec2(1, 1)), design: &copyDesign, plan: plan, settings: settings) {} else { check(false, "wall element needs a wall") }
+
+let beside = try PlacementEngine.duplicate(swCopy.id, design: &copyDesign, plan: plan, settings: settings).get()
+check(beside.count == 2 && beside.allSatisfy { $0.wallId == "W3" }, "duplicate keeps the plate on the same wall")
+check(close(beside[0].position.x, 2.33) && close(beside[1].position.x, 2.18), "duplicate goes to the right with a 10 cm gap: \(beside.map(\.position.x))")
+
+var sofa = PlacementEngine.makeFreeItem(typeId: "fu.sofa", status: .existing, at: Vec2(1, 1), design: copyDesign, plan: plan)
+sofa.rotation = 30
+copyDesign.put(sofa)
+let sofaCopy = try PlacementEngine.copy(sofa.id, to: .point(Vec2(3, 2)), design: &copyDesign, plan: plan, settings: settings).get()
+check(sofaCopy.count == 1 && close(sofaCopy[0].position.x, 3) && close(sofaCopy[0].position.y, 2), "floor copy at the tapped point")
+check(close(sofaCopy[0].rotation, 30) && sofaCopy[0].roomId == "R1" && sofaCopy[0].code != sofa.code, "floor copy keeps its rotation")
+let lamp = PlacementEngine.makeFreeItem(typeId: "el.lceil", status: .proposed, at: Vec2(1, 1), design: copyDesign, plan: plan)
+copyDesign.put(lamp)
+let lampCopy = try PlacementEngine.copy(lamp.id, to: .point(Vec2(3, 1)), design: &copyDesign, plan: plan, settings: settings).get()
+check(close(lampCopy[0].position.z, 2.7), "ceiling copy at the ceiling")
+print("PASS copying")
+
 // MARK: - Routes
 var d = TradeDesign()
 let a = PlanItem(code: d.newCode(for: .electrical), typeId: "el.db", position: Vec3(0, 0, 1)); d.put(a)

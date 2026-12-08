@@ -26,6 +26,7 @@ struct TradeEditor: View {
     @State private var layers = Set(SystemLayer.allCases)
     @State private var selectedId: UUID?
     @State private var movingId: UUID?
+    @State private var copyingId: UUID?
     @State private var routeLayer: SystemLayer = .power
     @State private var routeStart: UUID?
     @State private var waypoints: [Vec2] = []
@@ -97,18 +98,19 @@ struct TradeEditor: View {
             VStack(spacing: 0) {
                 TradeBar(selection: $trade, counts: counts, compact: true).padding(.vertical, 6)
                 if trade.placesItems { toolHeader } else { finishesHeader }
-                TradeCanvas(plan: plan, design: design, focus: trade, layers: layers, selectedId: selectedId ?? movingId,
+                TradeCanvas(plan: plan, design: design, focus: trade, layers: layers, selectedId: selectedId ?? movingId ?? copyingId,
                             draft: draftPath, draftLayer: routeLayer, gridStep: gridStep, onTap: handleTap)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .overlay(alignment: .bottom) {
-                        if let item = selected, movingId == nil {
+                        if let item = selected, movingId == nil, copyingId == nil {
                             ItemInspectorCard(item: item, plan: plan,
                                               onEdit: { editingItem = item },
                                               onMove: { movingId = item.id; toast = ToastMessage(text: tr("Tap the new position", "اضغط على المكان الجديد")) },
                                               onRotate: item.catalog.mount == .floor ? { rotate(item) } : nil,
                                               onWall: wallAction(for: item),
                                               onDelete: { confirmDelete = true },
-                                              onClose: { selectedId = nil })
+                                              onClose: { selectedId = nil },
+                                              onCopy: { startCopy(item) })
                                 .padding(10)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -135,7 +137,7 @@ struct TradeEditor: View {
                 if let layer = SystemLayer.routable(for: t).first { routeLayer = layer }
                 if !modes.contains(mode) { mode = .add }
             }
-            .onChange(of: mode) { _, _ in clearTransient() }
+            .onChange(of: mode) { _, _ in copyingId = nil; clearTransient() }
             .sheet(item: $editingItem) { item in
                 ItemForm(plan: plan, design: design, settings: settings, item: item,
                          onSave: { value in update(value); editingItem = nil },
@@ -193,6 +195,8 @@ struct TradeEditor: View {
                     Spacer()
                     Button(tr("Cancel", "إلغاء")) { movingId = nil }
                 }.padding(.horizontal)
+            } else if let id = copyingId, let item = design.item(id) {
+                copyHeader(item)
             } else {
                 switch mode {
                 case .add:
@@ -335,6 +339,7 @@ struct TradeEditor: View {
 
     private func handleTap(_ p: Vec2, _ tolerance: Double) {
         if let id = movingId, let item = design.item(id) { move(item, to: p, tolerance: tolerance); return }
+        if let id = copyingId, let item = design.item(id) { paste(item, at: p, tolerance: tolerance); return }
         guard trade.placesItems else {
             if let room = plan.rooms.first(where: { Geo.pointInPolygon(p, $0.floorPolygon) }) { finishRoom = room }
             else { toast = ToastMessage(text: tr("Tap inside a room", "اضغط داخل إحدى الغرف"), isError: true) }
@@ -451,6 +456,61 @@ struct TradeEditor: View {
         toast = ToastMessage(text: tr("\(moved.code) moved", "تم نقل \(moved.code)"))
     }
 
+    // MARK: - Copying
+
+    private func copyHeader(_ item: PlanItem) -> some View {
+        let count = PlacementEngine.plate(of: item, in: design).count
+        let whereText = item.catalog.mount == .wall ? tr("on any wall", "على أي حائط") : tr("inside any room", "داخل أي غرفة")
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(tr("Copy \(item.code): tap \(whereText) for each copy", "نسخ \(item.code): اضغط \(whereText) لكل نسخة"),
+                      systemImage: "doc.on.doc")
+                    .font(.subheadline)
+                Spacer()
+                Button(tr("Done", "تم")) { copyingId = nil }.buttonStyle(.borderedProminent)
+            }
+            if count > 1 {
+                Text(tr("The whole plate is copied (\(count) elements), same heights and order",
+                        "يتم نسخ الوش كاملًا (\(count) عناصر) بنفس الارتفاعات والترتيب"))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }.padding(.horizontal)
+    }
+
+    private func startCopy(_ item: PlanItem) {
+        movingId = nil
+        withAnimation { selectedId = nil; copyingId = item.id }
+        toast = ToastMessage(text: tr("Tap where the copy goes. Repeat for more copies, then tap Done.",
+                                      "اضغط مكان النسخة. كرر لعمل نسخ أكثر ثم اضغط تم."))
+    }
+
+    /// One copy of the element (and its plate) at the tapped point; each copy is one undo step.
+    private func paste(_ item: PlanItem, at p: Vec2, tolerance: Double) {
+        let target: CopyTarget
+        if item.catalog.mount == .wall {
+            guard let wall = PlanGeometry.nearestWall(p, in: plan.walls, tolerance: max(tolerance * 3, 0.6)) else {
+                toast = ToastMessage(text: tr("Tap close to a wall", "اضغط قريبًا من الحائط"), isError: true); return
+            }
+            var x = PlacementEngine.offset(of: p, on: wall)
+            if gridStep > 0 { x = (x / gridStep).rounded() * gridStep }
+            target = .wall(wall.id, at: x)
+        } else {
+            guard inside(p) || plan.rooms.isEmpty else {
+                toast = ToastMessage(text: tr("Tap inside a room", "اضغط داخل إحدى الغرف"), isError: true); return
+            }
+            target = .point(snapped(p))
+        }
+        var d = design
+        switch PlacementEngine.copy(item.id, to: target, design: &d, plan: plan, settings: settings) {
+        case .success(let made):
+            design = d
+            let codes = made.map(\.code).joined(separator: " + ")
+            toast = ToastMessage(text: tr("Copied: \(codes)", "تم النسخ: \(codes)"))
+        case .failure(let error):
+            toast = ToastMessage(text: error.message, isError: true)
+        }
+    }
+
     private func wallAction(for item: PlanItem) -> (() -> Void)? {
         guard let id = item.wallId, let wall = plan.wall(id) else { return nil }
         return { elevationWall = wall }
@@ -558,6 +618,8 @@ struct TradeEditor: View {
     private func clearTransient() {
         clearRoute()
         movingId = nil
+        // Copying survives undo and redo while its element is still there
+        if let id = copyingId, design.item(id)?.trade != trade { copyingId = nil }
         if let id = selectedId, design.item(id)?.trade != trade { selectedId = nil }
     }
 
@@ -580,6 +642,7 @@ struct ItemInspectorCard: View {
     let onWall: (() -> Void)?
     let onDelete: () -> Void
     let onClose: () -> Void
+    var onCopy: (() -> Void)? = nil
 
     private var detail: String {
         var parts: [String] = []
@@ -613,6 +676,7 @@ struct ItemInspectorCard: View {
             HStack(spacing: 8) {
                 action(tr("Edit", "تعديل"), "slider.horizontal.3", onEdit)
                 action(tr("Move", "نقل"), "arrow.up.and.down.and.arrow.left.and.right", onMove)
+                if let onCopy { action(tr("Copy", "نسخ"), "doc.on.doc", onCopy) }
                 if let onRotate { action(tr("Rotate", "تدوير"), "rotate.right", onRotate) }
                 if let onWall { action(tr("Wall", "الحائط"), "rectangle.split.3x1", onWall) }
                 action(tr("Delete", "حذف"), "trash", onDelete, role: .destructive)

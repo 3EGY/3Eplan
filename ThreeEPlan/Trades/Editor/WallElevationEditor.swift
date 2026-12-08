@@ -294,6 +294,8 @@ struct WallElevationEditor: View {
                 TradeBadge(text: item.status.title, color: item.color)
                 Spacer()
                 Button { editingItem = item } label: { Image(systemName: "slider.horizontal.3") }
+                Button { duplicate(item) } label: { Image(systemName: "plus.square.on.square") }
+                    .accessibilityLabel(tr("Duplicate beside", "نسخة بجانبه"))
                 Button(role: .destructive) { design.removeItem(item.id); selectedId = nil } label: { Image(systemName: "trash") }
             }
             HStack(spacing: 6) {
@@ -311,6 +313,20 @@ struct WallElevationEditor: View {
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal)
         .environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// A copy of the element (and its plate) beside it on this wall: right when there is room, otherwise left.
+    private func duplicate(_ item: PlanItem) {
+        var d = design
+        switch PlacementEngine.duplicate(item.id, design: &d, plan: plan, settings: settings) {
+        case .success(let made):
+            design = d
+            selectedId = made.first?.id
+            let codes = made.map(\.code).joined(separator: " + ")
+            toast = ToastMessage(text: tr("Copied beside it: \(codes)", "تم النسخ بجانبه: \(codes)"))
+        case .failure(let error):
+            toast = ToastMessage(text: error.message, isError: true)
+        }
     }
 
     private func nudge(_ icon: String, action: @escaping () -> Void) -> some View {
