@@ -277,10 +277,16 @@ extension PlanDrawing {
                 let hingeLeft = (o.hinge ?? .left) == .left
                 let left = w.leftDirection
                 let center = (p0 + p1) * 0.5
-                let hingeP = center + left * (hingeLeft ? o.width / 2 : -o.width / 2)
-                let across = left * (hingeLeft ? -1.0 : 1.0)
-                let pts = (0...4).map { i in
-                    hingeP + across * (o.width * 0.5 * Double(i) / 4) - w.outward * (i % 2 == 1 ? o.width * 0.12 : 0)
+                let halfWidth: Double = o.width * 0.5
+                let hingeOffset: Double = hingeLeft ? halfWidth : -halfWidth
+                let hingeP: Vec2 = center + left * hingeOffset
+                let across: Vec2 = left * (hingeLeft ? -1.0 : 1.0)
+                let pts: [Vec2] = (0...4).map { (i: Int) -> Vec2 in
+                    let step: Double = halfWidth * Double(i) / 4.0
+                    let foldDepth: Double = (i % 2 == 1) ? (o.width * 0.12) : 0.0
+                    let alongPoint: Vec2 = hingeP + across * step
+                    let depthOffset: Vec2 = w.outward * foldDepth
+                    return alongPoint - depthOffset
                 }
                 add(layer, .polyline(pts, closed: false, filled: false))
             case (.door, _):
@@ -423,3 +429,6 @@ extension PlanDrawing {
         }
     }
 }
+```[cite: 1]
+
+احفظ الملف ثم ارفعه إلى GitHub (`Commit & Push`) وسيعيد GitHub Actions البناء تلقائيًا.
