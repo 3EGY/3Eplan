@@ -450,4 +450,51 @@ guard case .success(let removal) = WallEdit.delete("W2", plan: wallPlan, design:
 check(removal.plan.walls.count == 3 && removal.openings == 1 && removal.items == 1 && removal.design.items.isEmpty,
       "wall deleted with what is on it")
 print("PASS editing walls")
+
+// MARK: - Project files (.3EQTO): ZIP written and read by the app itself
+check(CRC32.checksum(Data("123456789".utf8)) == 0xCBF4_3926, "CRC-32 check value")
+let fixedDeflate: [UInt8] = [51, 118, 45, 200, 73, 204, 83, 48, 70, 166, 20, 1]
+let fixedOut = try! Inflate.decompress(Data(fixedDeflate), expectedSize: 21)
+check(String(decoding: fixedOut, as: UTF8.self) == "3Eplan 3Eplan 3Eplan!", "deflate with fixed codes")
+var longText = ""
+for i in 1..<120 {
+    let number = String(format: "%02d", i)
+    longText += "Wall W" + number + " length \(i * 137 % 5000) mm, thickness 120 mm; "
+}
+let dynamicOut = try! Inflate.decompress(Data(base64Encoded: "hdhNalxBDATgq7wDZNH6l8hBvA7GxCG2N/b9yYMwUmeR6u0gGJhvutVVTz/e3q6nRdfby8fPr9eLJK7392/X1+uv598fL5+fF/G6P/l+Pf2d5Mckh+JJeUwqEZ7Ux6Rp4kl7THoanvTHZDLjyXhMlhWezP6VVjkerR5lEThKa/vtFx4dJlvYidqJXDEUNRRFYilqKSrCVNRUvAxbUVsxFcaixmJhrEWtxepYi1qLfWEtXtv/H2txa3EG1uLWkkVYi1tLyLAWt5ZwYi1uLVHGWtxaYo61uLXEC2txa0kK1uLWkgqsJWu7g7CWtJayYi1pLZXEWjKXoDHWktZSN6wlraVRWEtaS0uwlrSWYyuZk7UwlQyVYikdqcRQ2lBO2EnbKQwzaTNlYSWdG3AxVtJWInKspD47YGElbSVSwU46+8oCQ+nsqyAsZbOv0jCVzb6qxFY27wpijGWNxexYy3TWRWEtm31lgrVs9pUH1rLZV7mwls2pKsVaNsdqJdbyNTuAsZa3lohhLZ99pYW1fPaVC9by2VfhWMtnX9XCWj434FKs5THrIrCW5+wAwlreWqqGtWJuQSusFbOvgrFWzL5Kx1oxb0E8N9egYKmYcxUYKgaKsFPEBAbMFDmBAStFTWDASNlI5dgoaQsM2Ch5CwzYKGULDJgpdQsM2CltCwwYKn0LDFgqYwsMmCq3V4Vhq6wtMGCsmve6CNYq2gID1ireAgPWKtkCA9Yq3QID1irbAgPWKt8CA9aq2AID1qrcAgPWqtoCwykLz7qKdQjDU1rckeGQhqe2uDPDIQ7/U1wc8vBUF3dqOATiKS/u2HBIxFNf3LnhEImnwLiDwyETT4VxJ4dDKJ4O444OB7cpMY4VxpyyU4VB2yvjYDYdhp4qjOkw/FRhTIcRpwpjOow8VRjTYdx/y4PXlBj3Nxy8psW4Q8T/vP4A")!, expectedSize: longText.utf8.count)
+check(dynamicOut == Data(longText.utf8) && CRC32.checksum(dynamicOut) == 962_221_446, "deflate with dynamic codes")
+// A ZIP made by another program: compressed, the project inside a folder, Mac leftovers skipped
+let foreignZip = try! ZipArchive.read(Data(base64Encoded: "UEsDBBQAAAAIAAe3iF3E3XjfCgAAAAgAAAASAAAAVmlsbGEvcHJvamVjdC5qc29uq1aqULJSMKwFAFBLAwQUAAAACAAHt4hdVzdihQsAAAAjAAAAEgAAAFZpbGxhL3Bob3Rvcy9hLnR4dMtIzcnJV8jARwIAUEsDBBQAAAAIAAe3iF05nPsGBgAAAAQAAAAWAAAAX19NQUNPU1gvVmlsbGEvLl9hLnR4dMsqzcsGAFBLAQIUABQAAAAIAAe3iF3E3XjfCgAAAAgAAAASAAAAAAAAAAAAAACAAQAAAABWaWxsYS9wcm9qZWN0Lmpzb25QSwECFAAUAAAACAAHt4hdVzdihQsAAAAjAAAAEgAAAAAAAAAAAAAAgAE6AAAAVmlsbGEvcGhvdG9zL2EudHh0UEsBAhQAFAAAAAgAB7eIXTmc+wYGAAAABAAAABYAAAAAAAAAAAAAAIABdQAAAF9fTUFDT1NYL1ZpbGxhLy5fYS50eHRQSwUGAAAAAAMAAwDEAAAArwAAAAAA")!)
+check(foreignZip.map(\.path) == ["Villa/project.json", "Villa/photos/a.txt"], "foreign zip entries: \(foreignZip.map(\.path))")
+check(String(decoding: foreignZip[1].data, as: UTF8.self) == "hello hello hello hello hello hello", "foreign zip content")
+let zipEntries = [ZipArchive.Entry("a.txt", Data("abc".utf8)), ZipArchive.Entry("photos/صورة.jpg", Data(repeating: 7, count: 1000)),
+                  ZipArchive.Entry("empty.txt", Data())]
+let zipData = try! ZipArchive.make(zipEntries, date: Date(timeIntervalSince1970: 1_700_000_000))
+check(try! ZipArchive.read(zipData) == zipEntries, "zip round trip")
+check((try? ZipArchive.make([ZipArchive.Entry("../outside.txt", Data())])) == nil, "paths may not leave the folder")
+check((try? ZipArchive.safePath("/abs/./x.json")) == "abs/x.json", "absolute paths are made relative")
+check((try? ZipArchive.read(Data("not a zip at all, only some text".utf8))) == nil, "text is not a zip")
+// The project and every file of its folder in one file
+var packaged = Project(id: UUID(), name: "Villa 1", createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                       updatedAt: Date(timeIntervalSince1970: 1_700_000_600), plan: testPlan())
+packaged.spatial = SpatialAnchor(floorY: -1.2, worldMapFile: "worldmap.arexperience")
+let packageFiles = [ZipArchive.Entry("photos/IMG_1.jpg", Data(repeating: 1, count: 500)),
+                    ZipArchive.Entry("worldmap.arexperience", Data([1, 2, 3]))]
+let packageData = try! ProjectPackage.make(packaged, files: packageFiles, appVersion: "0.10.0",
+                                           exportedAt: Date(timeIntervalSince1970: 1_700_001_000))
+let reopened = try! ProjectPackage.open(packageData)
+check(reopened.project == packaged, "the project comes back as it was")
+check(reopened.manifest?.format == "3EQTO" && reopened.manifest?.projectName == "Villa 1" && reopened.manifest?.walls == 4
+      && reopened.manifest?.files == ["project.json", "photos/IMG_1.jpg", "worldmap.arexperience"], "manifest")
+check(reopened.files == packageFiles, "photos and room map come back")
+let byHand = try! ZipArchive.make([ZipArchive.Entry("Villa 1/project.json", try! JSONCoding.encoder.encode(packaged)),
+                                   ZipArchive.Entry("Villa 1/photos/IMG_1.jpg", Data([9]))])
+let handOpened = try! ProjectPackage.open(byHand)
+check(handOpened.project.id == packaged.id && handOpened.manifest == nil && handOpened.files.map(\.path) == ["photos/IMG_1.jpg"],
+      "a project folder zipped by hand opens too")
+check((try? ProjectPackage.open(zipData)) == nil, "a zip without a project is refused")
+check(ProjectPackage.fileName("Villa: 1") == "Villa- 1.3EQTO", "file name from the project name")
+check(FileNaming.unique("Villa", taken: ["villa", "Villa (2)"]) == "Villa (3)" && FileNaming.unique("Flat", taken: ["Villa"]) == "Flat",
+      "free folder names")
+print("PASS project files")
 print("ALL PASS")

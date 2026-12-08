@@ -13,8 +13,8 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.9.0"
-    CURRENT_PROJECT_VERSION: "11"
+    MARKETING_VERSION: "0.10.0"
+    CURRENT_PROJECT_VERSION: "12"
 targets:
   ThreeEPlan:
     type: application
@@ -42,6 +42,18 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UIRequiredDeviceCapabilities: [arkit]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: 3EQTO project
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [com.essam.3E.plan.project]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: com.essam.3E.plan.project
+            UTTypeDescription: 3EQTO project
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [3eqto, 3EQTO]
+              public.mime-type: [application/x-3eqto]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.essam.3E.plan

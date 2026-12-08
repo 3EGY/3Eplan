@@ -4,7 +4,7 @@
 
 هذا المستودع هو **المشروع الموحّد**. يجمع أفضل ما في 3Eplan وتطبيق 3EQTO (النسختين). الخطة الكاملة ومراحلها في [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md).
 
-## الحالة الحالية (الإصدار 0.9: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط)
+## الحالة الحالية (الإصدار 0.10: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع)
 
 موجود الآن:
 - مسح غرف متعددة في جلسة واحدة ودمجها تلقائيًا (Apple RoomPlan + `StructureBuilder`). الأثاث والأدوات الصحية التي يتعرف عليها المسح تُسجَّل عناصرَ قائمة.
@@ -20,6 +20,9 @@
 - **الإعدادات** لكل تخصص: الارتفاعات القياسية، وقاعدة الباب، والبريزة والمفتاح، والمواسير، والدهان.
 - تنظيف الحوائط، واكتشاف الأعمدة، وتعديل الأبواب والشبابيك، والملاحظات، والقياسات، وصور الموقع.
 - **مركز التصدير** (من 3EQTO): ملف PDF بالطبقات (طبقات حقيقية تُظهر وتُخفى في قارئ PDF، وصفحة لكل تخصص، وفهرس للطبقات)، وملف DXF لأوتوكاد 2007 بالمليمتر بالطبقات نفسها، وصورة PNG، وحصر Excel، وقوائم CSV، والحزمة الكاملة ZIP (مع نموذج OBJ/USDA/GLB وscene.json وسكربت Blender). يُطبع داخل كل ملف اسم البرنامج 3Eplan واسم المشروع وتاريخ الإنشاء وتاريخ ووقت التصدير، ويُسمّى الملف باسم المشروع كما هو مسجّل.
+
+- **مجلد التطبيق في «الملفات»**: كل ما يحفظه التطبيق في «الملفات › على الـ iPhone › 3Eplan»: `Projects` (مجلد لكل مشروع باسمه، فيه `project.json` والصور والمسح الأصلي والخريطة المكانية)، و`Exports` (نسخة من كل ملف تصدّره، في مجلد باسم المشروع)، و`Unfinished Scans` (المسح الذي لم يكتمل). زر «اعرضها في الملفات» يفتح المجلد مباشرة.
+- **ملف المشروع `.3EQTO`**: المشروع كاملًا بكل تفاصيله في ملف واحد مضغوط (ZIP): المخطط والعناصر والصور والمسح الأصلي والخريطة المكانية والنسخ الاحتياطية، مع `manifest.json` يصف المشروع. يُصدَّر من مركز التصدير أو بالسحب على المشروع في القائمة، ويُفتح بالضغط عليه في «الملفات» أو بـ AirDrop أو من زر الاستيراد. لو كان المشروع موجودًا على الجهاز تختار «استبدله» أو «احتفظ بالاثنين».
 
 الواجهة بالعربية والإنجليزية.
 
@@ -69,7 +72,8 @@ open ThreeEPlan.xcodeproj
 | `ThreeEPlan/Editor` | العرض 3D، المخطط 2D، نوافذ تعديل الأبواب والأعمدة والملاحظات |
 | `ThreeEPlan/Trades` | التخصصات: المحرر، واجهة الحائط، الكاميرا، الحصر، الإعدادات |
 | `ThreeEPlan/Export` | كل صيغ التصدير |
-| `ThreeEPlan/Storage` | حفظ المشاريع على الجهاز |
+| `ThreeEPlan/Core/Files` | ملفات ZIP (كتابة وقراءة بدون مكتبات) وملف المشروع `.3EQTO` |
+| `ThreeEPlan/Storage` | حفظ المشاريع في مجلد التطبيق، وفتح الملفات من التطبيقات الأخرى |
 | `ThreeEPlan/Views` | الشاشات الرئيسية |
 | `ThreeEPlan/Resources` | سكربت Blender ودليل التصدير للذكاء الاصطناعي |
 | `ThreeEPlanTests`, `TestsLinux` | الاختبارات |
@@ -92,6 +96,7 @@ open ThreeEPlan.xcodeproj
 - **Build on GitHub:** every push to `main` or a `phase-*` branch runs [Build and test](.github/workflows/ios.yml). It runs the Linux core tests, builds the app, uploads `3Eplan-unsigned.ipa` and runs the XCTest suite on a simulator.
 - **Build on a Mac:** `brew install xcodegen && xcodegen generate`, open `ThreeEPlan.xcodeproj`, set your signing team and run on a LiDAR iPhone.
 - **Identity:** display name 3Eplan, bundle ID `com.essam.3E.plan`, target and scheme `ThreeEPlan`.
+- **Files:** everything is saved in the app's folder in Files (On My iPhone › 3Eplan): `Projects/<project>/`, `Exports/<project>/`, `Unfinished Scans/`. A whole project, with photos, the original scan and the room map, is exported and opened as one `.3EQTO` file (a ZIP with `manifest.json` and `project.json`).
 - **Languages:** Arabic and English. Localization keys are English.
 - **Coordinates:** right-handed, Z up, metres, floor at z = 0.
 - **License:** originally based on [Shellplan](https://github.com/srmming/Shellplan) by ming zeng (MIT). The original copyright notice is kept in [LICENSE](LICENSE).

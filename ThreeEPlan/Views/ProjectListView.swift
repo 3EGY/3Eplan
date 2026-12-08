@@ -1,5 +1,6 @@
 import RoomPlan
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ProjectListView: View {
     @EnvironmentObject private var store: ProjectStore
@@ -23,6 +24,12 @@ struct ProjectListView: View {
     @State private var buildingDraft = false
     @State private var draftMessage: String?
     @State private var pendingDraftDelete: ScanDraftInfo?
+    /// Opening and sharing project files (.3EQTO)
+    @State private var importingFile = false
+    @State private var pendingImport: PendingImport?
+    @State private var fileMessage: String?
+    @State private var busyText: String?
+    @State private var sharedFiles: SharedFiles?
     @AppStorage("didShowOnboarding") private var didShowOnboarding = false
 
     private let scanSupported = RoomCaptureSession.isSupported
@@ -39,6 +46,7 @@ struct ProjectListView: View {
                             Label("\(store.projects.count)", systemImage: "folder")
                             Text(EL("Workspace.projects")).foregroundStyle(.secondary)
                         }.font(.caption)
+                        appFolderButton
                     }.padding(.vertical, 8)
                 }
                 draftsSection
@@ -51,6 +59,10 @@ struct ProjectListView: View {
                         ForEach(filteredProjects) { project in
                             NavigationLink(value: project.id) { ProjectRow(project: project) }
                                 .swipeActions { Button("Delete") { pendingDelete = project }.tint(.red) }
+                                .swipeActions(edge: .leading) {
+                                    Button(tr("Share", "مشاركة")) { shareProjectFile(project) }.tint(.purple)
+                                }
+                                .contextMenu { projectMenu(project) }
                         }
                     }
                 }
@@ -60,6 +72,19 @@ struct ProjectListView: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text(EL("Workspace.search")))
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Menu {
+                        Button(tr("Open a project file (.3EQTO)", "فتح ملف مشروع (.3EQTO)"), systemImage: "shippingbox") {
+                            importingFile = true
+                        }
+                        Button(tr("Show the app folder in Files", "اعرض مجلد التطبيق في الملفات"), systemImage: "folder") {
+                            AppFolders.openInFiles(AppFolders.documents)
+                        }
+                    } label: {
+                        Image(systemName: "square.and.arrow.down")
+                            .accessibilityLabel(tr("Open a file", "فتح ملف"))
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Load sample floor plan", systemImage: "square.stack.3d.up") { loadSample() }
@@ -129,7 +154,10 @@ struct ProjectListView: View {
             }.presentationDetents([.medium])
         }
         .background(draftsLayer)
+        .background(filesLayer)
         .overlay { if buildingDraft { buildingOverlay } }
+        .overlay { if let busyText { busyOverlay(busyText) } }
+        .onOpenURL { url in openFile(url) }
         .fullScreenCover(isPresented: $showScanner, onDismiss: refreshDrafts) {
             ScanScreen(projectName: scanName) { output in
                 let project = store.createProject(from: output)
@@ -193,6 +221,119 @@ struct ProjectListView: View {
                 Text(tr("The \(info.roomNames.count) saved rooms and their photos will be deleted. This can’t be undone.",
                         "ستُحذف الغرف المحفوظة (\(info.roomNames.count)) وصورها، ولا يمكن التراجع."))
             }
+    }
+
+    // MARK: - Project files (.3EQTO) and the app folder
+
+    private var appFolderButton: some View {
+        Button {
+            AppFolders.openInFiles(AppFolders.documents)
+        } label: {
+            Label(tr("Projects and files are saved in Files › On My iPhone › 3Eplan",
+                     "المشاريع والملفات محفوظة في تطبيق الملفات › على الـ iPhone › 3Eplan"),
+                  systemImage: "folder.fill")
+                .font(.caption)
+                .multilineTextAlignment(.leading)
+        }
+        .buttonStyle(.borderless)
+    }
+
+    @ViewBuilder
+    private func projectMenu(_ project: Project) -> some View {
+        Button(tr("Share project file (.3EQTO)", "مشاركة ملف المشروع (.3EQTO)"), systemImage: "shippingbox") {
+            shareProjectFile(project)
+        }
+        Button(tr("Show in Files", "اعرضه في الملفات"), systemImage: "folder") {
+            AppFolders.openInFiles(store.directory(for: project.id))
+        }
+        Button(tr("Delete", "حذف"), systemImage: "trash", role: .destructive) { pendingDelete = project }
+    }
+
+    /// File picker, share sheet and alerts of project files, kept out of `body` so the compiler checks them separately
+    private var filesLayer: some View {
+        Color.clear
+            .fileImporter(isPresented: $importingFile, allowedContentTypes: [.threeEQTO, .zip], allowsMultipleSelection: false) { result in
+                if case .success(let urls) = result, let url = urls.first { openFile(url) }
+            }
+            .sheet(item: $sharedFiles) { files in ShareSheet(items: files.urls) }
+            .alert(tr("This project is already on the phone", "هذا المشروع موجود بالفعل على الجهاز"),
+                   isPresented: Binding(get: { pendingImport != nil }, set: { if !$0 { pendingImport = nil } }),
+                   presenting: pendingImport) { item in
+                Button(tr("Keep both", "احتفظ بالاثنين")) { finishImport(item.opened, asCopy: true) }
+                Button(tr("Replace", "استبدله"), role: .destructive) { finishImport(item.opened, asCopy: false) }
+                Button(tr("Cancel", "إلغاء"), role: .cancel) {}
+            } message: { item in
+                Text(tr("“\(item.existingName)” is already here. Replace it with the one in the file, or keep both?",
+                        "المشروع «\(item.existingName)» موجود بالفعل. تستبدله بالموجود في الملف، أم تحتفظ بالاثنين؟"))
+            }
+            .alert(tr("Project file", "ملف المشروع"),
+                   isPresented: Binding(get: { fileMessage != nil }, set: { if !$0 { fileMessage = nil } })) {
+                Button(tr("OK", "حسنًا")) {}
+            } message: {
+                Text(fileMessage ?? "")
+            }
+    }
+
+    private func busyOverlay(_ text: String) -> some View {
+        ZStack {
+            Color.black.opacity(0.35).ignoresSafeArea()
+            ProgressView(text)
+                .padding(20)
+                .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        }
+    }
+
+    /// A file opened from Files, AirDrop or another app, or picked with the import button
+    private func openFile(_ url: URL) {
+        let ext = url.pathExtension.lowercased()
+        guard ext == ProjectPackage.fileExtension.lowercased() || ext == "zip" else {
+            fileMessage = tr("3Eplan can’t open this kind of file.", "لا يستطيع 3Eplan فتح هذا النوع من الملفات.")
+            return
+        }
+        busyText = tr("Opening the project file…", "جاري فتح ملف المشروع…")
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try ProjectPackage.open(ExternalFile.read(url)) }
+            await MainActor.run {
+                busyText = nil
+                switch result {
+                case .failure(let error):
+                    fileMessage = tr("Couldn’t open the file: ", "تعذّر فتح الملف: ") + error.localizedDescription
+                case .success(let opened):
+                    if let existing = store.project(opened.project.id) {
+                        pendingImport = PendingImport(opened: opened, existingName: existing.name)
+                    } else {
+                        finishImport(opened, asCopy: false)
+                    }
+                }
+            }
+        }
+    }
+
+    private func finishImport(_ opened: ProjectPackage.Opened, asCopy: Bool) {
+        do {
+            let project = try store.importPackage(opened, asCopy: asCopy)
+            search = ""
+            path = [project.id]
+        } catch {
+            fileMessage = tr("Couldn’t add the project: ", "تعذّرت إضافة المشروع: ") + error.localizedDescription
+        }
+    }
+
+    private func shareProjectFile(_ project: Project) {
+        guard busyText == nil else { return }
+        busyText = tr("Preparing the project file…", "جاري تجهيز ملف المشروع…")
+        let dir = store.directory(for: project.id)
+        Task.detached(priority: .userInitiated) {
+            let result = Result { try ProjectStore.writePackage(project, from: dir) }
+            await MainActor.run {
+                busyText = nil
+                switch result {
+                case .success(let url): sharedFiles = SharedFiles(urls: [url])
+                case .failure(let error):
+                    fileMessage = tr("Couldn’t make the project file: ", "تعذّر تجهيز ملف المشروع: ") + error.localizedDescription
+                }
+            }
+        }
     }
 
     private var buildingOverlay: some View {
@@ -293,6 +434,13 @@ struct ProjectListView: View {
         search = ""
         path.append(project.id)
     }
+}
+
+/// A project file waiting for the choice between replacing the project on the phone and keeping both
+private struct PendingImport: Identifiable {
+    let id = UUID()
+    let opened: ProjectPackage.Opened
+    let existingName: String
 }
 
 /// An unfinished scan in the projects list

@@ -5,6 +5,8 @@ import UIKit
 /// (3Eplan, project, created and exported date and time).
 enum ExportKind: String, CaseIterable, Identifiable {
     case pdf, dxf, png, xlsx, csv, package
+    /// The whole project in one .3EQTO file, to open on another phone
+    case project
     var id: String { rawValue }
 }
 
@@ -21,7 +23,8 @@ enum ExportDocuments {
         return (plan, ExportStamp(projectName: project.name, projectCreatedAt: project.createdAt, exportedAt: date))
     }
 
-    /// Makes the file(s) of one kind in a fresh folder and returns them for sharing.
+    /// Makes the file(s) of one kind in a fresh folder and returns them for sharing. The export center then keeps a copy
+    /// in the app's folder in Files (Exports/<project>/); the project file is written straight there.
     static func make(_ kind: ExportKind, project: Project, projectDir: URL?, settings: TradeSettings) throws -> [URL] {
         if kind == .package {
             return [try ExportPackager.makePackage(project: project, projectDir: projectDir, settings: settings)]
@@ -52,6 +55,9 @@ enum ExportDocuments {
             return urls
         case .package:
             return []
+        case .project:
+            guard let projectDir else { throw ExportError.nothingToExport }
+            return [try ProjectStore.writePackage(project, from: projectDir)]
         }
     }
 

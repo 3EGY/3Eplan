@@ -66,6 +66,15 @@ struct ExportSheet: View {
                 }
 
                 Section {
+                    row(.project, icon: "shippingbox.fill", color: .purple, title: tr("Project file (.3EQTO)", "ملف المشروع (.3EQTO)"),
+                        detail: tr("The whole project with all its details: plan, elements, photos, the original scan and the room map. Open it on another iPhone with 3Eplan, or keep it as a backup.",
+                                   "المشروع كاملًا بكل تفاصيله: المخطط والعناصر والصور والمسح الأصلي وخريطة الغرف. افتحه على آيفون آخر فيه 3Eplan، أو احتفظ به كنسخة احتياطية."),
+                        file: ProjectPackage.fileName(project.name))
+                } header: {
+                    Text(tr("Project", "المشروع"))
+                }
+
+                Section {
                     row(.package, icon: "doc.zipper", color: .blue, title: tr("Full package (ZIP)", "الحزمة الكاملة (ZIP)"),
                         detail: tr("Everything above, plus the 3D model (OBJ / USDA / GLB), photos, scene.json and a guide for AI tools",
                                    "كل ما سبق، مع النموذج ثلاثي الأبعاد (OBJ / USDA / GLB) والصور وملف scene.json ودليل لأدوات الذكاء الاصطناعي"),
@@ -73,6 +82,17 @@ struct ExportSheet: View {
                 } footer: {
                     Text(tr("AirDrop it to your computer or save it to Files. Open the PDF layers panel or the DXF layer manager to turn layers on and off.",
                             "أرسله إلى الكمبيوتر بـ AirDrop أو احفظه في الملفات. افتح لوحة الطبقات في PDF أو مدير الطبقات في DXF لإظهار الطبقات وإخفائها."))
+                }
+
+                Section {
+                    Button {
+                        AppFolders.openInFiles(AppFolders.exports(for: project.name))
+                    } label: {
+                        Label(tr("Show in Files", "اعرضها في الملفات"), systemImage: "folder")
+                    }
+                } footer: {
+                    Text(tr("Every exported file is also kept in Files: ", "كل ملف تصدّره يُحفظ أيضًا في تطبيق الملفات: ")
+                         + tr("On My iPhone › ", "على الـ iPhone › ") + AppFolders.displayPath(AppFolders.exports(for: project.name)))
                 }
 
                 if let errorText {
@@ -122,7 +142,8 @@ struct ExportSheet: View {
         let settings = SettingsStore.current
         Task.detached(priority: .userInitiated) {
             do {
-                let urls = try ExportDocuments.make(kind, project: project, projectDir: dir, settings: settings)
+                let made = try ExportDocuments.make(kind, project: project, projectDir: dir, settings: settings)
+                let urls = kind == .project ? made : AppFolders.keep(made, projectName: project.name)
                 await MainActor.run {
                     working = nil
                     shared = SharedFiles(urls: urls)

@@ -13,6 +13,33 @@ final class ExportTests: XCTestCase {
         return (project, ExportDocuments.prepared(project).stamp)
     }
 
+    /// The .3EQTO file holds the project and every file of its folder, compressed where that helps
+    func testProjectFileKeepsEverything() throws {
+        let (project, _) = sample()
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("Project-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir.appendingPathComponent("photos"), withIntermediateDirectories: true)
+        let photo = Data((0..<3000).map { UInt8(truncatingIfNeeded: $0 &* 7919) })
+        try photo.write(to: dir.appendingPathComponent("photos/IMG_1.jpg"))
+        let backup = try JSONCoding.encoder.encode(project.plan)
+        try backup.write(to: dir.appendingPathComponent("plan_before_cleanup.json"))
+        try Data("old".utf8).write(to: dir.appendingPathComponent("project.json"))
+
+        let url = try ProjectStore.writePackage(project, from: dir)
+        XCTAssertEqual(url.lastPathComponent, "مشروع-تجربة- A.3EQTO")
+        let data = try Data(contentsOf: url)
+        XCTAssertLessThan(data.count, backup.count, "text files are compressed")
+
+        let opened = try ProjectPackage.open(data)
+        XCTAssertEqual(opened.project.id, project.id)
+        XCTAssertEqual(opened.project.plan.walls, project.plan.walls)
+        XCTAssertEqual(opened.project.design.items.count, project.design.items.count)
+        XCTAssertEqual(opened.manifest?.projectName, project.name)
+        XCTAssertEqual(Set(opened.files.map(\.path)), ["photos/IMG_1.jpg", "plan_before_cleanup.json"])
+        XCTAssertEqual(opened.files.first { $0.path == "photos/IMG_1.jpg" }?.data, photo)
+        XCTAssertEqual(opened.files.first { $0.path == "plan_before_cleanup.json" }?.data, backup)
+    }
+
     func testFileNamesFollowTheProjectName() throws {
         let (project, stamp) = sample()
         XCTAssertEqual(stamp.fileBase, "مشروع-تجربة- A")
