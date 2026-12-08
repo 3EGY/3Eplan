@@ -19,6 +19,8 @@ final class ProjectStore: ObservableObject {
         }
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         load()
+        // Scans that never finished a room leave empty folders behind; nothing is scanning at launch
+        ScanDraftStorage.cleanUp()
     }
 
     func directory(for id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }

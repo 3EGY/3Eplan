@@ -371,4 +371,21 @@ check(d4 != nil && np.wall(d4!.wallId)!.roomIds == ["R2"] && close(d4!.centerOff
 let southPieces = np.walls.filter { $0.roomIds == ["R2"] && close($0.start.y, 3.12, 1e-6) && close($0.end.y, 3.12, 1e-6) }
 check(southPieces.count == 2 && southPieces.allSatisfy { close($0.length, 1.0, 1e-6) }, "two 1 m pieces beside the shared part")
 print("PASS adding rooms")
+
+// MARK: - Saving scan progress
+let poseNumbers: [Float] = (0..<16).map { Float($0) }
+let draftInfo = ScanDraftInfo(
+    id: UUID(), projectName: "Villa", createdAt: date, updatedAt: date.addingTimeInterval(60), roomNames: ["Living", "Kitchen"],
+    photos: [DraftPhoto(relativePath: "photos/AUTO_1.jpg", camera: poseNumbers, target: [1, 2, 3], verticalFov: 60,
+                        isAuto: true, createdAt: date),
+             DraftPhoto(relativePath: "photos/SCAN_2.jpg", camera: [Float](repeating: 0, count: 16), target: nil,
+                        verticalFov: 55.5, isAuto: false, createdAt: date)])
+let draftBack = try JSONCoding.decoder.decode(ScanDraftInfo.self, from: JSONCoding.encoder.encode(draftInfo))
+check(draftBack == draftInfo, "unfinished scan round trip")
+check(draftBack.photos[0].camera == poseNumbers && draftBack.photos[1].target == nil, "photo poses kept")
+check(ScanResume.splitIndex(frameStart: nil, roomCount: 3) == nil, "saved rooms found again: all rooms built together")
+check(ScanResume.splitIndex(frameStart: 2, roomCount: 3) == 2, "saved rooms not found: the new rooms start at 2")
+check(ScanResume.splitIndex(frameStart: 3, roomCount: 3) == nil, "no new room yet: only the saved rooms")
+check(ScanResume.splitIndex(frameStart: 0, roomCount: 3) == nil, "nothing saved before")
+print("PASS saving scan progress")
 print("ALL PASS")

@@ -78,3 +78,37 @@ struct ScanExtension {
     var floorY: Double?
     var existingRoomNames: [String]
 }
+
+// MARK: - Scan progress
+
+/// A scan that is not finished yet. It is saved after every room, so the rooms already scanned survive closing
+/// the app, a call or a crash; it can then be continued, or opened as a project as it is.
+struct ScanDraftInfo: Codable, Identifiable, Equatable {
+    var id: UUID
+    var projectName: String
+    var createdAt: Date
+    var updatedAt: Date
+    var roomNames: [String]
+    var photos: [DraftPhoto]
+}
+
+/// A photo of an unfinished scan, with its camera pose still in the coordinates of the scan
+struct DraftPhoto: Codable, Equatable {
+    var relativePath: String
+    /// Camera pose: 16 numbers, column by column
+    var camera: [Float]
+    var target: [Float]?
+    var verticalFov: Double
+    var isAuto: Bool
+    var createdAt: Date
+}
+
+enum ScanResume {
+    /// Continuing a saved scan without finding its rooms again: the rooms scanned from `frameStart` on are in other
+    /// coordinates, so they are built on their own and joined to the saved rooms at a door. Returns where they start,
+    /// or nil when every room is built together.
+    static func splitIndex(frameStart: Int?, roomCount: Int) -> Int? {
+        guard let start = frameStart, start > 0, start < roomCount else { return nil }
+        return start
+    }
+}

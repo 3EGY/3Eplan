@@ -12,14 +12,17 @@ struct ScanScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var confirmCancel = false
     @State private var showCamera = false
+    @State private var showJoin = false
     /// Elements recognised by the scan plus those recorded with the camera
     @State private var design: TradeDesign?
 
-    init(projectName: String, extending: ScanExtension? = nil, onFinish: @escaping (ScanOutput) -> Void) {
+    /// `resuming`: continue a scan saved on the phone
+    init(projectName: String, extending: ScanExtension? = nil, resuming: ScanDraft? = nil,
+         onFinish: @escaping (ScanOutput) -> Void) {
         self.projectName = projectName
         self.extending = extending
         self.onFinish = onFinish
-        _controller = StateObject(wrappedValue: ScanController(extending: extending))
+        _controller = StateObject(wrappedValue: ScanController(projectName: projectName, extending: extending, resuming: resuming))
     }
 
     var body: some View {
@@ -45,13 +48,17 @@ struct ScanScreen: View {
             if controller.phase == .done, let output = controller.output {
                 Color.black.opacity(0.45).ignoresSafeArea()
                 ScanDonePanel(output: output, design: design ?? output.design,
-                              cameraAvailable: extending == nil && output.spatial != nil,
+                              cameraAvailable: extending == nil && !controller.joinsAtDoor && output.spatial != nil,
                               adding: extending != nil,
+                              later: controller.laterRooms,
                               onCamera: { showCamera = true },
-                              onOpen: { finish(output) })
+                              onOpen: {
+                                  if controller.laterRooms != nil { showJoin = true } else { finish(output) }
+                              })
                     .padding()
             }
         }
+        .background(joinLayer)
         .onAppear { controller.start() }
         .onDisappear { controller.shutdown() }
         .onChange(of: controller.phase) { _, phase in
@@ -76,16 +83,68 @@ struct ScanScreen: View {
         }
         .alert("Scan error", isPresented: Binding(get: { failureMessage != nil }, set: { _ in })) {
             Button("Rescan this room") { controller.retry() }
-            Button("Exit", role: .cancel) { dismiss() }
+            Button(controller.keepsProgress ? tr("Save and exit", "احفظ واخرج") : String(localized: "Exit"), role: .cancel) {
+                dismiss()
+            }
         } message: {
             Text(failureMessage ?? "")
         }
-        .confirmationDialog("Discard this scan?", isPresented: $confirmCancel, titleVisibility: .visible) {
-            Button("Discard", role: .destructive) { dismiss() }
+        .confirmationDialog(controller.keepsProgress ? tr("Leave the scan?", "الخروج من المسح؟") : String(localized: "Discard this scan?"),
+                            isPresented: $confirmCancel, titleVisibility: .visible) {
+            if controller.keepsProgress {
+                Button(tr("Save and exit", "احفظ واخرج")) { dismiss() }
+                Button(tr("Delete the scan", "احذف المسح"), role: .destructive) {
+                    controller.discardDraft()
+                    dismiss()
+                }
+            } else {
+                Button("Discard", role: .destructive) {
+                    controller.discardDraft()
+                    dismiss()
+                }
+            }
             Button("Keep scanning", role: .cancel) {}
         } message: {
-            Text("Rooms you’ve scanned won’t be saved.")
+            Text(exitMessage)
         }
+    }
+
+    /// Continuing a scan without its room map: the new rooms are placed at a door shared with the saved rooms
+    private var joinLayer: some View {
+        Color.clear
+            .fullScreenCover(isPresented: $showJoin) {
+                if let output = controller.output, let later = controller.laterRooms {
+                    RoomAlignScreen(base: output.plan, baseDesign: output.design, output: later,
+                                    onMerge: { plan, merged, _ in
+                                        var result = output
+                                        result.plan = plan
+                                        result.design = merged
+                                        showJoin = false
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { onFinish(result) }
+                                    },
+                                    onCancel: { showJoin = false })
+                }
+            }
+    }
+
+    private var exitMessage: String {
+        let n = controller.savedRoomCount
+        guard controller.keepsProgress else { return String(localized: "Rooms you’ve scanned won’t be saved.") }
+        if controller.joinsAtDoor {
+            return tr("The \(n) saved rooms stay on this phone. Rooms scanned since you continued are not kept.",
+                      "الغرف المحفوظة (\(n)) تبقى على الجهاز، أما الغرف الممسوحة بعد الاستكمال فلن تُحفظ.")
+        }
+        return tr("The \(n) finished rooms stay saved on this phone. Continue the scan later from the projects list.",
+                  "الغرف المكتملة (\(n)) تبقى محفوظة على الجهاز، وتقدر تكمل المسح لاحقًا من قائمة المشاريع.")
+    }
+
+    private var progressText: String {
+        if controller.joinsAtDoor {
+            return tr("The new rooms are joined to the saved ones at a door at the end",
+                      "الغرف الجديدة تُربط بالمحفوظة عند باب مشترك في النهاية")
+        }
+        return tr("Saved on this phone · rooms: \(controller.savedRoomCount)",
+                  "محفوظ على الجهاز · غرف: \(controller.savedRoomCount)")
     }
 
     private func finish(_ output: ScanOutput) {
@@ -102,12 +161,23 @@ struct ScanScreen: View {
     private var tip: String? {
         switch controller.phase {
         case .locating:
+            if controller.isResumed {
+                return tr("Stand in one of the rooms saved in this scan and slowly look around its walls, doors and corners until it is recognised",
+                          "قف في غرفة من الغرف المحفوظة في هذا المسح وحرّك الكاميرا ببطء على حوائطها وأبوابها وأركانها حتى يتعرّف عليها")
+            }
             return tr("Stand in a room you scanned before and slowly look around its walls, doors and corners until it is recognised",
                       "قف في غرفة ممسوحة من قبل وحرّك الكاميرا ببطء على حوائطها وأبوابها وأركانها حتى يتعرّف عليها")
         case .scanning:
-            return controller.autoPhotoEnabled
+            let move: String = controller.autoPhotoEnabled
                 ? String(localized: "Move slowly and aim at corners, doors and windows. Hold still to take a photo automatically")
                 : String(localized: "Move slowly and aim at corners, doors and windows")
+            guard controller.isResumed, controller.roomNames.count == controller.resumedRoomCount else { return move }
+            let lead: String = controller.joinsAtDoor
+                ? tr("Continuing the saved scan: these rooms are joined to it at a shared door at the end.",
+                     "استكمال المسح المحفوظ: هذه الغرف تُربط به عند باب مشترك في النهاية.")
+                : tr("Continuing the saved scan: its rooms were found, the next room lines up with them.",
+                     "استكمال المسح المحفوظ: تم التعرّف على غرفه، والغرفة التالية ستكون في مكانها معها.")
+            return lead + "\n" + move
         case .betweenRooms: return String(localized: "Walk to the next doorway, then tap “Next room”. Keep the app open so rooms line up automatically")
         default: return nil
         }
@@ -163,7 +233,9 @@ struct ScanScreen: View {
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
                     ProgressView().tint(.white)
-                    Text(tr("Looking for the rooms of this project…", "البحث عن غرف هذا المشروع…")).font(.subheadline)
+                    Text(controller.isResumed ? tr("Looking for the saved rooms…", "البحث عن الغرف المحفوظة…")
+                                              : tr("Looking for the rooms of this project…", "البحث عن غرف هذا المشروع…"))
+                        .font(.subheadline)
                 }
                 if controller.locatingSeconds >= 20 {
                     Text(tr("Not recognised yet? Go back to a scanned room, or scan now and place the new rooms by a shared door.",
@@ -216,6 +288,14 @@ struct ScanScreen: View {
 
         case .betweenRooms:
             VStack(spacing: 12) {
+                if controller.keepsProgress || controller.joinsAtDoor {
+                    Label(progressText, systemImage: controller.joinsAtDoor ? "door.left.hand.open" : "checkmark.circle.fill")
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(controller.joinsAtDoor ? Color.orange : Color.green)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 5)
+                        .background(.ultraThinMaterial, in: Capsule())
+                }
                 Text(controller.roomNames.joined(separator: " · "))
                     .font(.subheadline)
                     .padding(.horizontal, 14)
@@ -327,19 +407,27 @@ private struct ScanDonePanel: View {
     let design: TradeDesign
     let cameraAvailable: Bool
     var adding = false
+    /// Rooms scanned after continuing a saved scan without finding it; they are placed at a door before opening
+    var later: ScanOutput? = nil
     let onCamera: () -> Void
     let onOpen: () -> Void
 
     var body: some View {
-        VStack(spacing: 14) {
+        let rooms: Int = output.plan.rooms.count + (later?.plan.rooms.count ?? 0)
+        let area: Double = output.plan.totalArea + (later?.plan.totalArea ?? 0)
+        let openings: Int = output.plan.openings.count + (later?.plan.openings.count ?? 0)
+        let items: Int = design.items.count + (later?.design.items.count ?? 0)
+        var title: String = tr("The plan is ready", "المخطط جاهز")
+        if adding { title = tr("New rooms scanned", "تم مسح الغرف الجديدة") } else if later != nil { title = tr("Rooms scanned", "تم مسح الغرف") }
+        return VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 44)).foregroundStyle(.green)
-            Text(adding ? tr("New rooms scanned", "تم مسح الغرف الجديدة") : tr("The plan is ready", "المخطط جاهز"))
+            Text(title)
                 .font(.title2.bold())
             HStack(spacing: 18) {
-                stat("\(output.plan.rooms.count)", tr("rooms", "غرف"))
-                stat(Units.area(output.plan.totalArea), tr("m²", "م²"))
-                stat("\(output.plan.openings.count)", tr("openings", "فتحات"))
-                stat("\(design.items.count)", tr("elements", "عناصر"))
+                stat("\(rooms)", tr("rooms", "غرف"))
+                stat(Units.area(area), tr("m²", "م²"))
+                stat("\(openings)", tr("openings", "فتحات"))
+                stat("\(items)", tr("elements", "عناصر"))
             }
             if cameraAvailable {
                 Text(tr("Now walk around and tap the real sockets, switches, lights and fixtures to record them on the plan.",
@@ -360,6 +448,15 @@ private struct ScanDonePanel: View {
                     .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
                 Button(action: onOpen) {
                     Label(tr("Place them in the project", "ضعها في المشروع"), systemImage: "square.on.square.dashed")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent).controlSize(.large)
+            } else if later != nil {
+                Text(tr("The saved rooms weren’t found, so place the new rooms at a door they share with the saved rooms.",
+                        "لم يتم التعرّف على الغرف المحفوظة، فضع الغرف الجديدة عند باب مشترك معها."))
+                    .font(.subheadline).multilineTextAlignment(.center).foregroundStyle(.secondary)
+                Button(action: onOpen) {
+                    Label(tr("Place the new rooms", "ضع الغرف الجديدة"), systemImage: "square.on.square.dashed")
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large)
