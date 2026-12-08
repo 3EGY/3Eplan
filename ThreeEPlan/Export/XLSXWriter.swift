@@ -265,7 +265,7 @@ struct StoredZIPArchive {
     mutating func add(name: String, data: Data) {
         let nameData = Data(name.utf8)
         let offset = UInt32(content.count)
-        let crc = CRC32.checksum(data)
+        let crc = CRC32.checksum(data) // CRC32 and appendLE16/32 live in Core/Files/ZipArchive.swift
         content.appendLE32(0x04034B50)
         content.appendLE16(20)
         content.appendLE16(0x0800)
@@ -316,33 +316,5 @@ struct StoredZIPArchive {
         out.appendLE32(centralOffset)
         out.appendLE16(0)
         return out
-    }
-}
-
-enum CRC32 {
-    private static let table: [UInt32] = (0..<256).map { value in
-        var crc = UInt32(value)
-        for _ in 0..<8 { crc = (crc & 1) == 1 ? 0xEDB88320 ^ (crc >> 1) : crc >> 1 }
-        return crc
-    }
-
-    static func checksum(_ data: Data) -> UInt32 {
-        var crc: UInt32 = 0xFFFFFFFF
-        for byte in data { crc = table[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8) }
-        return crc ^ 0xFFFFFFFF
-    }
-}
-
-private extension Data {
-    mutating func appendLE16(_ v: UInt16) {
-        append(UInt8(v & 0xFF))
-        append(UInt8((v >> 8) & 0xFF))
-    }
-
-    mutating func appendLE32(_ v: UInt32) {
-        append(UInt8(v & 0xFF))
-        append(UInt8((v >> 8) & 0xFF))
-        append(UInt8((v >> 16) & 0xFF))
-        append(UInt8((v >> 24) & 0xFF))
     }
 }
