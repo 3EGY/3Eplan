@@ -13,8 +13,8 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.12.0"
-    CURRENT_PROJECT_VERSION: "14"
+    MARKETING_VERSION: "0.13.0"
+    CURRENT_PROJECT_VERSION: "15"
 targets:
   ThreeEPlan:
     type: application
@@ -42,6 +42,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         UIRequiredDeviceCapabilities: [arkit]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        CFBundleURLTypes:
+          - CFBundleURLName: com.essam.3E.plan
+            CFBundleURLSchemes: [threeeplan]
         CFBundleDocumentTypes:
           - CFBundleTypeName: 3EQTO project
             CFBundleTypeRole: Editor
@@ -73,6 +76,12 @@ targets:
             UTTypeTagSpecification:
               public.filename-extension: [3eqto, 3EQTO]
               public.mime-type: [application/x-3eqto]
+    entitlements:
+      path: ThreeEPlan/ThreeEPlan.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.essam.3E.plan]
+    dependencies:
+      - target: ThreeEPlanWidget
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.essam.3E.plan
@@ -81,6 +90,29 @@ targets:
     scheme:
       testTargets:
         - ThreeEPlanTests
+  ThreeEPlanWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: ThreeEPlanWidget
+      - path: ThreeEPlan/Widget/WidgetFeed.swift
+    info:
+      path: ThreeEPlanWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 3Eplan
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: ThreeEPlanWidget/ThreeEPlanWidget.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.essam.3E.plan]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.essam.3E.plan.widget
+        TARGETED_DEVICE_FAMILY: "1"
+        SKIP_INSTALL: YES
   ThreeEPlanTests:
     type: bundle.unit-test
     platform: iOS

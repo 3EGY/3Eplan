@@ -40,6 +40,10 @@ struct ProjectDetailView: View {
     @State private var showTradeSettings = false
     @State private var showCamera = false
     @State private var cameraMessage: String?
+    /// The room or wall chosen before the camera, and the trade it opens on
+    @State private var choosingCameraTarget = false
+    @State private var cameraTarget = PlacementTarget.anywhere
+    @State private var cameraTrade: Trade?
     @State private var showItems = true
     @EnvironmentObject private var settingsStore: SettingsStore
     @State private var showOverview = true
@@ -133,15 +137,22 @@ struct ProjectDetailView: View {
         }
         .fullScreenCover(item: $editingTrade) { trade in
             TradeEditor(plan: plan, design: project.design, trade: trade, project: project, projectDir: store.directory(for: project.id),
-                        onCamera: { editingTrade = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openCamera() } },
+                        onCamera: { editingTrade = nil; DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { openCamera(trade: trade) } },
                         onSave: saveDesign)
                 .environmentObject(settingsStore)
         }
         .fullScreenCover(isPresented: $showCamera) {
             if let url = worldMapURL, let spatial = project.spatial {
                 ARPlacementScreen(plan: plan, floorY: spatial.floorY, source: .saved(url), design: project.design,
-                                  onSave: { try? saveDesign($0) })
+                                  target: cameraTarget, initialTrade: cameraTrade, onSave: { try? saveDesign($0) })
                     .environmentObject(settingsStore)
+            }
+        }
+        .sheet(isPresented: $choosingCameraTarget) {
+            CameraTargetSheet(plan: plan, target: cameraTarget) { t in
+                cameraTarget = t
+                choosingCameraTarget = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { showCamera = true }
             }
         }
         .sheet(isPresented: $showTakeoff) {
@@ -472,9 +483,11 @@ struct ProjectDetailView: View {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    private func openCamera() {
+    /// First the room or wall, then the camera
+    private func openCamera(trade: Trade? = nil) {
         if worldMapURL != nil, project.spatial != nil {
-            showCamera = true
+            cameraTrade = trade
+            choosingCameraTarget = true
         } else {
             cameraMessage = tr("This project has no saved room map (it was scanned with an older version or the map could not be saved). Scan the room again to record elements with the camera; you can still add them on the plan or on a wall.",
                                "هذا المشروع لا يحتوي على خريطة مكانية محفوظة (تم مسحه بإصدار أقدم أو تعذّر حفظ الخريطة). امسح الغرفة من جديد لتسجيل العناصر بالكاميرا، ويمكنك دائمًا إضافتها على المخطط أو على الحائط.")

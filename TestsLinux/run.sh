@@ -16,6 +16,7 @@ swiftc \
   ThreeEPlan/Core/Model/Catalog.swift \
   ThreeEPlan/Core/Model/FloorPlanData.swift \
   ThreeEPlan/Core/Model/PlacementEngine.swift \
+  ThreeEPlan/Core/Model/PlacementTarget.swift \
   ThreeEPlan/Core/Model/Project.swift \
   ThreeEPlan/Core/Model/Takeoff.swift \
   ThreeEPlan/Core/Model/TradeDesign.swift \

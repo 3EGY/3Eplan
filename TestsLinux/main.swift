@@ -516,6 +516,33 @@ check(thickAdded.0.plan.wall(thickAdded.1)!.thicknessLinked == true && close(thi
       "a new wall takes the building thickness")
 print("PASS wall tools")
 
+// MARK: - Camera target: a room or a wall before the camera (R1 4 × 3 m, R2 a bathroom east of it sharing W2)
+var twoRooms = testPlan()
+twoRooms.rooms.append(FloorPlanData.Room(id: "R2", name: "Bath", category: "bathroom",
+                                         floorPolygon: [Vec2(4, 0), Vec2(6, 0), Vec2(6, 3), Vec2(4, 3)], height: 2.7, area: 0))
+twoRooms.walls[1].roomIds = ["R1", "R2"]
+twoRooms.walls.append(FloorPlanData.Wall(id: "W5", roomIds: ["R2"], start: Vec2(6, 0), end: Vec2(6, 3), length: 0, height: 2.7,
+                                         thickness: 0.12, outward: Vec2(0, 0), measuredLength: nil, isCurved: false))
+twoRooms.recomputeDerived()
+let bathTarget = PlacementTarget(roomId: "R2", wallId: nil)
+check(PlacementTarget.anywhere.isAnywhere && twoRooms.walls.allSatisfy { PlacementTarget.anywhere.accepts(wall: $0) }, "anywhere takes every wall")
+check(bathTarget.accepts(wall: twoRooms.wall("W2")!) && bathTarget.accepts(wall: twoRooms.wall("W5")!)
+      && !bathTarget.accepts(wall: twoRooms.wall("W1")!), "a room takes only its walls")
+check(bathTarget.accepts(point: Vec2(5, 1), plan: twoRooms) && !bathTarget.accepts(point: Vec2(2, 1), plan: twoRooms), "floor taps inside the room")
+check(bathTarget.roomId(for: twoRooms.wall("W2")!, plan: twoRooms) == "R2", "an element on the shared wall goes into the chosen room")
+check(bathTarget.roomId(for: twoRooms.wall("W1")!, plan: twoRooms) == nil && bathTarget.roomId(for: nil, plan: twoRooms) == "R2",
+      "room for floor elements; none for another room's wall")
+let sharedWallTarget = bathTarget.picking(wall: twoRooms.wall("W2")!)
+check(sharedWallTarget == PlacementTarget(roomId: "R2", wallId: "W2"), "picking the shared wall keeps the chosen room")
+check(sharedWallTarget.accepts(wall: twoRooms.wall("W2")!) && !sharedWallTarget.accepts(wall: twoRooms.wall("W5")!), "a wall takes only itself")
+check(PlacementTarget.anywhere.picking(wall: twoRooms.wall("W2")!).roomId == "R1", "a wall alone takes its first room")
+check(PlacementTarget.picking(point: Vec2(5, 1), plan: twoRooms) == bathTarget && PlacementTarget.picking(point: Vec2(9, 9), plan: twoRooms).isAnywhere,
+      "picking a room on the plan")
+check(bathTarget.walls(in: twoRooms).map(\.id) == ["W2", "W5"] && bathTarget.title(in: twoRooms) == "Bath", "walls and name of the room")
+let targetBack = try JSONDecoder().decode(PlacementTarget.self, from: JSONEncoder().encode(sharedWallTarget))
+check(targetBack == sharedWallTarget, "target round trip")
+print("PASS camera target")
+
 // MARK: - Project files (.3EQTO): ZIP written and read by the app itself
 check(CRC32.checksum(Data("123456789".utf8)) == 0xCBF4_3926, "CRC-32 check value")
 let fixedDeflate: [UInt8] = [51, 118, 45, 200, 73, 204, 83, 48, 70, 166, 20, 1]

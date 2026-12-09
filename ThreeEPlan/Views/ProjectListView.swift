@@ -40,6 +40,8 @@ struct ProjectListView: View {
     @State private var pickingPhoto = false
     @State private var photoItem: PhotosPickerItem?
     @AppStorage("didShowOnboarding") private var didShowOnboarding = false
+    /// 3D pictures of the projects (also copied for the home-screen widget)
+    @ObservedObject private var thumbnails = ProjectThumbnails.shared
 
     private enum ImportKind { case project, drawing }
 
@@ -61,6 +63,7 @@ struct ProjectListView: View {
                     }.padding(.vertical, 8)
                 }
                 draftsSection
+                latestSection
                 Section(EL("Workspace.projects")) {
                     if store.projects.isEmpty {
                         ContentUnavailableView(EL("Workspace.empty"), systemImage: "folder.badge.plus", description: Text(EL("Workspace.empty.help")))
@@ -73,7 +76,11 @@ struct ProjectListView: View {
                                 .swipeActions(edge: .leading) {
                                     Button(tr("Share", "مشاركة")) { shareProjectFile(project) }.tint(.purple)
                                 }
-                                .contextMenu { projectMenu(project) }
+                                .contextMenu {
+                                    projectMenu(project)
+                                } preview: {
+                                    ModelPreview(project: project)
+                                }
                         }
                     }
                 }
@@ -175,6 +182,7 @@ struct ProjectListView: View {
         .overlay { if buildingDraft { buildingOverlay } }
         .overlay { if let busyText { busyOverlay(busyText) } }
         .onOpenURL { url in openFile(url) }
+        .task(id: widgetKey) { updateWidget() }
         .fullScreenCover(isPresented: $showScanner, onDismiss: refreshDrafts) {
             ScanScreen(projectName: scanName) { output in
                 let project = store.createProject(from: output)
@@ -306,6 +314,10 @@ struct ProjectListView: View {
 
     /// A file opened from Files, AirDrop or another app, or picked with the import button
     private func openFile(_ url: URL) {
+        if url.scheme == WidgetFeed.scheme {
+            openAppLink(url)
+            return
+        }
         let ext = url.pathExtension.lowercased()
         if DrawingFileKind.accepts(url) {
             drawingRequest = .file(url)
@@ -533,6 +545,72 @@ struct ProjectListView: View {
         .background(.bar)
     }
 
+    // MARK: - Last project and the widget
+
+    /// The project changed last, turning slowly; a tap opens it
+    @ViewBuilder
+    private var latestSection: some View {
+        if search.isEmpty, let latest = store.projects.max(by: { $0.updatedAt < $1.updatedAt }) {
+            Section {
+                Button { path.append(latest.id) } label: {
+                    VStack(alignment: .leading, spacing: 10) {
+                        TurntableView(plan: latest.plan)
+                            .frame(height: 200)
+                            .frame(maxWidth: .infinity)
+                            .background(
+                                LinearGradient(colors: [Color.blue.opacity(0.14), Color.blue.opacity(0.03)], startPoint: .top, endPoint: .bottom),
+                                in: RoundedRectangle(cornerRadius: 14))
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(latest.name).font(.headline).foregroundStyle(.primary)
+                                Text(tr("\(latest.plan.rooms.count) rooms · \(Fmt.area(latest.plan.totalArea)) m² · \(latest.design.items.count) elements",
+                                        "\(latest.plan.rooms.count) غرف · \(Fmt.area(latest.plan.totalArea)) م² · \(latest.design.items.count) عنصر"))
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "arrow.forward.circle.fill").font(.title2).foregroundStyle(.blue)
+                                .flipsForRightToLeftLayoutDirection(true)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            } header: {
+                Text(tr("Last project", "آخر مشروع"))
+            }
+        }
+    }
+
+    /// Changes when a project or a picture changes, so the widget follows
+    private var widgetKey: String {
+        let projects: String = store.projects.map { "\($0.id)\($0.updatedAt.timeIntervalSince1970)\($0.name)" }.joined(separator: "|")
+        return projects + "#\(thumbnails.version)"
+    }
+
+    private func updateWidget() {
+        let recent = store.projects.sorted { $0.updatedAt > $1.updatedAt }.prefix(WidgetFeed.limit)
+        for p in recent { thumbnails.request(p) }
+        WidgetFeedWriter.update(store.projects)
+    }
+
+    /// Links from the widget: threeeplan://new and threeeplan://project/<id>
+    private func openAppLink(_ url: URL) {
+        switch url.host {
+        case "new":
+            path = []
+            scanName = defaultProjectName
+            pendingScan = false
+            showNewProject = true
+        case "project":
+            if let id = UUID(uuidString: url.lastPathComponent), store.project(id) != nil {
+                path = [id]
+            }
+        default:
+            break
+        }
+    }
+
     private var defaultProjectName: String {
         let df = DateFormatter()
         df.dateFormat = "MM-dd"
@@ -555,6 +633,7 @@ struct ProjectListView: View {
 /// A drawing in the projects list
 private struct DrawingRow: View {
     let item: DrawingItem
+    @ObservedObject var thumbnails = DrawingThumbnails.shared
 
     private var style: (icon: String, color: Color) {
         switch item.source {
@@ -576,11 +655,28 @@ private struct DrawingRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: style.icon)
-                .font(.title2)
-                .foregroundStyle(style.color)
-                .frame(width: 52, height: 52)
-                .background(style.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+            ZStack(alignment: .bottomTrailing) {
+                if let image = thumbnails.image(item.id) {
+                    Image(uiImage: image).resizable().scaledToFit()
+                        .frame(width: 60, height: 60)
+                        .background(Color.white)
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.secondary.opacity(0.25)))
+                } else {
+                    Image(systemName: style.icon)
+                        .font(.title2)
+                        .foregroundStyle(style.color)
+                        .frame(width: 60, height: 60)
+                        .background(style.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                }
+                Image(systemName: style.icon)
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(3)
+                    .background(style.color, in: Circle())
+                    .offset(x: 4, y: 4)
+            }
+            .task(id: item.updatedAt) { thumbnails.request(item) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.name).font(.headline).foregroundStyle(.primary)
                 Text(kindText + " · " + tr("\(item.lineCount) lines", "\(item.lineCount) خط") + " · " + item.scaleText)
@@ -656,14 +752,21 @@ private struct DraftRow: View {
 
 private struct ProjectRow: View {
     let project: Project
+    @ObservedObject var thumbnails = ProjectThumbnails.shared
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: "cube")
-                .font(.title2)
-                .foregroundStyle(.secondary)
-                .frame(width: 52, height: 52)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+            ZStack {
+                Color(ModelSnapshot.background)
+                if let image = thumbnails.image(project.id) {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "cube").font(.title2).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 76, height: 57)
+            .clipShape(RoundedRectangle(cornerRadius: 10))
+            .task(id: project.updatedAt) { thumbnails.request(project) }
             VStack(alignment: .leading, spacing: 3) {
                 Text(project.name).font(.headline)
                 Text("Rooms: \(project.plan.rooms.count) · \(Fmt.area(project.plan.totalArea)) m² · Height \(String(format: "%.2f", project.plan.maxHeight)) m")
@@ -687,5 +790,29 @@ private struct ProjectRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Long-press preview of a project: its model turning, with the name under it
+private struct ModelPreview: View {
+    let project: Project
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TurntableView(plan: project.plan, secondsPerTurn: 14)
+                .frame(width: 320, height: 240)
+                .background(Color(ModelSnapshot.background))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(project.name).font(.headline)
+                Text(tr("\(project.plan.rooms.count) rooms · \(Fmt.area(project.plan.totalArea)) m²",
+                        "\(project.plan.rooms.count) غرف · \(Fmt.area(project.plan.totalArea)) م²"))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 10)
+        }
+        .frame(width: 320)
+        .background(Color(.systemBackground))
     }
 }

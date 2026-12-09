@@ -4,7 +4,7 @@
 
 هذا المستودع هو **المشروع الموحّد**. يجمع أفضل ما في 3Eplan وتطبيق 3EQTO (النسختين). الخطة الكاملة ومراحلها في [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md).
 
-## الحالة الحالية (الإصدار 0.12: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات وأدوات الحائط)
+## الحالة الحالية (الإصدار 0.13: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات وأدوات الحائط والويدجت)
 
 موجود الآن:
 - مسح غرف متعددة في جلسة واحدة ودمجها تلقائيًا (Apple RoomPlan + `StructureBuilder`). الأثاث والأدوات الصحية التي يتعرف عليها المسح تُسجَّل عناصرَ قائمة.
@@ -24,6 +24,9 @@
 - **مجلد التطبيق في «الملفات»**: كل ما يحفظه التطبيق في «الملفات › على الـ iPhone › 3Eplan»: `Projects` (مجلد لكل مشروع باسمه، فيه `project.json` والصور والمسح الأصلي والخريطة المكانية)، و`Exports` (نسخة من كل ملف تصدّره، في مجلد باسم المشروع)، و`Unfinished Scans` (المسح الذي لم يكتمل). زر «اعرضها في الملفات» يفتح المجلد مباشرة.
 - **ملف المشروع `.3EQTO`**: المشروع كاملًا بكل تفاصيله في ملف واحد مضغوط (ZIP): المخطط والعناصر والصور والمسح الأصلي والخريطة المكانية والنسخ الاحتياطية، مع `manifest.json` يصف المشروع. يُصدَّر من مركز التصدير أو بالسحب على المشروع في القائمة، ويُفتح بالضغط عليه في «الملفات» أو بـ AirDrop أو من زر الاستيراد. لو كان المشروع موجودًا على الجهاز تختار «استبدله» أو «احتفظ بالاثنين».
 - **فتح المخططات** (DXF وPDF والصور): من «فتح مخطط» في قائمة المشاريع أو بالضغط على الملف في «الملفات». ملف DXF يُقرأ بطبقاته وألوانها والبلوكات والأقواس والدوائر والنصوص العربية ووحدة الرسم. ملف PDF المرسوم ببرنامج تُقرأ خطوطه كما هي، والممسوح ضوئيًا يُعامل كصورة. **صورة المخطط** (من «الملفات» أو الصور) تُستخرج منها الخطوط: تحويل للأبيض والأسود، ثم تنحيف، ثم تتبع وتبسيط، ثم تعديل الخطوط شبه الأفقية والرأسية ووصل الأركان، مع أزرار لدرجة الحبر وأقل طول للخط. بعد الفتح: تكبير وتحريك، وإظهار وإخفاء الطبقات، و**القياس** (طول ومساحة مع الالتصاق بأطراف الخطوط)، و**المقياس** (بنقطتين ومسافة حقيقية، أو مقياس الورق للـ PDF، أو وحدة ملف DXF)، و**التصدير** إلى DXF لأوتوكاد (بالمليمتر) أو PDF أو صورة. المخططات تُحفظ في `Drawings/<الاسم>/` ومعها الملف الأصلي.
+- **مكان التسجيل بالكاميرا**: قبل فتح الكاميرا (من «بالكاميرا» أو من داخل أي تخصص) تختار الغرفة أو الحائط من المسقط أو من القوائم. الحائط هو الأدق: الكاميرا تقبل الضغط عليه وحده (حتى من خلال باب) ويظهر بلون برتقالي، والغرفة تقبل حوائطها وأرضيتها وسقفها فقط، والعناصر تُسجَّل في الغرفة المختارة حتى على حائط مشترك. داخل الكاميرا شريط يعرض المكان وزر «تغيير».
+- **صور مصغرة ومجسم يدور**: لكل مشروع صورة ثلاثية الأبعاد في القائمة، ولكل مخطط صورة لخطوطه. آخر مشروع يظهر أعلى القائمة كمجسم 3D يدور ببطء، والضغط المطوّل على أي مشروع يعرض مجسمه يدور.
+- **ويدجت الشاشة الرئيسية**: «المشاريع الأخيرة» بثلاثة أحجام (صغير: آخر مشروع، متوسط: آخر 3، كبير: آخر 6) بصورها ثلاثية الأبعاد وزر «جديد»، وويدجت «مشروع جديد» للشاشة الرئيسية وشاشة القفل. الويدجت يقرأ المشاريع من مجلد مشترك (App Group)، فلو لم يسمح التوقيع بذلك يظهر زر «مشروع جديد» فقط.
 
 الواجهة بالعربية والإنجليزية.
 
@@ -77,7 +80,8 @@ open ThreeEPlan.xcodeproj
 | `ThreeEPlan/Core/Drawing` | نموذج المخطط المفتوح، قارئ DXF، استخراج الخطوط من الصور، وكتابة المخطط DXF |
 | `ThreeEPlan/Drawings` | شاشات فتح المخطط وعرضه وقياسه، وقراءة PDF، وحفظ المخططات |
 | `ThreeEPlan/Storage` | حفظ المشاريع في مجلد التطبيق، وفتح الملفات من التطبيقات الأخرى |
-| `ThreeEPlan/Views` | الشاشات الرئيسية |
+| `ThreeEPlan/Views` | الشاشات الرئيسية، والصور المصغرة والمجسم الذي يدور |
+| `ThreeEPlan/Widget`, `ThreeEPlanWidget` | بيانات الويدجت المشتركة، وإضافة الويدجت نفسها |
 | `ThreeEPlan/Resources` | سكربت Blender ودليل التصدير للذكاء الاصطناعي |
 | `ThreeEPlanTests`, `TestsLinux` | الاختبارات |
 
@@ -102,6 +106,8 @@ open ThreeEPlan.xcodeproj
 - **Files:** everything is saved in the app's folder in Files (On My iPhone › 3Eplan): `Projects/<project>/`, `Exports/<project>/`, `Drawings/<name>/`, `Unfinished Scans/`. A whole project, with photos, the original scan and the room map, is exported and opened as one `.3EQTO` file (a ZIP with `manifest.json` and `project.json`).
 - **Drawings:** open DXF files (layers, colours, blocks, arcs, Arabic text, drawing units), vector PDF plans, and pictures of plans, whose lines are traced into straight segments. Pan and zoom, toggle layers, measure lengths and areas with snapping, set the scale (two points, PDF paper scale or DXF units), and export to DXF, PDF or PNG. Drawings are kept in `Drawings/<name>/` with the original file.
 - **Wall tools** (plan and 3D): move, length at the left or right end (joined walls follow or stay), thickness and height (linked to Settings › Building until unlinked), rotate about either end in 1–50 cm steps with optional angle snapping.
+- **Camera target:** pick a room or one wall (on the plan or from lists) before the camera; only it takes taps and elements go into that room.
+- **Thumbnails and widget:** 3D pictures of projects and drawings in the list, the last project turning in 3D, and home-screen widgets (recent projects in three sizes, New project on the home and lock screens) fed through the app group `group.com.essam.3E.plan`.
 - **Languages:** Arabic and English. Localization keys are English.
 - **Coordinates:** right-handed, Z up, metres, floor at z = 0.
 - **License:** originally based on [Shellplan](https://github.com/srmming/Shellplan) by ming zeng (MIT). The original copyright notice is kept in [LICENSE](LICENSE).

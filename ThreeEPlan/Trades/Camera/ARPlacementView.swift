@@ -55,6 +55,8 @@ struct ARPlacementView: UIViewRepresentable {
     let mapping: SpatialMapping
     let design: TradeDesign
     let selectedId: UUID?
+    /// The chosen room or wall is highlighted; the rest fades
+    var target: PlacementTarget = .anywhere
     let onTap: ([PlacementHit]) -> Void
     let onTracking: (TrackingInfo) -> Void
 
@@ -78,6 +80,7 @@ struct ARPlacementView: UIViewRepresentable {
     func updateUIView(_ uiView: ARSCNView, context: Context) {
         let c = context.coordinator
         c.parent = self
+        if c.lastTarget != target { c.buildSurfaces() }
         if c.lastDesign != design || c.lastSelected != selectedId { c.renderItems() }
     }
 
@@ -93,6 +96,7 @@ struct ARPlacementView: UIViewRepresentable {
         weak var view: ARSCNView?
         var lastDesign: TradeDesign?
         var lastSelected: UUID?
+        var lastTarget: PlacementTarget?
         private var timer: Timer?
         private var lastTracking: TrackingInfo?
 
@@ -114,16 +118,23 @@ struct ARPlacementView: UIViewRepresentable {
         // MARK: Surfaces
 
         func buildSurfaces() {
+            lastTarget = parent.target
             guard let root = view?.scene.rootNode else { return }
             root.childNode(withName: "surfaces", recursively: false)?.removeFromParentNode()
             let group = SCNNode()
             group.name = "surfaces"
             let mapping = parent.mapping
+            let target = parent.target
+            let targetRoom: String? = target.room(in: parent.plan)?.id
             for wall in parent.plan.walls {
                 let length = PlacementEngine.wallLength(wall)
                 guard length > 0.05, wall.height > 0.1 else { continue }
                 let plane = SCNPlane(width: CGFloat(length), height: CGFloat(wall.height))
-                plane.materials = [Self.material(UIColor.systemCyan.withAlphaComponent(0.10))]
+                let inTarget: Bool = target.accepts(wall: wall)
+                let chosenWall: Bool = target.wallId == wall.id
+                let fill: UIColor = chosenWall ? UIColor.systemOrange.withAlphaComponent(0.22)
+                    : UIColor.systemCyan.withAlphaComponent(inTarget ? 0.10 : 0.03)
+                plane.materials = [Self.material(fill)]
                 let node = SCNNode(geometry: plane)
                 node.name = "wall:" + wall.id
                 let mid = wall.midpoint
@@ -133,10 +144,11 @@ struct ARPlacementView: UIViewRepresentable {
                 let y = SIMD3<Float>(0, 1, 0)
                 let z = simd_cross(x, y)
                 node.simdTransform = simd_float4x4(SIMD4<Float>(x, 0), SIMD4<Float>(y, 0), SIMD4<Float>(z, 0), SIMD4<Float>(center, 1))
-                node.addChildNode(Self.outline(width: Float(length), height: Float(wall.height)))
+                let outlineColor: UIColor = chosenWall ? UIColor.systemOrange : UIColor.systemCyan.withAlphaComponent(inTarget ? 0.8 : 0.2)
+                node.addChildNode(Self.outline(width: Float(length), height: Float(wall.height), color: outlineColor))
                 group.addChildNode(node)
             }
-            for room in parent.plan.rooms where room.floorPolygon.count >= 3 {
+            for room in parent.plan.rooms where room.floorPolygon.count >= 3 && (targetRoom == nil || targetRoom == room.id) {
                 for (prefix, z, alpha) in [("floor:", 0.0, 0.05), ("ceil:", room.height, 0.04)] {
                     let path = UIBezierPath()
                     path.move(to: CGPoint(x: room.floorPolygon[0].x, y: room.floorPolygon[0].y))
@@ -164,7 +176,7 @@ struct ARPlacementView: UIViewRepresentable {
             return m
         }
 
-        private static func outline(width: Float, height: Float) -> SCNNode {
+        private static func outline(width: Float, height: Float, color: UIColor) -> SCNNode {
             let w = width / 2, h = height / 2
             let corners = [SCNVector3(-w, -h, 0), SCNVector3(w, -h, 0), SCNVector3(w, h, 0), SCNVector3(-w, h, 0)]
             let source = SCNGeometrySource(vertices: corners)
@@ -172,7 +184,7 @@ struct ARPlacementView: UIViewRepresentable {
             let element = SCNGeometryElement(indices: indices, primitiveType: .line)
             let geometry = SCNGeometry(sources: [source], elements: [element])
             let m = SCNMaterial()
-            m.diffuse.contents = UIColor.systemCyan.withAlphaComponent(0.8)
+            m.diffuse.contents = color
             m.lightingModel = .constant
             geometry.materials = [m]
             return SCNNode(geometry: geometry)

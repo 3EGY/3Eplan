@@ -32,8 +32,12 @@ struct ARPlacementScreen: View {
     @State private var loadError: String?
     @State private var showPicker = false
     @State private var expanded = true
+    /// The room or wall taps count on
+    @State private var target: PlacementTarget
+    @State private var choosingTarget = false
 
     init(plan: FloorPlanData, floorY: Double, source: ARPlacementSource, design: TradeDesign,
+         target: PlacementTarget = .anywhere, initialTrade: Trade? = nil,
          onSave: @escaping (TradeDesign) -> Void, onClose: (() -> Void)? = nil) {
         self.plan = plan
         self.floorY = floorY
@@ -41,6 +45,11 @@ struct ARPlacementScreen: View {
         self.onSave = onSave
         self.onClose = onClose
         _design = State(initialValue: design)
+        _target = State(initialValue: target)
+        if let initialTrade, initialTrade.placesItems {
+            _trade = State(initialValue: initialTrade)
+            _typeId = State(initialValue: Catalog.items(for: initialTrade).first?.id ?? "el.so1")
+        }
     }
 
     private var settings: TradeSettings { settingsStore.settings }
@@ -52,7 +61,7 @@ struct ARPlacementScreen: View {
             Color.black.ignoresSafeArea()
             if let session {
                 ARPlacementView(session: session, plan: plan, mapping: SpatialMapping(floorY: floorY), design: design,
-                                selectedId: selectedId, onTap: handle, onTracking: { tracking = $0 })
+                                selectedId: selectedId, target: target, onTap: handle, onTracking: { tracking = $0 })
                     .ignoresSafeArea()
             } else if let loadError {
                 ContentUnavailableView(tr("Camera unavailable", "الكاميرا غير متاحة"), systemImage: "camera.metering.unknown",
@@ -65,6 +74,7 @@ struct ARPlacementScreen: View {
                 .allowsHitTesting(false)
             VStack(spacing: 8) {
                 topBar
+                targetBar
                 if let message = tracking.message, session != nil {
                     Label(message, systemImage: "viewfinder")
                         .font(.footnote.weight(.medium))
@@ -83,6 +93,12 @@ struct ARPlacementScreen: View {
         .placementDialogs(pending: $pending, plan: plan, design: design, settings: settings, place: place)
         .sheet(isPresented: $showPicker) {
             ItemPickerSheet(trade: $trade, status: $status) { id in typeId = id; showPicker = false }
+        }
+        .sheet(isPresented: $choosingTarget) {
+            CameraTargetSheet(plan: plan, target: target, confirmTitle: tr("Record here", "سجّل هنا")) { t in
+                target = t
+                choosingTarget = false
+            }
         }
         .onChange(of: design) { _, value in onSave(value) }
         .onChange(of: trade) { _, t in
@@ -140,11 +156,16 @@ struct ARPlacementScreen: View {
         switch item.mount {
         case .wall:
             let wallHit = hits.lazy.compactMap { h -> (id: String, point: Vec3)? in
-                if case .wall(let id, let p) = h { return (id, p) }
+                if case .wall(let id, let p) = h, let w = plan.wall(id), target.accepts(wall: w) { return (id, p) }
                 return nil
             }.first
             guard let wallHit, let wall = plan.wall(wallHit.id) else {
-                toast = ToastMessage(text: tr("Aim at the wall and tap the element's real position", "وجّه الكاميرا إلى الحائط واضغط على مكان العنصر الحقيقي"), isError: true)
+                if target.isAnywhere {
+                    toast = ToastMessage(text: tr("Aim at the wall and tap the element's real position", "وجّه الكاميرا إلى الحائط واضغط على مكان العنصر الحقيقي"), isError: true)
+                } else {
+                    toast = ToastMessage(text: tr("Aim at \(target.title(in: plan)) (highlighted) and tap the element's real position",
+                                                  "وجّه الكاميرا إلى \(target.title(in: plan)) (المظلل) واضغط على مكان العنصر الحقيقي"), isError: true)
+                }
                 return
             }
             let offset = PlacementEngine.offset(of: wallHit.point.xy, on: wall)
@@ -154,8 +175,8 @@ struct ARPlacementScreen: View {
         case .ceiling, .floor:
             let point: Vec3? = hits.lazy.compactMap { h -> Vec3? in
                 switch h {
-                case .ceiling(let p) where item.mount == .ceiling: return p
-                case .floor(let p) where item.mount == .floor: return p
+                case .ceiling(let p) where item.mount == .ceiling && target.accepts(point: p.xy, plan: plan): return p
+                case .floor(let p) where item.mount == .floor && target.accepts(point: p.xy, plan: plan): return p
                 default: return nil
                 }
             }.first
@@ -164,7 +185,8 @@ struct ARPlacementScreen: View {
                                      : tr("Aim at the floor", "وجّه الكاميرا إلى الأرضية"), isError: true)
                 return
             }
-            let element = PlacementEngine.makeFreeItem(typeId: item.id, status: status, at: point.xy, design: design, plan: plan, source: "camera")
+            var element = PlacementEngine.makeFreeItem(typeId: item.id, status: status, at: point.xy, design: design, plan: plan, source: "camera")
+            if let room = target.roomId(for: nil, plan: plan) { element.roomId = room }
             design.put(element)
             added.append(element.id)
             feedback()
@@ -174,7 +196,10 @@ struct ARPlacementScreen: View {
 
     private func place(_ draft: PlacementDraft) {
         switch PlacementEngine.finalize(draft, design: design, plan: plan, settings: settings) {
-        case .success(let element):
+        case .success(let placed):
+            var element = placed
+            // On a wall two rooms share, the element goes into the chosen room
+            if let room = target.roomId(for: element.wallId.flatMap { plan.wall($0) }, plan: plan) { element.roomId = room }
             var d = design
             PlacementEngine.commit(element, into: &d, partner: draft.groupWith)
             design = d
@@ -222,6 +247,23 @@ struct ARPlacementScreen: View {
             .disabled(added.isEmpty)
             .accessibilityLabel(tr("Undo last", "تراجع عن الأخير"))
         }
+        .foregroundStyle(.primary)
+    }
+
+    /// Where taps count, and the button to change it
+    private var targetBar: some View {
+        Button { choosingTarget = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: target.isAnywhere ? "scope" : "mappin.and.ellipse")
+                Text(target.title(in: plan)).font(.subheadline.weight(.semibold)).lineLimit(1)
+                Text(tr("Change", "تغيير")).font(.caption.weight(.semibold))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Color.accentColor.opacity(0.25), in: Capsule())
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
         .foregroundStyle(.primary)
     }
 

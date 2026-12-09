@@ -45,6 +45,20 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
 
+      - name: Put the app group in the app and the widget
+        run: |
+          # The build is unsigned; an ad-hoc signature carries the shared-folder entitlement for the signing tool to keep
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          for F in "$APP"/Frameworks/*.framework "$APP"/Frameworks/*.dylib; do
+            [ -e "$F" ] && codesign --force --sign - "$F"
+          done
+          for EXT in "$APP"/PlugIns/*.appex; do
+            [ -d "$EXT" ] && codesign --force --sign - --entitlements ThreeEPlanWidget/ThreeEPlanWidget.entitlements "$EXT"
+          done
+          codesign --force --sign - --entitlements ThreeEPlan/ThreeEPlan.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+          ls "$APP/PlugIns"
+
       - name: Package IPA
         run: |
           mkdir -p Payload
