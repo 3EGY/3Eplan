@@ -129,7 +129,9 @@ extension Model3D {
 
     // MARK: Trade elements
 
+    /// A network's colour: the one set in Settings, else the standard one
     static func color(_ layer: SystemLayer) -> DrawingColor? {
+        if layer != .none, let custom = TradeLook.current.color(layer.rawValue) { return custom }
         switch layer {
         case .power: return DrawingColor(0.78, 0.15, 0.14)
         case .lighting: return DrawingColor(0.80, 0.50, 0.02)
@@ -144,6 +146,7 @@ extension Model3D {
     }
 
     static func color(_ trade: Trade) -> DrawingColor {
+        if let custom = TradeLook.current.color(trade.rawValue) { return custom }
         switch trade {
         case .electrical: return DrawingColor(0.85, 0.45, 0.05)
         case .plumbing: return DrawingColor(0.10, 0.45, 0.85)
@@ -200,23 +203,16 @@ extension Model3D {
             if !item.notes.isEmpty { info.append(("notes", item.notes)) }
             info.append(("source", item.source))
 
-            var part = Part(name: "\(item.code) \(cat.en)", group: group, material: mat, info: info)
-            switch cat.mount {
-            case .floor:
-                part.addBox(center: Vec3(item.position.x, item.position.y, s.z / 2), size: s, yaw: item.rotation * .pi / 180)
-            case .ceiling:
-                part.addBox(center: Vec3(item.position.x, item.position.y, item.position.z - s.z / 2), size: s,
-                            yaw: item.rotation * .pi / 180)
-            case .wall:
-                if let id = item.wallId, let w = plan.wall(id) {
-                    // The wall line is the room-side face; the element sits on it, inside the room
-                    let c = item.position.xy - w.outward * (s.y / 2)
-                    part.addBox(center: Vec3(c.x, c.y, item.position.z), size: s, yaw: atan2(w.direction.y, w.direction.x))
-                } else {
-                    part.addBox(center: item.position, size: s, yaw: item.rotation * .pi / 180)
-                }
+            // Close to the real thing: one part per surface (plate, rockers, glass, light …), all with the element's details
+            let accent = item.status == .existing ? colour : (color(item.layer) ?? color(item.trade))
+            for (tone, mesh) in ItemShapes.meshes(for: item, in: plan) {
+                let c = ItemShapes.color(tone, typeId: item.typeId, accent: accent)
+                let toneMat = tone == .accent ? mat : model.material("\(tone.rawValue)_\(c.hex.dropFirst())", c, opacity: tone.opacity)
+                var part = Part(name: "\(item.code) \(cat.en)", group: group, material: toneMat, info: info)
+                part.positions = mesh.positions
+                part.indices = mesh.indices
+                model.add(part)
             }
-            model.add(part)
         }
     }
 

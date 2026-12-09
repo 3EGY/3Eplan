@@ -33,7 +33,8 @@ struct PlanItem: Codable, Identifiable, Equatable {
 
     var catalog: CatalogItem { Catalog.item(typeId) }
     var trade: Trade { catalog.trade }
-    var resolvedSize: Vec3 { size ?? catalog.size }
+    /// Measured size, else the size set in Settings for this type, else the catalog's
+    var resolvedSize: Vec3 { size ?? TradeLook.current.size(typeId) ?? catalog.size }
 
     init(id: UUID = UUID(), code: String, typeId: String, status: ItemStatus = .proposed, layer: SystemLayer? = nil,
          position: Vec3, wallId: String? = nil, roomId: String? = nil, notes: String = "", groupId: UUID? = nil,

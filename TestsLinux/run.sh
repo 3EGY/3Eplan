@@ -19,6 +19,10 @@ swiftc \
   ThreeEPlan/Core/Model/PlacementTarget.swift \
   ThreeEPlan/Core/Model/CoolScan.swift \
   ThreeEPlan/Core/Model/SpatialAlign.swift \
+  ThreeEPlan/Core/Symbols/TradeLook.swift \
+  ThreeEPlan/Core/Symbols/SymbolPen.swift \
+  ThreeEPlan/Core/Symbols/PlanSymbolLibrary.swift \
+  ThreeEPlan/Core/Symbols/ItemShapes.swift \
   ThreeEPlan/Core/Model/Project.swift \
   ThreeEPlan/Core/Model/Takeoff.swift \
   ThreeEPlan/Core/Model/TradeDesign.swift \

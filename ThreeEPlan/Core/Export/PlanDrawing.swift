@@ -158,25 +158,9 @@ enum PlanLayers {
 
     static let existingColor = DrawingColor(0.20, 0.55, 0.30)
 
+    /// The network's colour (or the trade's), with the ones set in Settings
     private static func color(_ trade: Trade, _ network: SystemLayer) -> DrawingColor {
-        switch network {
-        case .power: return DrawingColor(0.78, 0.15, 0.14)
-        case .lighting: return DrawingColor(0.80, 0.50, 0.02)
-        case .data: return DrawingColor(0.10, 0.32, 0.78)
-        case .fire: return DrawingColor(0.76, 0.28, 0.04)
-        case .camera: return DrawingColor(0.49, 0.22, 0.70)
-        case .coldWater: return DrawingColor(0.05, 0.55, 0.85)
-        case .hotWater: return DrawingColor(0.85, 0.25, 0.25)
-        case .drain: return DrawingColor(0.40, 0.40, 0.40)
-        case .none:
-            switch trade {
-            case .electrical: return DrawingColor(0.85, 0.45, 0.05)
-            case .plumbing: return DrawingColor(0.10, 0.45, 0.85)
-            case .finishes: return DrawingColor(0.55, 0.30, 0.75)
-            case .carpentry: return DrawingColor(0.55, 0.36, 0.20)
-            case .furniture: return DrawingColor(0.15, 0.55, 0.45)
-            }
-        }
+        Model3D.color(network) ?? Model3D.color(trade)
     }
 
     private static func aci(_ trade: Trade, _ network: SystemLayer) -> Int {
@@ -403,33 +387,24 @@ extension PlanDrawing {
         for item in design.items {
             let layer = PlanLayers.itemLayerId(item)
             let p = item.position.xy
-            if item.catalog.mount == .floor {
+            // The CAD symbol (real size for furniture and fixtures), then the element's code
+            for shape in PlanSymbolLibrary.shapes(for: item, in: plan) { add(layer, shape) }
+            if PlanSymbolLibrary.isToScale(item.typeId) {
                 let size = item.resolvedSize
-                let a = item.rotation * .pi / 180
-                let u = Vec2(cos(a), sin(a)), v = u.perpendicular
-                let hw = size.x / 2, hd = size.y / 2
-                add(layer, .polyline([p - u * hw - v * hd, p + u * hw - v * hd, p + u * hw + v * hd, p - u * hw + v * hd],
-                                     closed: true, filled: true))
-                let h = min(0.1, max(0.05, min(size.x, size.y) * 0.25))
-                add(layer, .text(item.catalog.code, at: p + v * (h * 0.6), height: h, angle: Self.readable(p, p + u), align: .center))
-                add(layer, .text(item.code, at: p - v * (h * 0.7), height: h * 0.8, angle: Self.readable(p, p + u), align: .center))
+                let h = min(0.08, max(0.045, min(size.x, size.y) * 0.18))
+                let at = PlanSymbolLibrary.placement(of: item, in: plan)
+                let inside = item.catalog.mount == .wall ? p + at.inward * (size.y + h * 1.2) : p
+                add(layer, .text(item.code, at: inside, height: h, angle: 0, align: .center))
                 continue
             }
-            let r = 0.09
-            add(layer, .circle(p, radius: r, filled: true))
-            if item.status == .existing { add(layer, .circle(p, radius: r * 0.7, filled: false)) }
-            if item.catalog.mount == .ceiling {
-                let k = r * 0.7071
-                add(layer, .line(p + Vec2(-k, -k), p + Vec2(k, k)))
-                add(layer, .line(p + Vec2(-k, k), p + Vec2(k, -k)))
-            }
-            add(layer, .text(item.catalog.code, at: p, height: 0.055, angle: 0, align: .center))
             // Label toward the room: code and mounting height
-            let inward = item.wallId.flatMap { plan.wall($0) }.map { $0.outward * -1 } ?? Vec2(0, -1)
+            let at = PlanSymbolLibrary.placement(of: item, in: plan)
+            let reach = TradeLook.symbolRadius * TradeLook.current.scale(for: item.trade) * 2.4 + 0.07
             let label = item.catalog.mount == .wall
                 ? "\(item.code) · " + tr("h ", "ع ") + Units.cm(item.position.z)
                 : item.code
-            add(layer, .text(label, at: p + inward * 0.2, height: 0.065, angle: 0, align: .center))
+            let offset = item.catalog.mount == .wall ? at.inward * reach : Vec2(0, -reach)
+            add(layer, .text(label, at: p + offset, height: 0.065, angle: 0, align: .center))
         }
 
         // Finishes written under the room name

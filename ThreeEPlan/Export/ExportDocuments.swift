@@ -78,7 +78,7 @@ enum ExportDocuments {
             let layout = PlanLayout(plan: plan, rect: CGRect(origin: .zero, size: size))
             FloorPlanRenderer.draw(plan, in: c.cgContext, layout: layout, highlightRoomId: nil)
             if !design.finishes.isEmpty { TradeDrawing.drawFinishes(plan: plan, design: design, layout: layout, ctx: c.cgContext) }
-            TradeDrawing.overlay(design, layout: layout, ctx: c.cgContext, focus: nil, layers: Set(SystemLayer.allCases))
+            TradeDrawing.overlay(design, plan: plan, layout: layout, ctx: c.cgContext, focus: nil, layers: Set(SystemLayer.allCases))
             FloorPlanRenderer.drawStamp(stamp, in: CGRect(x: 0, y: size.height, width: size.width, height: band), ctx: c.cgContext)
         }
     }

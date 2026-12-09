@@ -31,6 +31,7 @@ struct TradeSettingsView: View {
                 case .carpentry: carpentry
                 case .furniture: furniture
                 }
+                if tab.placesItems { TradeLookSection(trade: tab) }
                 Section {
                     Button(tr("Restore defaults", "استعادة القيم الافتراضية"), role: .destructive) { confirmReset = true }
                 }
@@ -229,6 +230,13 @@ struct CentimeterStepper: View {
     var step: Double = 0.05
     @State private var text = ""
     @FocusState private var focused: Bool
+
+    init(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double = 0.05) {
+        self.title = title
+        _value = value
+        self.range = range
+        self.step = step
+    }
 
     var body: some View {
         HStack {

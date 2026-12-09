@@ -805,6 +805,64 @@ check(m3OBJ.obj.contains("g Electrical_Power") && m3OBJ.obj.contains("# code: E-
 check(m3OBJ.obj.components(separatedBy: "\nf ").count - 1 == m3Project.triangleCount, "every triangle in the OBJ")
 print("PASS 3D models")
 
+// CAD symbols and real shapes for every element
+for syItem in Catalog.items {
+    let syShapes = PlanSymbolLibrary.sample(typeId: syItem.id, at: Vec2(0, 0))
+    check(!syShapes.isEmpty, "a plan symbol for \(syItem.id)")
+    let syParts = ItemShapes.parts(typeId: syItem.id, size: syItem.size, height: 1.0)
+    check(!syParts.isEmpty && syParts.allSatisfy { $0.size.x > 0 && $0.size.y > 0 && $0.size.z > 0 }, "a 3D shape for \(syItem.id)")
+}
+func syPoints(_ shapes: [DrawingShape]) -> [Vec2] {
+    shapes.flatMap { shape -> [Vec2] in
+        switch shape {
+        case .line(let a, let b): return [a, b]
+        case .polyline(let p, _, _): return p
+        case .circle(let c, let r, _): return [c + Vec2(r, 0), c - Vec2(r, 0), c + Vec2(0, r), c - Vec2(0, r)]
+        case .arc(let c, let r, let a0, let a1):
+            var sweep = a1 - a0
+            while sweep <= 0 { sweep += 360 }
+            return (0...12).map { k in let a = (a0 + sweep * Double(k) / 12) * .pi / 180; return c + Vec2(cos(a), sin(a)) * r }
+        case .text(_, let at, _, _, _): return [at]
+        }
+    }
+}
+// A socket on the south wall of the test room: its symbol stands inside the room
+let syPlan = testPlan()
+let sySocket = PlanItem(code: "E-1", typeId: "el.so1", position: Vec3(1, 0, 0.3), wallId: "W1", roomId: "R1")
+let sySocketPts = syPoints(PlanSymbolLibrary.shapes(for: sySocket, in: syPlan))
+check(sySocketPts.allSatisfy { $0.y >= -1e-9 } && sySocketPts.contains { $0.y > 0.1 }, "a wall symbol faces into the room")
+let syEast = PlanItem(code: "E-2", typeId: "el.sw1", position: Vec3(4, 1.5, 1.2), wallId: "W2", roomId: "R1")
+check(syPoints(PlanSymbolLibrary.shapes(for: syEast, in: syPlan)).allSatisfy { $0.x <= 4 + 1e-9 }, "on the east wall it faces west")
+// A bed drawn to size, its head at the nearer wall whichever way it was turned
+let syBed = PlanItem(code: "U-1", typeId: "fu.bed", position: Vec3(2, 1.0, 0), rotation: 180)
+let syBedPts = syPoints(PlanSymbolLibrary.shapes(for: syBed, in: syPlan))
+let syMinX = syBedPts.map(\.x).min()!, syMaxX = syBedPts.map(\.x).max()!
+check(abs((syMaxX - syMinX) - 1.6) < 0.01, "a bed is drawn to its width")
+check(PlanSymbolLibrary.placement(of: syBed, in: syPlan).inward.y > 0.9, "the bed's front faces away from the wall it stands on")
+// 3D: the socket's shape stays on the room side and is made of several surfaces
+let syMeshes = ItemShapes.meshes(for: sySocket, in: syPlan)
+check(syMeshes.count >= 2 && syMeshes.allSatisfy { m in m.part.positions.allSatisfy { $0.y >= -1e-9 } }
+      && syMeshes.allSatisfy { m in m.part.indices.allSatisfy { $0 >= 0 && $0 < m.part.positions.count } }, "3D shape on the room side")
+let syLamp = ItemShapes.meshes(for: PlanItem(code: "E-3", typeId: "el.lceil", position: Vec3(2, 1.5, 2.7)), in: syPlan)
+check(syLamp.contains { $0.tone == .glow } && syLamp.allSatisfy { m in m.part.positions.allSatisfy { $0.z <= 2.7 + 1e-9 } },
+      "a ceiling light hangs under the ceiling and glows")
+// Settings: sizes, colours and symbol sizes
+check(DrawingColor(hex: "#3366CC")?.hex == "#3366CC" && DrawingColor(hex: "zz") == nil, "colours as hex")
+let syLookBefore = TradeLook.current
+TradeLook.current.sizes["fu.bed"] = Vec3(1.8, 2.0, 0.5)
+TradeLook.current.colors[SystemLayer.power.rawValue] = "#112233"
+TradeLook.current.symbolScale[Trade.electrical.rawValue] = 2
+check(syBed.resolvedSize.x == 1.8 && Model3D.color(.power)?.hex == "#112233", "sizes and colours from Settings")
+let syBigPts = syPoints(PlanSymbolLibrary.shapes(for: sySocket, in: syPlan))
+check(syBigPts.map(\.y).max()! > sySocketPts.map(\.y).max()! * 1.9, "bigger symbols from Settings")
+var sySettings = TradeSettings()
+sySettings.look = TradeLook.current
+let syBack = try! JSONDecoder().decode(TradeSettings.self, from: JSONEncoder().encode(sySettings))
+check(syBack.look == TradeLook.current, "the look is saved with the settings")
+TradeLook.current = syLookBefore
+check(syBed.resolvedSize.x == 1.6, "standard sizes again")
+print("PASS symbols and shapes")
+
 // Cooling and power saving while scanning
 let csDefault = CoolScanSettings()
 let csCool = CoolScan.decide(.normal, lowPower: false, charging: false, settings: csDefault)

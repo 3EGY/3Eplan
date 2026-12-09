@@ -256,32 +256,31 @@ struct ARPlacementView: UIViewRepresentable {
             let group = SCNNode()
             group.name = "items"
             let mapping = parent.mapping
+            let plan = parent.plan
             for item in parent.design.items {
                 let selected = item.id == parent.selectedId
-                let color = item.ink
-                let node: SCNNode
-                if item.catalog.mount == .floor {
-                    let s = item.resolvedSize
-                    let box = SCNBox(width: CGFloat(s.x), height: CGFloat(s.z), length: CGFloat(s.y), chamferRadius: 0.01)
-                    let m = SCNMaterial()
-                    m.diffuse.contents = color.withAlphaComponent(selected ? 0.55 : 0.30)
-                    m.lightingModel = .constant
-                    box.materials = [m]
-                    node = SCNNode(geometry: box)
-                    node.simdPosition = mapping.world(Vec3(item.position.x, item.position.y, s.z / 2))
-                    node.simdEulerAngles = SIMD3<Float>(0, Float(item.rotation * .pi / 180 + mapping.placement.yaw), 0)
-                } else {
-                    let sphere = SCNSphere(radius: selected ? 0.06 : 0.045)
-                    let m = SCNMaterial()
-                    m.diffuse.contents = color
-                    m.emission.contents = selected ? color : UIColor.black
-                    sphere.materials = [m]
-                    node = SCNNode(geometry: sphere)
-                    node.simdPosition = mapping.world(item.position)
-                }
+                // The element's real shape where it is in the room
+                let node = ItemNodes.node(for: item, plan: plan, place: { p in
+                    let w = mapping.world(p)
+                    return SCNVector3(w.x, w.y, w.z)
+                }, highlighted: selected)
                 node.name = "item:" + item.id.uuidString
-                node.addChildNode(Self.label(item.catalog.code + (item.status == .existing ? "" : " ✦"),
-                                             above: item.catalog.mount == .floor ? Float(item.resolvedSize.z / 2) + 0.06 : 0.08))
+                // Small things get a marker ring so they stay easy to see and tap
+                if item.catalog.mount != .floor, max(item.resolvedSize.x, item.resolvedSize.z) < 0.2 {
+                    let ring = SCNNode(geometry: SCNSphere(radius: selected ? 0.05 : 0.035))
+                    let m = SCNMaterial()
+                    m.diffuse.contents = item.ink.withAlphaComponent(0.25)
+                    m.lightingModel = .constant
+                    m.writesToDepthBuffer = false
+                    ring.geometry?.materials = [m]
+                    ring.simdPosition = mapping.world(item.position)
+                    node.addChildNode(ring)
+                }
+                let top = item.catalog.mount == .floor ? item.resolvedSize.z + 0.08
+                    : item.catalog.mount == .ceiling ? item.position.z - item.resolvedSize.z - 0.12 : item.position.z + item.resolvedSize.z / 2 + 0.06
+                let label = Self.label(item.catalog.code + (item.status == .existing ? "" : " ✦"), above: 0)
+                label.simdPosition = mapping.world(Vec3(item.position.x, item.position.y, top))
+                node.addChildNode(label)
                 group.addChildNode(node)
             }
             root.addChildNode(group)

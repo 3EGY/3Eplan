@@ -89,6 +89,8 @@ struct TradeSettings: Codable, Equatable {
     var carpentry = Carpentry()
     /// Per-type default centre heights (metres) that override the catalog value
     var heightOverrides: [String: Double] = [:]
+    /// Symbol sizes, network colours, element sizes and colours
+    var look = TradeLook()
     /// Route review limits
     var maxRunMeters = 20.0
     var maxBends = 2
@@ -106,6 +108,7 @@ struct TradeSettings: Codable, Equatable {
         finishes = (try? c.decode(Finishes.self, forKey: .finishes)) ?? Finishes()
         carpentry = (try? c.decode(Carpentry.self, forKey: .carpentry)) ?? Carpentry()
         heightOverrides = (try? c.decode([String: Double].self, forKey: .heightOverrides)) ?? [:]
+        look = (try? c.decode(TradeLook.self, forKey: .look)) ?? TradeLook()
         maxRunMeters = (try? c.decode(Double.self, forKey: .maxRunMeters)) ?? 20
         maxBends = (try? c.decode(Int.self, forKey: .maxBends)) ?? 2
     }

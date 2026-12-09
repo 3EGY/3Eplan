@@ -37,8 +37,10 @@ struct ItemPalette: View {
                 HStack(spacing: 8) {
                     ForEach(items(in: group)) { item in
                         Button { selection = item.id } label: {
-                            VStack(spacing: 4) {
-                                Image(systemName: item.icon).font(.title3)
+                            VStack(spacing: 2) {
+                                // The CAD symbol it will have on the plan
+                                SymbolThumbnail(typeId: item.id, color: selection == item.id ? trade.color : Color.primary)
+                                    .frame(width: 30, height: 30)
                                 Text(item.title).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
                             }
                             .frame(width: 78, height: 62)

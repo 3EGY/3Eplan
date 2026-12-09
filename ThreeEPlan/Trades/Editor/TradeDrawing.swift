@@ -2,7 +2,7 @@ import UIKit
 
 /// Draws the elements and routes of all trades on top of the dimensioned plan.
 enum TradeDrawing {
-    static func overlay(_ design: TradeDesign, layout: PlanLayout, ctx: CGContext, focus: Trade?, layers: Set<SystemLayer>,
+    static func overlay(_ design: TradeDesign, plan: FloorPlanData?, layout: PlanLayout, ctx: CGContext, focus: Trade?, layers: Set<SystemLayer>,
                         selectedId: UUID? = nil, draft: [Vec2] = [], draftLayer: SystemLayer = .power) {
         let k = max(0.8, layout.k)
         ctx.saveGState()
@@ -43,11 +43,16 @@ enum TradeDrawing {
         let sorted = design.items.sorted { ($0.catalog.mount == .floor ? 0 : 1) < ($1.catalog.mount == .floor ? 0 : 1) }
         for item in sorted where item.layer == .none || layers.contains(item.layer) {
             let emphasized = focus == nil || item.trade == focus
-            PlanSymbols.draw(item, layout: layout, ctx: ctx, scale: k, emphasized: emphasized, selected: item.id == selectedId)
+            PlanSymbols.draw(item, plan: plan, layout: layout, ctx: ctx, scale: k, emphasized: emphasized, selected: item.id == selectedId)
             if emphasized, item.catalog.mount != .floor {
+                // The code beyond the symbol, toward the room
+                let at = PlanSymbolLibrary.placement(of: item, in: plan)
                 let p = layout.pt(item.position.xy)
-                PlanSymbols.label(item.code, at: CGPoint(x: p.x, y: p.y + 15 * k), font: .systemFont(ofSize: 7 * k, weight: .semibold),
-                                  color: item.ink, background: true)
+                let toward = item.catalog.mount == .wall ? at.inward : Vec2(0, -1)
+                let reach: CGFloat = PlanSymbolLibrary.isToScale(item.typeId)
+                    ? CGFloat(item.resolvedSize.y) * layout.s + 8 * k : 24 * k
+                PlanSymbols.label(item.code, at: CGPoint(x: p.x + CGFloat(toward.x) * reach, y: p.y - CGFloat(toward.y) * reach),
+                                  font: .systemFont(ofSize: 7 * k, weight: .semibold), color: item.ink, background: true)
             }
         }
     }
@@ -63,7 +68,7 @@ enum TradeDrawing {
             FloorPlanRenderer.draw(plan, in: c.cgContext, layout: layout, highlightRoomId: highlightRoomId)
             drawGrid(layout: layout, ctx: c.cgContext, step: gridStep)
             if focus == .finishes { drawFinishes(plan: plan, design: design, layout: layout, ctx: c.cgContext) }
-            overlay(design, layout: layout, ctx: c.cgContext, focus: focus, layers: layers, selectedId: selectedId,
+            overlay(design, plan: plan, layout: layout, ctx: c.cgContext, focus: focus, layers: layers, selectedId: selectedId,
                     draft: draft, draftLayer: draftLayer)
             for (i, v) in handles.enumerated() {
                 let p = layout.pt(v)
@@ -133,7 +138,7 @@ enum TradeDrawing {
                 var only = design
                 only.items = design.items(for: trade)
                 only.routes = design.routes.filter { $0.layer.trade == trade }
-                overlay(only, layout: layout, ctx: c.cgContext, focus: trade, layers: Set(SystemLayer.allCases))
+                overlay(only, plan: plan, layout: layout, ctx: c.cgContext, focus: trade, layers: Set(SystemLayer.allCases))
                 PlanSymbols.label("\(trade.title) – \(tr("preliminary drawing", "رسم مبدئي"))", at: CGPoint(x: page.midX, y: page.maxY - 36),
                                   font: .systemFont(ofSize: 14, weight: .semibold), color: trade.ink, background: false)
             }
@@ -142,20 +147,12 @@ enum TradeDrawing {
             c.beginPage()
             UIColor.white.setFill(); UIRectFill(page)
             PlanSymbols.label(tr("Symbol legend", "دليل الرموز"), at: CGPoint(x: page.midX, y: 40), font: .boldSystemFont(ofSize: 22), color: .black, background: false)
-            let layout = PlanLayout(plan: plan, rect: page)
             for (i, typeId) in used.prefix(48).enumerated() {
                 let x = CGFloat(i / 12) * 290 + 60, y = CGFloat(i % 12) * 60 + 100
                 let sample = PlanItem(code: "", typeId: typeId, position: Vec3(0, 0, 0))
-                let p = CGPoint(x: x, y: y)
-                let shifted = PlanItem(code: "", typeId: typeId, position: Vec3(layout.planPoint(p).x, layout.planPoint(p).y, 0))
-                if sample.catalog.mount == .floor {
-                    c.cgContext.setStrokeColor(sample.trade.ink.cgColor)
-                    c.cgContext.stroke(CGRect(x: x - 14, y: y - 10, width: 28, height: 20))
-                    PlanSymbols.label(sample.catalog.code, at: p, font: .boldSystemFont(ofSize: 9), color: sample.trade.ink, background: false)
-                } else {
-                    PlanSymbols.draw(shifted, layout: layout, ctx: c.cgContext, scale: 1.4, emphasized: true)
-                }
-                (sample.catalog.title as NSString).draw(at: CGPoint(x: x + 26, y: y - 9),
+                PlanSymbols.drawSample(typeId: typeId, in: CGRect(x: x - 20, y: y - 20, width: 40, height: 40), ctx: c.cgContext,
+                                       color: sample.layer == .none ? sample.trade.ink : sample.layer.ink)
+                (sample.catalog.title as NSString).draw(at: CGPoint(x: x + 30, y: y - 9),
                                                         withAttributes: [.font: UIFont.systemFont(ofSize: 14), .foregroundColor: UIColor.black])
             }
         }
