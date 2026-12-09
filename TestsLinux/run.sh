@@ -37,6 +37,9 @@ swiftc \
   ThreeEPlan/Core/Drawing/DrawingDXF.swift \
   ThreeEPlan/Core/Drawing/LineExtractor.swift \
   ThreeEPlan/Core/Drawing/DrawingEdit.swift \
+  ThreeEPlan/Core/Drawing/Drawing3D.swift \
+  ThreeEPlan/Core/Export/Model3D.swift \
+  ThreeEPlan/Core/Export/ProjectModel3D.swift \
   "$tmp/DeviceInfoStub.swift" \
   TestsLinux/main.swift \
   -o "$tmp/test"

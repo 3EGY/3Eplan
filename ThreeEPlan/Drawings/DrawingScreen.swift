@@ -30,6 +30,7 @@ struct DrawingScreen: View {
     @State private var message: String?
     @State private var snapPoints: [Vec2] = []
     @State private var editing = false
+    @State private var showing3D = false
 
     var body: some View {
         NavigationStack {
@@ -124,6 +125,10 @@ struct DrawingScreen: View {
             toolButton(tr("Edit", "تحرير"), icon: "pencil.and.outline", selected: false) {
                 setTool(.look)
                 editing = true
+            }
+            toolButton("3D", icon: "cube", selected: false) {
+                setTool(.look)
+                showing3D = true
             }
             toolButton(tr("Layers", "الطبقات"), icon: "square.3.layers.3d", selected: false) { showLayers = true }
             toolButton(tr("Fit", "ملء الشاشة"), icon: "arrow.up.left.and.arrow.down.right", selected: false) {
@@ -278,6 +283,11 @@ struct DrawingScreen: View {
     private var sheetsLayer: some View {
         Color.clear
             .sheet(isPresented: $showLayers) { layersSheet }
+            .fullScreenCover(isPresented: $showing3D) {
+                if let drawing {
+                    Drawing3DScreen(drawing: drawing) { updated in persist(updated) }
+                }
+            }
             .fullScreenCover(isPresented: $editing) {
                 if let drawing {
                     DrawingEditorScreen(folder: folder, drawing: drawing, underlay: underlay, viewport: viewport) { edited in

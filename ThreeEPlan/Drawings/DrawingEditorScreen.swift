@@ -37,7 +37,11 @@ struct DrawingEditorScreen: View {
                     DrawingEditCanvas(editor: editor, underlay: underlay, pictureOpacity: pictureOpacity, viewport: viewport)
                     EditorTouchLayer(viewport: $viewport,
                                      onTap: { point, area in tapped(point, area) },
-                                     onDrag: { phase, point, area in dragged(phase, point, area) })
+                                     onDrag: { phase, point, area in dragged(phase, point, area) },
+                                     onHover: { point, area in hovered(point, area) },
+                                     onSecondaryClick: { point, area in rightClicked(point, area) },
+                                     onPencilTap: { editor.toggleEraser() },
+                                     onPencilSeen: { if !editor.pencilActive { editor.pencilActive = true } })
                 }
                 .onAppear {
                     size = geo.size
@@ -47,6 +51,8 @@ struct DrawingEditorScreen: View {
             }
             .background(Color.white)
             .overlay(alignment: .top) { hintBar }
+            .overlay(alignment: .bottomLeading) { undoRedo }
+            .background(shortcuts)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
                     actionBar
@@ -82,6 +88,82 @@ struct DrawingEditorScreen: View {
         }
     }
 
+    private func hovered(_ point: CGPoint?, _ area: CGSize) {
+        guard viewport.scale > 0 else { return }
+        if let point {
+            editor.pointerMoved(to: viewport.drawing(point, in: area), upp: 1 / viewport.scale)
+        } else {
+            editor.pointerLeft()
+        }
+    }
+
+    private func rightClicked(_ point: CGPoint, _ area: CGSize) {
+        guard viewport.scale > 0 else { return }
+        editor.secondaryClick(at: viewport.drawing(point, in: area), upp: 1 / viewport.scale)
+    }
+
+    /// Big undo and redo arrows over the drawing
+    private var undoRedo: some View {
+        HStack(spacing: 0) {
+            Button { editor.undo() } label: {
+                Image(systemName: "arrow.uturn.backward")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 50, height: 46)
+            }
+            .disabled(!editor.canUndo)
+            .accessibilityLabel(tr("Undo", "تراجع"))
+            Divider().frame(height: 26)
+            Button { editor.redo() } label: {
+                Image(systemName: "arrow.uturn.forward")
+                    .font(.system(size: 20, weight: .semibold))
+                    .frame(width: 50, height: 46)
+            }
+            .disabled(!editor.canRedo)
+            .accessibilityLabel(tr("Redo", "إعادة"))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(Color.accentColor)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().stroke(Color.primary.opacity(0.08)))
+        .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
+        .padding(12)
+    }
+
+    /// Keyboard shortcuts for a keyboard on iPad (and Mac): AutoCAD-like letters for the tools
+    private var shortcuts: some View {
+        ZStack {
+            Group {
+                Button("") { editor.undo() }.keyboardShortcut("z", modifiers: .command)
+                Button("") { editor.redo() }.keyboardShortcut("z", modifiers: [.command, .shift])
+                Button("") { editor.copySelection() }.keyboardShortcut("c", modifiers: .command)
+                Button("") { editor.cutSelection() }.keyboardShortcut("x", modifiers: .command)
+                Button("") { editor.paste(at: screenCentre) }.keyboardShortcut("v", modifiers: .command)
+                Button("") {
+                    editor.duplicate(offset: Vec2(24 / max(viewport.scale, 1e-9), -24 / max(viewport.scale, 1e-9)))
+                }.keyboardShortcut("d", modifiers: .command)
+                Button("") { editor.selectAll() }.keyboardShortcut("a", modifiers: .command)
+                Button("") { editor.deleteSelection() }.keyboardShortcut(.delete, modifiers: [])
+                Button("") { editor.cancelAction() }.keyboardShortcut(.escape, modifiers: [])
+                Button("") { editor.finishOrDeselect() }.keyboardShortcut(.return, modifiers: [])
+            }
+            Group {
+                Button("") { editor.tool = .select }.keyboardShortcut("v", modifiers: [])
+                Button("") { editor.tool = .line }.keyboardShortcut("l", modifiers: [])
+                Button("") { editor.tool = .rectangle }.keyboardShortcut("r", modifiers: [])
+                Button("") { editor.tool = .circle }.keyboardShortcut("c", modifiers: [])
+                Button("") { editor.tool = .text }.keyboardShortcut("t", modifiers: [])
+                Button("") { editor.tool = .erase }.keyboardShortcut("e", modifiers: [])
+                Button("") { editor.ortho.toggle() }.keyboardShortcut("o", modifiers: [])
+                Button("") { editor.snapOn.toggle() }.keyboardShortcut("s", modifiers: [])
+                Button("") { viewport = DrawingViewport.fit(editor.drawing.bounds, in: size) }.keyboardShortcut("0", modifiers: .command)
+            }
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
     /// The drawing point in the middle of the screen
     private var screenCentre: Vec2 { viewport.center }
 
@@ -95,12 +177,6 @@ struct DrawingEditorScreen: View {
                 .disabled(closing)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button { editor.undo() } label: { Image(systemName: "arrow.uturn.backward") }
-                .disabled(!editor.canUndo)
-                .accessibilityLabel(tr("Undo", "تراجع"))
-            Button { editor.redo() } label: { Image(systemName: "arrow.uturn.forward") }
-                .disabled(!editor.canRedo)
-                .accessibilityLabel(tr("Redo", "إعادة"))
             Menu {
                 Section(tr("Draw on layer", "الرسم على طبقة")) {
                     ForEach(editor.drawing.layers) { layer in
@@ -154,6 +230,15 @@ struct DrawingEditorScreen: View {
                 .padding(.vertical, 6)
                 .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
                 .allowsHitTesting(false)
+            if editor.pencilActive {
+                Label(tr("Pencil draws, a finger moves the view, double-tap the pencil for the eraser",
+                         "القلم يرسم، والإصبع يحرّك المخطط، والنقر المزدوج على القلم للممحاة"), systemImage: "applepencil")
+                    .font(.caption2)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5)
+                    .background(.regularMaterial, in: Capsule())
+                    .allowsHitTesting(false)
+            }
             if editor.tool != .erase && editor.tool != .text {
                 HStack(spacing: 8) {
                     chip(tr("Snap", "التقاط"), icon: "scope", on: editor.snapOn) { editor.snapOn.toggle() }
@@ -563,12 +648,19 @@ private struct DrawingEditCanvas: View {
 
 /// One finger goes to the tool (tap or drag); two fingers move the view and pinching zooms it.
 /// A one-finger drag is called off when a second finger comes down.
+/// Apple Pencil: once it is used, the pencil works the tool and one finger moves the view; double-tapping the pencil
+/// switches to the eraser. Mouse and trackpad: click and drag work the tool, scrolling moves the view, ⌘ + scroll and
+/// pinching zoom, right click finishes or picks, and the pointer shows where a click would land.
 struct EditorTouchLayer: UIViewRepresentable {
     enum Phase { case began, changed, ended, cancelled }
 
     @Binding var viewport: DrawingViewport
     var onTap: (CGPoint, CGSize) -> Void
     var onDrag: (Phase, CGPoint, CGSize) -> Void
+    var onHover: (CGPoint?, CGSize) -> Void = { _, _ in }
+    var onSecondaryClick: (CGPoint, CGSize) -> Void = { _, _ in }
+    var onPencilTap: () -> Void = {}
+    var onPencilSeen: () -> Void = {}
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -577,20 +669,33 @@ struct EditorTouchLayer: UIViewRepresentable {
         view.backgroundColor = .clear
         view.isMultipleTouchEnabled = true
         let c = context.coordinator
+        let toolTouches: [NSNumber] = [UITouch.TouchType.direct, .pencil, .indirectPointer].map { NSNumber(value: $0.rawValue) }
+
         let tap = UITapGestureRecognizer(target: c, action: #selector(Coordinator.tapped(_:)))
+        tap.allowedTouchTypes = toolTouches
+        let rightClick = UITapGestureRecognizer(target: c, action: #selector(Coordinator.rightClicked(_:)))
+        rightClick.buttonMaskRequired = .secondary
+        rightClick.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.indirectPointer.rawValue)]
         let one = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.dragged(_:)))
         one.maximumNumberOfTouches = 1
+        one.allowedTouchTypes = toolTouches
         let two = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.panned(_:)))
         two.minimumNumberOfTouches = 2
+        two.allowedTouchTypes = [NSNumber(value: UITouch.TouchType.direct.rawValue)]
         let pinch = UIPinchGestureRecognizer(target: c, action: #selector(Coordinator.pinched(_:)))
-        two.delegate = c
-        pinch.delegate = c
-        one.delegate = c
+        // Mouse wheel and two fingers on a trackpad: no touches, only scrolling
+        let scroll = UIPanGestureRecognizer(target: c, action: #selector(Coordinator.scrolled(_:)))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []
+        let hover = UIHoverGestureRecognizer(target: c, action: #selector(Coordinator.hovered(_:)))
+
+        for g in [tap, one, two, pinch, scroll, rightClick] as [UIGestureRecognizer] { g.delegate = c }
         c.oneFinger = one
-        view.addGestureRecognizer(tap)
-        view.addGestureRecognizer(one)
-        view.addGestureRecognizer(two)
-        view.addGestureRecognizer(pinch)
+        for g in [tap, rightClick, one, two, pinch, scroll, hover] as [UIGestureRecognizer] { view.addGestureRecognizer(g) }
+
+        let pencil = UIPencilInteraction()
+        pencil.delegate = c
+        view.addInteraction(pencil)
         return view
     }
 
@@ -598,7 +703,7 @@ struct EditorTouchLayer: UIViewRepresentable {
         context.coordinator.parent = self
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate, UIPencilInteractionDelegate {
         var parent: EditorTouchLayer
         weak var oneFinger: UIPanGestureRecognizer?
         private var start: DrawingViewport?
@@ -606,9 +711,26 @@ struct EditorTouchLayer: UIViewRepresentable {
         private var scale: CGFloat = 1
         private var anchor: CGPoint = .zero
         private var active = 0
+        /// A pencil has been used here: a finger on its own then moves the view
+        private var pencilSeen = false
+        /// What touched last on the one-finger recognizer
+        private var oneTouchType: UITouch.TouchType = .direct
+        /// The current one-finger drag moves the view instead of working the tool
+        private var fingerPans = false
+        private var panStart: DrawingViewport?
+        private var scrollStart: DrawingViewport?
 
         init(_ parent: EditorTouchLayer) {
             self.parent = parent
+        }
+
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            if touch.type == .pencil && !pencilSeen {
+                pencilSeen = true
+                parent.onPencilSeen()
+            }
+            if g === oneFinger { oneTouchType = touch.type }
+            return true
         }
 
         @objc func tapped(_ g: UITapGestureRecognizer) {
@@ -616,8 +738,28 @@ struct EditorTouchLayer: UIViewRepresentable {
             parent.onTap(g.location(in: v), v.bounds.size)
         }
 
+        @objc func rightClicked(_ g: UITapGestureRecognizer) {
+            guard let v = g.view else { return }
+            parent.onSecondaryClick(g.location(in: v), v.bounds.size)
+        }
+
         @objc func dragged(_ g: UIPanGestureRecognizer) {
             guard let v = g.view else { return }
+            if g.state == .began {
+                fingerPans = pencilSeen && oneTouchType == .direct
+                panStart = parent.viewport
+            }
+            if fingerPans {
+                let t = g.translation(in: v)
+                if let s = panStart, g.state == .began || g.state == .changed {
+                    parent.viewport = s.panned(CGSize(width: t.x, height: t.y))
+                }
+                if g.state != .began && g.state != .changed {
+                    fingerPans = false
+                    panStart = nil
+                }
+                return
+            }
             let phase: Phase
             switch g.state {
             case .began: phase = .began
@@ -638,6 +780,39 @@ struct EditorTouchLayer: UIViewRepresentable {
             guard let v = g.view else { return }
             if g.state == .began, active == 0 || anchor == .zero { anchor = g.location(in: v) }
             update(g.state, size: v.bounds.size) { scale = g.scale }
+        }
+
+        /// Scrolling moves the view; with ⌘ or Ctrl held it zooms about the pointer
+        @objc func scrolled(_ g: UIPanGestureRecognizer) {
+            guard let v = g.view else { return }
+            switch g.state {
+            case .began:
+                scrollStart = parent.viewport
+            case .changed:
+                guard let s = scrollStart else { return }
+                let t = g.translation(in: v)
+                if g.modifierFlags.contains(.command) || g.modifierFlags.contains(.control) {
+                    let factor = Double(exp(-t.y / 240))
+                    parent.viewport = s.zoomed(factor, anchor: g.location(in: v), in: v.bounds.size)
+                } else {
+                    parent.viewport = s.panned(CGSize(width: t.x, height: t.y))
+                }
+            default:
+                scrollStart = nil
+            }
+        }
+
+        @objc func hovered(_ g: UIHoverGestureRecognizer) {
+            guard let v = g.view else { return }
+            switch g.state {
+            case .began, .changed: parent.onHover(g.location(in: v), v.bounds.size)
+            default: parent.onHover(nil, v.bounds.size)
+            }
+        }
+
+        func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) {
+            guard UIPencilInteraction.preferredTapAction != .ignore else { return }
+            parent.onPencilTap()
         }
 
         private func update(_ state: UIGestureRecognizer.State, size: CGSize, _ change: () -> Void) {

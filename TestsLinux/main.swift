@@ -734,4 +734,74 @@ check(CADDrawing.aci(nearest: DrawingColor(0.9, 0.1, 0.1)) == 1 && CADDrawing.ac
       && CADDrawing.aci(nearest: DrawingColor(0.1, 0.3, 0.9)) == 5, "PDF colours become AutoCAD colours")
 check(DrawingEdit.snapPoints(edDrawing).contains(Vec2(5, 0)), "middles snap")
 print("PASS drawing editor")
+
+// 3D: drawing layers become walls, columns and floor lines; the project model carries every trade element
+check(Layer3D.guess("A-WALL") == .walls && Layer3D.guess("حوائط") == .walls && Layer3D.guess("COLS") == .columns
+      && Layer3D.guess("DIMS") == .hidden && Layer3D.guess("DRAWING") == .lines && Layer3D.guess("WIN-01") == .windows
+      && Layer3D.guess("LINES") == .walls && Layer3D.guess("باب") == .doors && Layer3D.guess("PDF") == .lines,
+      "layer roles guessed from names")
+var m3Drawing = CADDrawing(name: "Walls 3D", source: .dxf, metresPerUnit: 0.001, layers: [
+    CADDrawing.Layer(id: "A-WALL", aci: 7, visible: true), CADDrawing.Layer(id: "COLS", aci: 1, visible: true),
+    CADDrawing.Layer(id: "DIMS", aci: 2, visible: true), CADDrawing.Layer(id: "DRAWING", aci: 3, visible: true),
+], entities: [
+    .line(Vec2(0, 0), Vec2(4000, 0), layer: "A-WALL"), .line(Vec2(0, 200), Vec2(4000, 200), layer: "A-WALL"),
+    .polyline([Vec2(1000, 1000), Vec2(1300, 1000), Vec2(1300, 1300), Vec2(1000, 1300)], closed: true, layer: "COLS"),
+    .line(Vec2(0, 0), Vec2(100, 100), layer: "DIMS"),
+    .line(Vec2(0, 500), Vec2(1000, 500), layer: "DRAWING"),
+])
+let m3Model = Drawing3D.model(m3Drawing)
+let m3Walls = m3Model.parts.first { $0.name == "A-WALL" }
+check(m3Walls != nil && m3Model.parts.first { $0.name == "DIMS" } == nil, "hidden layers stay out of 3D")
+let m3WallPoints = m3Walls?.positions ?? []
+check(m3WallPoints.count == 8, "two wall lines 20 cm apart are one solid wall, got \(m3WallPoints.count) points")
+check(m3WallPoints.allSatisfy { $0.y > -0.0001 && $0.y < 0.2001 && $0.z >= 0 && $0.z <= 3.0001 }, "the wall fills the gap, 3 m high")
+let m3Column = m3Model.parts.first { $0.name == "COLS" }
+check(m3Column?.positions.count == 8 && m3Column?.indices.count == 36, "a closed column outline becomes a block")
+check(m3Model.parts.first { $0.name == "DRAWING" }?.positions.count == 4, "other lines lie on the floor")
+m3Drawing.layers3D = ["A-WALL": Layer3D(role: .walls, height: 2.5, thickness: 0.05, base: 0, solid: false, pairGap: 0)]
+let m3Unpaired = Drawing3D.model(m3Drawing).parts.first { $0.name == "A-WALL" }
+check(m3Unpaired?.positions.count == 16 && (m3Unpaired?.positions.map(\.z).max() ?? 0) <= 2.5001,
+      "without filling, each line is its own thin wall at the set height")
+let m3Saved = try! JSONDecoder().decode(CADDrawing.self, from: try! JSONEncoder().encode(m3Drawing))
+check(m3Saved.layers3D?["A-WALL"]?.height == 2.5, "3D settings are saved with the drawing")
+let m3Partial = try! JSONDecoder().decode(Layer3D.self, from: Data("{\"role\":\"windows\"}".utf8))
+check(m3Partial.base == 0.9 && m3Partial.height == 1.2, "missing 3D values take the role's usual ones")
+let m3Pairs = Drawing3D.pairWalls([(Vec2(0, 0), Vec2(4, 0)), (Vec2(0, 0.2), Vec2(4, 0.2)), (Vec2(0, 0.25), Vec2(2, 0.25))],
+                                  minGap: 0.03, maxGap: 0.45, minOverlap: 0.05)
+check(m3Pairs.walls.count == 2 && m3Pairs.single.count == 1, "nearest lines pair first, each part used once")
+check(Drawing3D.scale(CADDrawing(name: "p", source: .image, layers: [], entities: [])).metresPerUnit == 0.01,
+      "a picture without a scale is taken as 1 cm a pixel")
+
+var (m3Plan, m3Design) = eastRoom()
+let m3Socket = m3Design.items.first { $0.typeId == "el.so1" }!
+let m3PanelPoint = PlacementEngine.point(on: m3Plan.wall("W04")!, offset: 0.5)
+let m3Panel = PlanItem(code: "E-100", typeId: "el.db", position: Vec3(m3PanelPoint.x, m3PanelPoint.y, 1.6), wallId: "W04", roomId: "R1")
+m3Design.put(m3Panel)
+m3Design.routes.append(TradeRoute(code: "C-01", layer: .power, startId: m3Panel.id, endId: m3Socket.id, waypoints: [],
+                                  elevation: 2.4, diameterMM: 20))
+let m3Project = Model3D.project(m3Plan, design: m3Design)
+let m3Groups = m3Project.groups
+check(m3Groups.contains("Walls") && m3Groups.contains("Floors") && m3Groups.contains("Doors") && m3Groups.contains("Windows")
+      && m3Groups.contains("Furnishing") && m3Groups.contains("Electrical/Power") && m3Groups.contains("Electrical/Power routes"),
+      "project model has the building, every trade and the routes: \(m3Groups)")
+let m3SocketPart = m3Project.parts.first { p in p.info.contains { $0.0 == "catalog_id" && $0.1 == "el.so1" } }
+check(m3SocketPart?.info.contains { $0.0 == "room" && $0.1 == "Bedroom 2" } == true
+      && m3SocketPart?.info.contains { $0.0 == "centre_height_mm" && $0.1 == "300" } == true
+      && m3SocketPart?.info.contains { $0.0 == "status" && $0.1 == "existing" } == true, "element details carried")
+check(m3SocketPart?.positions.allSatisfy { $0.x >= 4.119 } == true, "a wall element sits on the room side of its wall")
+let m3RoutePart = m3Project.parts.first { $0.group == "Electrical/Power routes" }
+check(m3RoutePart?.info.contains { $0.0 == "from" && $0.1 == "E-100" } == true && (m3RoutePart?.positions.count ?? 0) == 24,
+      "a route is three tubes: up, along, down")
+let m3GLB = m3Project.glb()
+check(m3GLB.count > 100 && m3GLB.prefix(4) == Data([0x67, 0x6C, 0x54, 0x46]), "GLB written")
+let m3JSONLength = Int(m3GLB[12]) | Int(m3GLB[13]) << 8 | Int(m3GLB[14]) << 16 | Int(m3GLB[15]) << 24
+let m3JSON = try! JSONSerialization.jsonObject(with: m3GLB.subdata(in: 20..<(20 + m3JSONLength))) as! [String: Any]
+let m3Nodes = m3JSON["nodes"] as! [[String: Any]]
+check(m3Nodes.contains { (($0["extras"] as? [String: Any])?["catalog_id"] as? String) == "el.so1" }, "element details in the GLB")
+check(m3Nodes.contains { ($0["name"] as? String) == "Electrical/Power" && $0["children"] != nil }, "GLB collections")
+let m3OBJ = m3Project.obj(materialFile: "model.mtl")
+check(m3OBJ.obj.contains("g Electrical_Power") && m3OBJ.obj.contains("# code: E-100") && m3OBJ.mtl.contains("newmtl Wall"),
+      "OBJ groups, details and materials")
+check(m3OBJ.obj.components(separatedBy: "\nf ").count - 1 == m3Project.triangleCount, "every triangle in the OBJ")
+print("PASS 3D models")
 print("ALL PASS")

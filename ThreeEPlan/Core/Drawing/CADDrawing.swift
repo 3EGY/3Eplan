@@ -152,6 +152,8 @@ struct CADDrawing: Codable, Equatable, Identifiable {
     /// units: x, y (lower left), width, height
     var underlayFile: String?
     var underlayRect: [Double]?
+    /// How each layer becomes 3D (by layer name); a layer without an entry is guessed from its name
+    var layers3D: [String: Layer3D]?
 
     init(id: UUID = UUID(), name: String, source: Source, originalFile: String? = nil, createdAt: Date = Date(),
          metresPerUnit: Double? = nil, scaleSource: ScaleSource? = nil, layers: [Layer], entities: [Entity]) {

@@ -1,4 +1,5 @@
 import ImageIO
+import SceneKit
 import UIKit
 import XCTest
 @testable import ThreeEPlan
@@ -83,6 +84,42 @@ final class ExportTests: XCTestCase {
             c.cgContext.drawPDFPage(page)
         }
         XCTAssertNotNil(image.pngData())
+    }
+
+    /// The project's 3D model holds every trade element with its details, in GLB, OBJ and USDZ
+    func testProject3DModelCarriesEveryTradeElement() throws {
+        let (project, _) = sample()
+        let urls = try ExportDocuments.make(.model3D, project: project, projectDir: nil, settings: TradeSettings())
+        let names = urls.map(\.lastPathComponent)
+        XCTAssertTrue(names.contains { $0.hasSuffix("_3D.glb") }, "\(names)")
+        XCTAssertTrue(names.contains { $0.hasSuffix("_3D.obj") } && names.contains { $0.hasSuffix("_3D.mtl") }, "\(names)")
+        XCTAssertTrue(names.contains { $0.hasSuffix("_3D.usdz") }, "SceneKit writes USDZ: \(names)")
+        let plan = ExportDocuments.prepared(project).plan
+        let model = Model3D.project(plan, design: project.design)
+        let codes = Set(model.parts.compactMap { p in p.info.first { $0.0 == "code" }?.1 })
+        for item in project.design.items {
+            XCTAssertTrue(codes.contains(item.code), "element \(item.code) is in the 3D model")
+        }
+        let obj = try String(contentsOf: try XCTUnwrap(urls.first { $0.pathExtension == "obj" }), encoding: .utf8)
+        XCTAssertTrue(obj.contains("# element: "), "OBJ carries the element details")
+        XCTAssertNotNil(Model3DScene.node(model).childNodes.first, "the model shows in SceneKit")
+    }
+
+    /// A drawing's layers become 3D with their saved settings, and the model writes USDZ
+    func testDrawingLayersBecome3D() throws {
+        var drawing = CADDrawing(name: "Plan", source: .dxf, metresPerUnit: 0.001, layers: [
+            CADDrawing.Layer(id: "WALLS", aci: 7, visible: true), CADDrawing.Layer(id: "DOORS", aci: 3, visible: true),
+        ], entities: [
+            .line(Vec2(0, 0), Vec2(5000, 0), layer: "WALLS"), .line(Vec2(0, 250), Vec2(5000, 250), layer: "WALLS"),
+            .line(Vec2(1000, 0), Vec2(1900, 0), layer: "DOORS"),
+        ])
+        drawing.layers3D = ["DOORS": Layer3D(role: .doors, height: 2.2, thickness: 0.05, base: 0, solid: false)]
+        let model = Drawing3D.model(drawing)
+        XCTAssertEqual(Set(model.parts.map(\.name)), ["WALLS", "DOORS"])
+        let doorTop = model.parts.first { $0.name == "DOORS" }?.positions.map(\.z).max() ?? 0
+        XCTAssertEqual(doorTop, 2.2, accuracy: 0.0001)
+        let urls = try Model3DScene.files(model, formats: [.usdz, .glb], base: "Plan_3D", stamp: nil, keepIn: nil)
+        XCTAssertEqual(urls.map(\.pathExtension).sorted(), ["glb", "usdz"])
     }
 
     /// A drawing's layered PDF opened again: the same layers, colours and hidden layers, as with a DXF

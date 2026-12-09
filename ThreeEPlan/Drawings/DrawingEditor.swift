@@ -210,6 +210,66 @@ final class DrawingEditor: ObservableObject {
         return p
     }
 
+    // MARK: - Mouse, trackpad, Apple Pencil and keyboard
+
+    /// An Apple Pencil was used: from now on the pencil works the tool and one finger moves the view
+    @Published var pencilActive = false
+    private var toolBeforeEraser: DrawingTool = .select
+
+    /// The pointer (mouse, trackpad or a hovering Apple Pencil) moved without pressing: the shape being drawn follows it,
+    /// and the snap mark shows where a click would land
+    func pointerMoved(to p: Vec2, upp: Double) {
+        guard dragKind == .none else { return }
+        switch tool {
+        case .line, .rectangle, .circle:
+            let q = place(p, upp: upp)
+            hover = draft.isEmpty ? nil : q
+        case .text:
+            _ = place(p, upp: upp)
+        case .select, .erase:
+            break
+        }
+    }
+
+    func pointerLeft() {
+        guard dragKind == .none else { return }
+        hover = nil
+        snapped = nil
+    }
+
+    /// Right click or Return, as in AutoCAD: finish what is being drawn, or let go of the selection
+    func finishOrDeselect() {
+        if !draft.isEmpty {
+            if tool == .line && draft.count >= 2 { finishLine() } else { resetDraft() }
+        } else if !selection.isEmpty {
+            selection = []
+        }
+    }
+
+    /// Right click with the select tool: the line under the pointer becomes the selection
+    func secondaryClick(at p: Vec2, upp: Double) {
+        if tool == .select, let i = DrawingEdit.pick(p, radius: 16 * upp, in: drawing) {
+            if !selection.contains(i) { selection = [i] }
+        } else {
+            finishOrDeselect()
+        }
+    }
+
+    /// Escape: stop what is under way, or let go of the selection
+    func cancelAction() {
+        if !draft.isEmpty || box != nil { resetDraft() } else { selection = [] }
+    }
+
+    /// Apple Pencil double tap: the eraser, and back to the tool before it
+    func toggleEraser() {
+        if tool == .erase {
+            tool = toolBeforeEraser
+        } else {
+            toolBeforeEraser = tool
+            tool = .erase
+        }
+    }
+
     func resetDraft() {
         draft = []
         hover = nil

@@ -14,6 +14,7 @@ enum ExportPackager {
         let fm = FileManager.default
         let prepared = ExportDocuments.prepared(project)
         let stamp = prepared.stamp
+        let fullPlan = prepared.plan
         var plan = prepared.plan
         plan.fixtures = []
         let base = fm.temporaryDirectory.appendingPathComponent("Export-" + UUID().uuidString, isDirectory: true)
@@ -40,6 +41,13 @@ enum ExportPackager {
         try GLBExporter.export(plan, whitebox: wb, stamp: stamp).write(to: url("whitebox.glb"))
         try USDAExporter.export(plan, whitebox: wb, stamp: stamp).write(to: url("whitebox.usda"), atomically: true, encoding: .utf8)
         try stamp.json(plan).write(to: url("scene.json"))
+
+        // The full model: the building with its scanned fixtures and every trade element and route, with their details
+        let full = Model3D.project(fullPlan, design: project.design, stamp: stamp)
+        try full.glb(stamp: stamp).write(to: url(stamp.fileBase + "_3D.glb"))
+        let fullOBJ = full.obj(materialFile: stamp.fileBase + "_3D.mtl", stamp: stamp)
+        try fullOBJ.obj.write(to: url(stamp.fileBase + "_3D.obj"), atomically: true, encoding: .utf8)
+        try fullOBJ.mtl.write(to: url(stamp.fileBase + "_3D.mtl"), atomically: true, encoding: .utf8)
 
         if let projectDir {
             for rel in plan.annotations.flatMap(\.photos) + plan.sitePhotos.map(\.path) {

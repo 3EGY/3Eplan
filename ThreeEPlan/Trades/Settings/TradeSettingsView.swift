@@ -18,6 +18,7 @@ struct TradeSettingsView: View {
             Form {
                 building
                 screenAndCamera
+                WidgetStatusSection()
                 Section {
                     TradeBar(selection: $tab, compact: true)
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))

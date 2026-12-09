@@ -5,6 +5,8 @@ import UIKit
 /// (3Eplan, project, created and exported date and time).
 enum ExportKind: String, CaseIterable, Identifiable {
     case pdf, dxf, png, xlsx, csv, package
+    /// The building with every trade element and route, as GLB, OBJ and USDZ
+    case model3D
     /// The whole project in one .3EQTO file, to open on another phone
     case project
     var id: String { rawValue }
@@ -55,6 +57,10 @@ enum ExportDocuments {
             return urls
         case .package:
             return []
+        case .model3D:
+            let model = Model3D.project(plan, design: project.design, stamp: stamp)
+            return try Model3DScene.files(model, formats: Model3DScene.Format.allCases, base: stamp.fileBase + "_3D",
+                                          stamp: stamp, keepIn: nil)
         case .project:
             guard let projectDir else { throw ExportError.nothingToExport }
             return [try ProjectStore.writePackage(project, from: projectDir)]

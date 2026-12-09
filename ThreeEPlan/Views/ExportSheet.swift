@@ -48,6 +48,10 @@ struct ExportSheet: View {
                     row(.png, icon: "photo", color: .green, title: tr("Plan image", "صورة المخطط"),
                         detail: tr("Dimensioned plan with the elements of every trade", "المخطط بالأبعاد مع عناصر كل التخصصات"),
                         file: stamp.fileName("png"))
+                    row(.model3D, icon: "cube.transparent", color: .mint, title: tr("3D model with every trade", "المجسم ثلاثي الأبعاد بكل التخصصات"),
+                        detail: tr("GLB, OBJ and USDZ: walls, floors, ceilings, doors and windows, and every electrical, plumbing, carpentry and furnishing element and route, each with its code, type, system, room, height, size and notes.",
+                                   "GLB وOBJ وUSDZ: الحوائط والأرضيات والأسقف والأبواب والشبابيك، وكل عناصر ومسارات الكهرباء والسباكة والنجارة والفرش، ولكل عنصر كوده ونوعه وشبكته وغرفته وارتفاعه ومقاسه وملاحظاته."),
+                        file: stamp.fileBase + "_3D.glb")
                 } header: {
                     Text(tr("Drawings", "الرسومات"))
                 }
@@ -76,8 +80,8 @@ struct ExportSheet: View {
 
                 Section {
                     row(.package, icon: "doc.zipper", color: .blue, title: tr("Full package (ZIP)", "الحزمة الكاملة (ZIP)"),
-                        detail: tr("Everything above, plus the 3D model (OBJ / USDA / GLB), photos, scene.json and a guide for AI tools",
-                                   "كل ما سبق، مع النموذج ثلاثي الأبعاد (OBJ / USDA / GLB) والصور وملف scene.json ودليل لأدوات الذكاء الاصطناعي"),
+                        detail: tr("Everything above, plus the 3D model with every trade (GLB / OBJ), the empty-room whitebox (OBJ / USDA / GLB), photos, scene.json and a guide for AI tools",
+                                   "كل ما سبق، مع المجسم ثلاثي الأبعاد بكل التخصصات (GLB / OBJ)، والغرفة الفارغة (OBJ / USDA / GLB) والصور وملف scene.json ودليل لأدوات الذكاء الاصطناعي"),
                         file: stamp.fileName("zip"))
                 } footer: {
                     Text(tr("AirDrop it to your computer or save it to Files. Open the PDF layers panel or the DXF layer manager to turn layers on and off.",
