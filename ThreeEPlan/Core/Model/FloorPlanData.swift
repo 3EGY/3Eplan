@@ -57,9 +57,11 @@ struct FloorPlanData: Codable, Equatable {
     var sitePhotos: [SitePhoto] = []
     /// Columns: pilasters (formed by several wall segments, detected automatically) and freestanding columns (added manually or detected)
     var columns: [Column] = []
+    /// Where north is on the plan, learnt from the phone's compass while scanning and using the camera
+    var north: NorthEstimate? = nil
 
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, meta, rooms, walls, openings, fixtures, annotations, sitePhotos, columns
+        case schemaVersion, meta, rooms, walls, openings, fixtures, annotations, sitePhotos, columns, north
     }
 
     enum ColumnKind: String, Codable {
@@ -257,6 +259,7 @@ extension FloorPlanData {
         annotations = try c.decode([Annotation].self, forKey: .annotations)
         sitePhotos = try c.decodeIfPresent([SitePhoto].self, forKey: .sitePhotos) ?? []
         columns = try c.decodeIfPresent([Column].self, forKey: .columns) ?? []
+        north = try c.decodeIfPresent(NorthEstimate.self, forKey: .north)
     }
 
     func wall(_ id: String) -> Wall? { walls.first { $0.id == id } }

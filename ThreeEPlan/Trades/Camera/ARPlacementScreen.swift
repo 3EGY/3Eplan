@@ -1,10 +1,17 @@
 import ARKit
 import SwiftUI
 
-/// Where the camera session comes from: the scan that just finished, or a saved map of the room.
+/// Where the camera session comes from: the scan that just finished, or a new session that recognises the saved room
+/// map (when there is one) or is lined up with two corners of a wall.
 enum ARPlacementSource {
     case live(ARSession)
-    case saved(URL)
+    case saved(URL?)
+}
+
+/// A corner tapped while lining up: the real point and where on the screen
+struct AlignTap: Equatable {
+    var point: SIMD3<Float>
+    var x: CGFloat
 }
 
 /// Live camera: tap the real switch, socket, basin or light and it is recorded on the plan at that position.
@@ -14,6 +21,8 @@ struct ARPlacementScreen: View {
     let floorY: Double
     let source: ARPlacementSource
     let onSave: (TradeDesign) -> Void
+    /// North on the plan learnt in this session (with what was known before), handed back on Done
+    var onNorth: ((NorthEstimate) -> Void)? = nil
     var onClose: (() -> Void)? = nil
 
     @EnvironmentObject private var settingsStore: SettingsStore
@@ -37,16 +46,57 @@ struct ARPlacementScreen: View {
     @State private var choosingTarget = false
     @State private var torchToken: UUID?
 
+    // Lining up with the plan
+    @State private var stage: AlignStage
+    @State private var mapping: SpatialMapping
+    @State private var alignFace: WallFace?
+    /// The wall was chosen by hand (or as the target), so north doesn't change it
+    @State private var wallPicked = false
+    @State private var alignTaps: [AlignTap] = []
+    /// Two corners that don't fit well: asked before using them
+    @State private var alignResult: SpatialAlign.Result?
+    /// Lining up again: the placement to go back to on Cancel
+    @State private var previousMapping: SpatialMapping?
+    /// The floor height came from the corner taps; a floor seen by the camera replaces it
+    @State private var floorFromTaps = false
+    /// The placement is sure enough to learn north from
+    @State private var trusted = true
+    @State private var recognizeStart = Date()
+    @State private var compass = CompassReader()
+    /// North in this session's axes: guides the lining up
+    @State private var sessionNorth = NorthEstimate()
+    /// Readings not yet in the plan's north (taken before lining up)
+    @State private var pendingNorth = NorthEstimate()
+    /// North on the plan: what the project knew, plus this session
+    @State private var learnedNorth: NorthEstimate
+    private let northAtStart: Int
+    /// Where the camera looks (session axes), while lining up
+    @State private var cameraDirection: Vec2?
+    @State private var ticks = 0
+
+    /// Seconds to wait for the saved room map before lining up with two corners
+    private static let recognizeSeconds: TimeInterval = 8
+    private let alignTimer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
+
     init(plan: FloorPlanData, floorY: Double, source: ARPlacementSource, design: TradeDesign,
-         target: PlacementTarget = .anywhere, initialTrade: Trade? = nil,
-         onSave: @escaping (TradeDesign) -> Void, onClose: (() -> Void)? = nil) {
+         target: PlacementTarget = .anywhere, initialTrade: Trade? = nil, north: NorthEstimate? = nil,
+         onSave: @escaping (TradeDesign) -> Void, onNorth: ((NorthEstimate) -> Void)? = nil, onClose: (() -> Void)? = nil) {
         self.plan = plan
         self.floorY = floorY
         self.source = source
         self.onSave = onSave
+        self.onNorth = onNorth
         self.onClose = onClose
         _design = State(initialValue: design)
         _target = State(initialValue: target)
+        _mapping = State(initialValue: SpatialMapping(floorY: floorY))
+        _learnedNorth = State(initialValue: north ?? NorthEstimate())
+        northAtStart = north?.samples ?? 0
+        if case .live = source {
+            _stage = State(initialValue: .aligned)
+        } else {
+            _stage = State(initialValue: .recognizing)
+        }
         if let initialTrade, initialTrade.placesItems {
             _trade = State(initialValue: initialTrade)
             _typeId = State(initialValue: Catalog.items(for: initialTrade).first?.id ?? "el.so1")
@@ -61,8 +111,10 @@ struct ARPlacementScreen: View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let session {
-                ARPlacementView(session: session, plan: plan, mapping: SpatialMapping(floorY: floorY), design: design,
-                                selectedId: selectedId, target: target, onTap: handle, onTracking: { tracking = $0 })
+                ARPlacementView(session: session, plan: plan, mapping: mapping, design: design,
+                                selectedId: selectedId, target: target, showModel: stage == .aligned,
+                                aligning: stage == .corners && alignResult == nil, marks: alignTaps.map(\.point),
+                                onTap: handle, onTracking: trackingChanged, onAlignTap: alignTap)
                     .ignoresSafeArea()
             } else if let loadError {
                 ContentUnavailableView(tr("Camera unavailable", "الكاميرا غير متاحة"), systemImage: "camera.metering.unknown",
@@ -76,16 +128,31 @@ struct ARPlacementScreen: View {
             VStack(spacing: 8) {
                 topBar
                 targetBar
-                if let message = tracking.message, session != nil {
+                if let message = tracking.message, session != nil, stage != .recognizing {
                     Label(message, systemImage: "viewfinder")
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(.orange.opacity(0.9), in: Capsule())
                         .foregroundStyle(.white)
                 }
+                if stage == .aligned, floorFromTaps {
+                    Label(tr("Point at the floor for a moment so the heights are exact", "وجّه الكاميرا إلى الأرضية لحظة لتكون الارتفاعات دقيقة"),
+                          systemImage: "arrow.down.to.line")
+                        .font(.footnote.weight(.medium))
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(.blue.opacity(0.85), in: Capsule())
+                        .foregroundStyle(.white)
+                }
                 Spacer()
-                if let item = selected { selectedCard(item) }
-                panel
+                switch stage {
+                case .recognizing:
+                    recognizingCard
+                case .corners:
+                    cornersCard
+                case .aligned:
+                    if let item = selected { selectedCard(item) }
+                    panel
+                }
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
@@ -107,9 +174,11 @@ struct ARPlacementScreen: View {
         }
         .task { start() }
         .onDisappear {
+            compass.stop()
             if ownsSession { session?.pause() }
             if let torchToken { TorchController.shared.detach(torchToken) }
         }
+        .onReceive(alignTimer) { _ in tickAlign() }
         .onChange(of: session != nil) { _, ready in
             guard ready, torchToken == nil, let s = session else { return }
             torchToken = TorchController.shared.attach { s.currentFrame }
@@ -126,34 +195,373 @@ struct ARPlacementScreen: View {
         switch source {
         case .live(let s):
             session = s
+            stage = .aligned
+            compass.start()
         case .saved(let url):
             guard ARWorldTrackingConfiguration.isSupported else {
                 loadError = tr("This device does not support world tracking.", "هذا الجهاز لا يدعم تتبع المكان.")
                 return
             }
-            do {
-                let data = try Data(contentsOf: url)
-                guard let map = try NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: data) else {
-                    throw CocoaError(.fileReadCorruptFile)
-                }
-                let config = ARWorldTrackingConfiguration()
+            let s = ARSession()
+            ownsSession = true
+            compass.start()
+            let config = ARWorldTrackingConfiguration()
+            config.planeDetection = [.horizontal, .vertical]
+            if let url, let data = try? Data(contentsOf: url),
+               let map = try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: data) {
+                // First a few seconds to recognise the saved room map; then two corners of a wall
                 config.initialWorldMap = map
-                config.planeDetection = [.horizontal, .vertical]
-                let s = ARSession()
                 s.run(config, options: [.resetTracking, .removeExistingAnchors])
-                ownsSession = true
                 session = s
                 tracking = .relocalizing
-            } catch {
-                loadError = tr("The saved room map could not be opened. Scan the room again to use the camera.",
-                               "تعذّر فتح خريطة الغرفة المحفوظة. امسح الغرفة من جديد لاستخدام الكاميرا.")
+                stage = .recognizing
+                recognizeStart = Date()
+            } else {
+                s.run(config, options: [.resetTracking, .removeExistingAnchors])
+                session = s
+                tracking = .initializing
+                startCorners(fresh: false)
             }
         }
+    }
+
+    // MARK: - Lining up with the plan
+
+    private func trackingChanged(_ info: TrackingInfo) {
+        tracking = info
+        guard stage == .recognizing, info == .ready else { return }
+        // The saved room map was recognised: the plan lies as it was scanned
+        mapping = SpatialMapping(floorY: floorY)
+        stage = .aligned
+        trusted = true
+        sessionNorth = NorthEstimate()
+        pendingNorth = NorthEstimate()
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        toast = ToastMessage(text: tr("Room recognised", "تم التعرّف على الغرفة"))
+    }
+
+    private func tickAlign() {
+        guard let session, let frame = session.currentFrame else { return }
+        ticks += 1
+        let t = frame.camera.transform
+        if stage != .aligned {
+            let f = -t.columns.2
+            let flat = Vec2(Double(f.x), Double(-f.z))
+            cameraDirection = flat.length > 0.3 ? flat.normalized : nil
+        }
+        if ticks % 2 == 0, let reading = compass.north(camera: t) {
+            sessionNorth.add(angle: reading.angle, weight: reading.weight)
+            if stage == .aligned {
+                if trusted { learnedNorth.add(angle: reading.angle - mapping.placement.yaw, weight: reading.weight) }
+            } else {
+                pendingNorth.add(angle: reading.angle, weight: reading.weight)
+            }
+        }
+        switch stage {
+        case .recognizing:
+            if Date().timeIntervalSince(recognizeStart) > Self.recognizeSeconds { startCorners(fresh: true) }
+        case .corners:
+            autoPickWall()
+        case .aligned:
+            if floorFromTaps, let y = Self.floorHeight(frame) {
+                mapping.floorY = y
+                floorFromTaps = false
+            }
+        }
+    }
+
+    /// Walls to line up on: the chosen room's, else every wall
+    private var alignWalls: [FloorPlanData.Wall] {
+        if let room = target.room(in: plan) { return plan.walls.filter { $0.roomIds.contains(room.id) } }
+        return plan.walls
+    }
+
+    /// The plan's turn in this session, from north on the plan and the compass now
+    private var expectedYaw: Double? {
+        guard learnedNorth.isReliable, let onPlan = learnedNorth.angle,
+              sessionNorth.samples >= 4, sessionNorth.spreadDegrees <= 35, let now = sessionNorth.angle else { return nil }
+        return SpatialAlign.expectedYaw(northOnPlan: onPlan, northInSession: now)
+    }
+
+    /// Where the camera looks on the plan, while lining up (known from north)
+    private var cameraPlanDirection: Vec2? {
+        guard let d = cameraDirection, let yaw = expectedYaw else { return nil }
+        return PlanPlacement(yaw: yaw).inverseDirection(d)
+    }
+
+    /// Without the saved map (or not recognised in time): a fresh session, then two corners of a wall
+    private func startCorners(fresh: Bool) {
+        if fresh, ownsSession, let session {
+            let config = ARWorldTrackingConfiguration()
+            config.planeDetection = [.horizontal, .vertical]
+            session.run(config, options: [.resetTracking, .removeExistingAnchors])
+            tracking = .initializing
+            sessionNorth = NorthEstimate()
+            pendingNorth = NorthEstimate()
+        }
+        previousMapping = stage == .aligned ? mapping : nil
+        stage = .corners
+        alignTaps = []
+        alignResult = nil
+        if let id = target.wallId {
+            pickWall(id)
+        } else if alignFace.map({ f in !alignWalls.contains { $0.id == f.wallId } }) ?? true {
+            let longest = alignWalls.filter { $0.length >= 0.6 }.max { $0.length < $1.length } ?? alignWalls.first
+            if let longest { pickWall(longest.id) }
+            wallPicked = false
+        }
+    }
+
+    /// The wall to tap, seen from the chosen room (or, for a wall between two rooms, from the side the camera is on)
+    private func pickWall(_ id: String) {
+        guard let w = plan.wall(id) else { return }
+        let rooms: [FloorPlanData.Room] = target.room(in: plan).map { [$0] } ?? w.roomIds.compactMap { plan.room($0) }
+        var room = rooms.first
+        if rooms.count > 1, let dir = cameraPlanDirection {
+            room = rooms.max { SpatialAlign.face(of: w, in: $0).outward.dot(dir) < SpatialAlign.face(of: w, in: $1).outward.dot(dir) }
+        }
+        alignFace = SpatialAlign.face(of: w, in: room)
+        wallPicked = true
+        alignTaps = []
+    }
+
+    private func nextWall() {
+        let walls = alignWalls.filter { $0.length >= 0.3 }
+        guard !walls.isEmpty else { return }
+        let i = walls.firstIndex { $0.id == alignFace?.wallId } ?? -1
+        pickWall(walls[(i + 1) % walls.count].id)
+    }
+
+    /// With north known: the wall the camera faces, until a wall is chosen by hand or a corner tapped
+    private func autoPickWall() {
+        guard !wallPicked, alignTaps.isEmpty, let yaw = expectedYaw, let d = cameraDirection else { return }
+        var faces: [WallFace] = []
+        for w in alignWalls {
+            let rooms: [FloorPlanData.Room] = target.room(in: plan).map { [$0] } ?? w.roomIds.compactMap { plan.room($0) }
+            if rooms.isEmpty { faces.append(SpatialAlign.face(of: w)) }
+            for r in rooms { faces.append(SpatialAlign.face(of: w, in: r)) }
+        }
+        guard let best = SpatialAlign.facingWall(faces, cameraDirection: d, yaw: yaw), best.off < 0.8 else { return }
+        if alignFace != best.face { alignFace = best.face }
+    }
+
+    private func alignTap(_ point: SIMD3<Float>?, _ x: CGFloat) {
+        guard stage == .corners, alignResult == nil else { return }
+        guard tracking == .ready || tracking == .tooFast else {
+            toast = ToastMessage(text: tracking.message ?? "", isError: true)
+            return
+        }
+        guard alignFace != nil else {
+            toast = ToastMessage(text: tr("Choose the wall on the small plan", "اختر الحائط من المخطط الصغير"), isError: true)
+            return
+        }
+        guard let point else {
+            toast = ToastMessage(text: tr("Aim at the corner where the two walls meet", "وجّه الكاميرا إلى الركن حيث يلتقي الحائطان"), isError: true)
+            return
+        }
+        alignTaps.append(AlignTap(point: point, x: x))
+        feedback()
+        if alignTaps.count == 2 { finishCorners() }
+    }
+
+    private func finishCorners() {
+        guard let face = alignFace, alignTaps.count == 2 else { return }
+        let a = SpatialMapping.flat(alignTaps[0].point), b = SpatialMapping.flat(alignTaps[1].point)
+        guard (b - a).length > 0.3 else {
+            alignTaps = []
+            toast = ToastMessage(text: tr("Those taps are too close: tap the two ends of the wall", "الضغطتان متقاربتان: اضغط على طرفي الحائط"), isError: true)
+            return
+        }
+        // Left and right as the person sees them: standing in the room, they are on the right of left → right
+        var left = a, right = b
+        if let c = session?.currentFrame?.camera.transform.columns.3 {
+            let camera = Vec2(Double(c.x), Double(-c.z))
+            let u = b - a, v = camera - a
+            if u.x * v.y - u.y * v.x > 0 { (left, right) = (b, a) }
+        } else if alignTaps[1].x < alignTaps[0].x {
+            (left, right) = (b, a)
+        }
+        let result = SpatialAlign.align(face: face, left: left, right: right, expectedYaw: expectedYaw)
+        if result.isGood { useAlignment(result, trusted: true) } else { alignResult = result }
+    }
+
+    private func useAlignment(_ result: SpatialAlign.Result, trusted good: Bool) {
+        var floor = alignTaps.map { Double($0.point.y) }.min() ?? floorY
+        floorFromTaps = true
+        if let frame = session?.currentFrame, let y = Self.floorHeight(frame) {
+            floor = y
+            floorFromTaps = false
+        }
+        mapping = SpatialMapping(floorY: floor, placement: result.placement)
+        stage = .aligned
+        trusted = good
+        if good { learnedNorth.merge(pendingNorth.turned(by: -result.placement.yaw)) }
+        pendingNorth = NorthEstimate()
+        alignTaps = []
+        alignResult = nil
+        previousMapping = nil
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        toast = ToastMessage(text: tr("Lined up with the plan (wall length off by \(Units.cm(abs(result.lengthError))) cm)",
+                                      "تمت المطابقة مع المخطط (فرق طول الحائط \(Units.cm(abs(result.lengthError))) سم)"))
+    }
+
+    private func cancelRealign() {
+        guard let previous = previousMapping else { return }
+        mapping = previous
+        stage = .aligned
+        alignTaps = []
+        alignResult = nil
+        previousMapping = nil
+    }
+
+    /// The floor the camera sees: the lowest floor plane ARKit classified, else the lowest wide plane well below the phone
+    private static func floorHeight(_ frame: ARFrame) -> Double? {
+        let cameraY = frame.camera.transform.columns.3.y
+        var classified: Float?
+        var other: Float?
+        for case let plane as ARPlaneAnchor in frame.anchors where plane.alignment == .horizontal {
+            let y = (plane.transform * SIMD4<Float>(plane.center, 1)).y
+            let area = plane.planeExtent.width * plane.planeExtent.height
+            guard area >= 0.25, y < cameraY - 0.4 else { continue }
+            if case .floor = plane.classification {
+                classified = min(classified ?? y, y)
+            } else if y < cameraY - 0.9 {
+                other = min(other ?? y, y)
+            }
+        }
+        return (classified ?? other).map { Double($0) }
+    }
+
+    // MARK: - Lining up: cards
+
+    private var recognizingCard: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                ProgressView()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(tr("Recognising the room…", "جاري التعرّف على الغرفة…")).font(.subheadline.weight(.semibold))
+                    Text(tr("Point at its walls and corners. If it isn’t recognised in a few seconds, you line it up with two taps.",
+                            "وجّه الكاميرا إلى حوائطها وأركانها. لو لم يتعرّف عليها خلال ثوانٍ، تطابقها بضغطتين."))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            Button {
+                startCorners(fresh: true)
+            } label: {
+                Label(tr("Line up now with 2 taps", "طابق الآن بضغطتين"), systemImage: "hand.tap")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    private var cornersCard: some View {
+        VStack(spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                AlignMiniMap(plan: plan, walls: alignWalls, face: alignFace,
+                             north: learnedNorth.isReliable ? learnedNorth.unit : nil,
+                             camera: cameraPlanDirection, onPick: pickWall)
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(tr("Line up with the plan", "مطابقة المكان مع المخطط")).font(.subheadline.weight(.semibold))
+                    Text(tr("Face the orange wall and tap its two ends, where it meets the walls beside it (low, near the floor).",
+                            "واجه الحائط البرتقالي واضغط على طرفيه حيث يلتقي بالحائطين المجاورين (في الأسفل قرب الأرضية)."))
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let hint = turnHint {
+                        Label(hint.text, systemImage: hint.icon)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(hint.ok ? Color.green : Color.orange)
+                    }
+                    if let side = wallSideText {
+                        Text(side).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Text(tr("Taps: \(alignTaps.count) of 2", "الضغطات: \(alignTaps.count) من 2"))
+                        .font(.caption2.weight(.semibold).monospacedDigit())
+                }
+                Spacer(minLength: 0)
+            }
+            if let result = alignResult {
+                resultWarning(result)
+            } else {
+                HStack {
+                    Button(tr("Other wall", "حائط آخر")) { nextWall() }
+                        .buttonStyle(.bordered)
+                    if !alignTaps.isEmpty {
+                        Button(tr("Undo tap", "تراجع عن الضغطة")) { alignTaps.removeLast() }
+                            .buttonStyle(.bordered)
+                    }
+                    Spacer()
+                    if previousMapping != nil {
+                        Button(tr("Cancel", "إلغاء")) { cancelRealign() }
+                            .buttonStyle(.bordered)
+                    }
+                }
+                .controlSize(.small)
+            }
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18))
+    }
+
+    /// Which way to turn to face the orange wall, from north
+    private var turnHint: (text: String, icon: String, ok: Bool)? {
+        guard let face = alignFace, let yaw = expectedYaw, let d = cameraDirection else { return nil }
+        let turn = SpatialAlign.turn(toFace: face, cameraDirection: d, yaw: yaw) * 180 / .pi
+        if abs(turn) <= 25 { return (tr("You are facing it", "أنت تواجهه"), "checkmark.circle.fill", true) }
+        let deg = Int(abs(turn).rounded())
+        return turn > 0 ? (tr("Turn left about \(deg)°", "استدر لليسار حوالي \(deg)°"), "arrow.turn.up.left", false)
+                        : (tr("Turn right about \(deg)°", "استدر لليمين حوالي \(deg)°"), "arrow.turn.up.right", false)
+    }
+
+    /// The wall's side of the room by the compass, and its length
+    private var wallSideText: String? {
+        guard let face = alignFace else { return nil }
+        let length = Units.meters(face.length)
+        guard learnedNorth.isReliable, let bearing = learnedNorth.bearing(of: face.outward) else {
+            return tr("\(length) m long · north is learnt as you use the camera", "طوله \(length) م · يتعلّم التطبيق اتجاه الشمال مع استخدام الكاميرا")
+        }
+        let side = SpatialAlign.compassName(bearing)
+        return tr("The \(side) wall of the room · \(length) m", "حائط \(side) في الغرفة · \(length) م")
+    }
+
+    private func resultWarning(_ r: SpatialAlign.Result) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(problemText(r), systemImage: "exclamationmark.triangle.fill")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button(tr("Tap again", "أعد الضغط")) {
+                    alignResult = nil
+                    alignTaps = []
+                }
+                .buttonStyle(.borderedProminent)
+                Button(tr("Use anyway", "استخدمه على أي حال")) { useAlignment(r, trusted: false) }
+                    .buttonStyle(.bordered)
+            }
+            .controlSize(.small)
+        }
+    }
+
+    private func problemText(_ r: SpatialAlign.Result) -> String {
+        if abs(r.lengthError) > 0.2, let face = alignFace {
+            let found = Units.meters(face.length + r.lengthError)
+            let planned = Units.meters(face.length)
+            return tr("Your taps are \(found) m apart but this wall is \(planned) m. Maybe it is another wall, or a tap missed the corner.",
+                      "المسافة بين ضغطتيك \(found) م لكن هذا الحائط \(planned) م. ربما هو حائط آخر، أو أن ضغطة لم تصب الركن.")
+        }
+        let off = Int(abs((r.northError ?? 0) * 180 / .pi).rounded())
+        return tr("North says this is another wall (about \(off)° off). Choose the wall you are facing.",
+                  "اتجاه الشمال يقول إنه حائط آخر (فرق حوالي \(off)°). اختر الحائط الذي تواجهه.")
     }
 
     // MARK: - Placing
 
     private func handle(_ hits: [PlacementHit]) {
+        guard stage == .aligned else { return }
         guard tracking == .ready || tracking == .tooFast else {
             toast = ToastMessage(text: tracking.message ?? "", isError: true); return
         }
@@ -232,6 +640,7 @@ struct ARPlacementScreen: View {
 
     private func close() {
         onSave(design)
+        if learnedNorth.samples > northAtStart { onNorth?(learnedNorth) }
         if let onClose { onClose() } else { dismiss() }
     }
 
@@ -250,6 +659,13 @@ struct ARPlacementScreen: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
             Spacer()
+            if stage == .aligned {
+                Button { startCorners(fresh: false) } label: {
+                    Image(systemName: "camera.viewfinder").font(.headline)
+                        .frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())
+                }
+                .accessibilityLabel(tr("Line up again", "إعادة المطابقة"))
+            }
             TorchButton()
             Button { undoLast() } label: {
                 Image(systemName: "arrow.uturn.backward").font(.headline)

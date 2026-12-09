@@ -82,6 +82,14 @@ struct FloorPlanView: View {
             }
         }
         .background(Color.white)
+        .overlay(alignment: .topTrailing) {
+            // North from the compass: the plan's y is up on the screen
+            if let north = plan.north, let u = north.unit {
+                NorthArrow(direction: CGVector(dx: u.x, dy: -u.y), reliable: north.isReliable)
+                    .padding(8)
+                    .allowsHitTesting(false)
+            }
+        }
         // Keep the geometric coordinate system and hit-testing unmirrored.
         .environment(\.layoutDirection, .leftToRight)
     }

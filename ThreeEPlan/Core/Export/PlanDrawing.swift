@@ -65,7 +65,7 @@ struct PlanDrawing {
 
 enum PlanLayers {
     static let floor = "A-FLOOR", wall = "A-WALL", column = "A-COLUMN", door = "A-DOOR", window = "A-WINDOW",
-               opening = "A-OPENING", roomText = "A-ROOM-TEXT", dimension = "A-DIM", note = "A-NOTE",
+               opening = "A-OPENING", roomText = "A-ROOM-TEXT", dimension = "A-DIM", note = "A-NOTE", north = "A-NORTH",
                finish = "F-FINISH", sheet = "3E-SHEET"
 
     static var architecture: String { tr("Architecture", "معماري") }
@@ -83,6 +83,7 @@ enum PlanLayers {
             DrawingLayer(id: roomText, title: tr("Room names and areas", "أسماء الغرف والمساحات"), section: a, color: DrawingColor(0.05, 0.05, 0.05), aci: 7, lineWeight: 13, fill: 0, trade: nil),
             DrawingLayer(id: dimension, title: tr("Wall dimensions", "أبعاد الحوائط"), section: a, color: DrawingColor(0.10, 0.35, 0.75), aci: 150, lineWeight: 13, fill: 0, trade: nil),
             DrawingLayer(id: note, title: tr("Notes and measurements", "الملاحظات والقياسات"), section: a, color: DrawingColor(0.95, 0.50, 0.05), aci: 30, lineWeight: 13, fill: 0, trade: nil),
+            DrawingLayer(id: north, title: tr("North arrow", "سهم الشمال"), section: a, color: DrawingColor(0.80, 0.10, 0.10), aci: 1, lineWeight: 25, fill: 0.9, trade: nil),
         ]
         for trade in Trade.allCases {
             if trade == .finishes {
@@ -208,7 +209,21 @@ extension PlanDrawing {
         var d = PlanDrawing(layers: PlanLayers.all, bounds: (b.min - Vec2(1, 1), b.max + Vec2(1, 1)), stamp: stamp)
         d.addArchitecture(plan)
         d.addTrades(plan, design)
+        d.addNorth(plan)
         return d
+    }
+
+    /// A north arrow beside the plan's top-right corner, when the compass readings agree well enough
+    private mutating func addNorth(_ plan: FloorPlanData) {
+        guard let north = plan.north, north.isReliable, let u = north.unit else { return }
+        let b = plan.bounds
+        let c = Vec2(b.max.x + 0.55, b.max.y - 0.55)
+        let side = u.perpendicular
+        let tip = c + u * 0.4, tail = c - u * 0.4
+        add(PlanLayers.north, .circle(c, radius: 0.45, filled: false))
+        add(PlanLayers.north, .polyline([tip, c + side * 0.13, c - side * 0.13], closed: true, filled: true))
+        add(PlanLayers.north, .line(c, tail))
+        add(PlanLayers.north, .text("N", at: tip + u * 0.22, height: 0.18, angle: 0, align: .center))
     }
 
     /// Angle in degrees that keeps text readable (never upside down)

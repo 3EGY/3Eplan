@@ -53,6 +53,9 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate,
     private var restAfterRoom = false
     private var sessionResting = false
     private var autoTicks = 0
+    /// North from the phone's compass while scanning, in the scan's axes (which are the plan's)
+    private let compass = CompassReader()
+    private var north = NorthEstimate()
     private(set) var output: ScanOutput?
     let extending: ScanExtension?
     let projectName: String
@@ -153,6 +156,7 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate,
 
     func start() {
         guard phase == .idle else { return }
+        compass.start()
         choosePreview()
         if let worldMap {
             locate(worldMap)
@@ -372,6 +376,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate,
         let split: Int? = ScanResume.splitIndex(frameStart: frameStart, roomCount: rooms.count)
         let photoSplit = min(photoStart, photos.count)
         let mapURL = workDir.appendingPathComponent(ScanController.worldMapFile)
+        // Read only in the rooms' own axes (before any rooms joined at a door), so it belongs to the rooms built first
+        let north: NorthEstimate? = self.north.isEmpty ? nil : self.north
 
         Task {
             // Wait for photos and saves still being written in the background
@@ -410,7 +416,9 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate,
                         self.phase = .failed(saved.failure ?? later.failure ?? String(localized: "Couldn’t merge the rooms"))
                         return
                     }
-                    self.output = ScanOutput(plan: first.plan, design: first.design, workDir: workDir,
+                    var firstPlan = first.plan
+                    if let north { firstPlan.north = north }
+                    self.output = ScanOutput(plan: firstPlan, design: first.design, workDir: workDir,
                                              spatial: SpatialAnchor(floorY: first.floorY, worldMapFile: mapFile))
                     self.laterRooms = ScanOutput(plan: second.plan, design: second.design, workDir: workDir)
                     self.phase = .done
@@ -424,7 +432,10 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate,
                 if let result = built.result {
                     let spatial: SpatialAnchor? = (adding && !placedByMap) ? nil
                         : SpatialAnchor(floorY: result.floorY, worldMapFile: mapFile)
-                    self.output = ScanOutput(plan: result.plan, design: result.design, workDir: workDir,
+                    var plan = result.plan
+                    // Rooms placed by hand later are turned, so their compass readings would not fit
+                    if let north, !adding || placedByMap { plan.north = north }
+                    self.output = ScanOutput(plan: plan, design: result.design, workDir: workDir,
                                              spatial: spatial, placedByMap: placedByMap)
                     self.phase = .done
                 } else {
@@ -437,6 +448,7 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate,
     static let worldMapFile = "worldmap.arexperience"
 
     func shutdown() {
+        compass.stop()
         stopAutoTimer()
         locateTimer?.invalidate()
         locateTimer = nil
@@ -529,6 +541,11 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate,
         if lightPreview, phase == .scanning, let room = liveRoom, Date().timeIntervalSince(lastSketch) > 1 {
             lastSketch = Date()
             sketch = LiveSketch.make(room, camera: arSession.currentFrame?.camera.transform)
+        }
+        // North: the compass against the camera's direction, twice a second, in the rooms' own axes only
+        if phase == .scanning, frameStart == nil, autoTicks % 2 == 0, let frame = arSession.currentFrame,
+           let reading = compass.north(camera: frame.camera.transform) {
+            north.add(angle: reading.angle, weight: reading.weight)
         }
         // Cooling: fewer automatic photos, none when hot
         let every = max(1, Int((decision.photoInterval / Self.autoInterval).rounded()))

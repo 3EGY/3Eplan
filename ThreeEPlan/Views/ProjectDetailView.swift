@@ -1,3 +1,4 @@
+import ARKit
 import RoomPlan
 import SwiftUI
 
@@ -142,11 +143,11 @@ struct ProjectDetailView: View {
                 .environmentObject(settingsStore)
         }
         .fullScreenCover(isPresented: $showCamera) {
-            if let url = worldMapURL, let spatial = project.spatial {
-                ARPlacementScreen(plan: plan, floorY: spatial.floorY, source: .saved(url), design: project.design,
-                                  target: cameraTarget, initialTrade: cameraTrade, onSave: { try? saveDesign($0) })
-                    .environmentObject(settingsStore)
-            }
+            // The saved room map when there is one; otherwise (or when it isn't recognised) two corners of a wall
+            ARPlacementScreen(plan: plan, floorY: project.spatial?.floorY ?? 0, source: .saved(worldMapURL), design: project.design,
+                              target: cameraTarget, initialTrade: cameraTrade, north: plan.north,
+                              onSave: { try? saveDesign($0) }, onNorth: saveNorth)
+                .environmentObject(settingsStore)
         }
         .sheet(isPresented: $choosingCameraTarget) {
             CameraTargetSheet(plan: plan, target: cameraTarget) { t in
@@ -459,6 +460,12 @@ struct ProjectDetailView: View {
         if output.placedByMap, let file = output.spatial?.worldMapFile {
             project.spatial = SpatialAnchor(floorY: project.spatial?.floorY ?? output.spatial?.floorY ?? 0, worldMapFile: file)
         }
+        // Rooms found on the saved map share the project's axes, so their north readings add to the project's
+        if output.placedByMap, let north = output.plan.north {
+            var all = project.plan.north ?? NorthEstimate()
+            all.merge(north)
+            project.plan.north = all
+        }
         persist()
         selectedRoomId = nil
         pendingAddition = nil
@@ -483,15 +490,26 @@ struct ProjectDetailView: View {
         return FileManager.default.fileExists(atPath: url.path) ? url : nil
     }
 
-    /// First the room or wall, then the camera
+    /// First the room or wall, then the camera. Without a saved room map the camera is lined up with two corners.
     private func openCamera(trade: Trade? = nil) {
-        if worldMapURL != nil, project.spatial != nil {
+        if !plan.walls.isEmpty, ARWorldTrackingConfiguration.isSupported {
             cameraTrade = trade
             choosingCameraTarget = true
+        } else if plan.walls.isEmpty {
+            cameraMessage = tr("This project has no walls yet. Scan the rooms or draw the walls first; you can still add elements on the plan.",
+                               "هذا المشروع لا يحتوي على حوائط بعد. امسح الغرف أو ارسم الحوائط أولًا، ويمكنك دائمًا إضافة العناصر على المخطط.")
         } else {
-            cameraMessage = tr("This project has no saved room map (it was scanned with an older version or the map could not be saved). Scan the room again to record elements with the camera; you can still add them on the plan or on a wall.",
-                               "هذا المشروع لا يحتوي على خريطة مكانية محفوظة (تم مسحه بإصدار أقدم أو تعذّر حفظ الخريطة). امسح الغرفة من جديد لتسجيل العناصر بالكاميرا، ويمكنك دائمًا إضافتها على المخطط أو على الحائط.")
+            cameraMessage = tr("This device does not support world tracking.", "هذا الجهاز لا يدعم تتبع المكان.")
         }
+    }
+
+    /// North learnt by the camera, kept with the plan
+    private func saveNorth(_ north: NorthEstimate) {
+        var updated = project
+        updated.plan.north = north
+        updated.updatedAt = Date()
+        try? store.saveChecked(updated)
+        project = updated
     }
 
     private func saveDesign(_ design: TradeDesign) throws {

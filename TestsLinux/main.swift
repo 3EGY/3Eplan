@@ -841,4 +841,67 @@ csStore.set(0.25, forKey: CoolScanSettings.Key.dimLevel)
 let csLoaded = CoolScanSettings.load(csStore)
 check(csLoaded.mode == .always && !csLoaded.lightPreview && csLoaded.dimLevel == 0.25 && csLoaded.autoPause, "settings read back")
 print("PASS cooling")
+
+// North and lining the camera up with two corners
+var naNorth = NorthEstimate()
+for (i, deg) in [80.0, 100, 92, 88, 95, 85, 90, 91, 89].enumerated() { naNorth.add(angle: deg * .pi / 180, weight: i == 0 ? 0.5 : 1) }
+check(close(naNorth.angle! * 180 / .pi, 90, 0.8) && naNorth.isReliable && naNorth.spreadDegrees < 10, "north from compass readings")
+check(close(naNorth.bearing(of: Vec2(1, 0))!, 90, 1) && close(naNorth.bearing(of: Vec2(0, -1))!, 180, 1), "bearings from north")
+check(SpatialAlign.compassName(350) == tr("north", "الشمال") && SpatialAlign.compassName(100) == tr("east", "الشرق"), "compass names")
+var naScattered = NorthEstimate()
+for deg in stride(from: 0.0, to: 360, by: 40) { naScattered.add(angle: deg * .pi / 180) }
+check(!naScattered.isReliable, "scattered readings are not trusted")
+let naTurned = naNorth.turned(by: -0.7)
+check(close(naTurned.angle!, naNorth.angle! - 0.7, 1e-9) && close(naTurned.spreadDegrees, naNorth.spreadDegrees, 1e-9), "north turned into the plan's axes")
+var naMerged = naNorth
+naMerged.merge(naNorth)
+check(naMerged.samples == 18 && close(naMerged.angle!, naNorth.angle!, 1e-9), "sessions add up")
+var naHeavy = NorthEstimate()
+for _ in 0..<800 { naHeavy.add(angle: 0) }
+check(naHeavy.weight <= NorthEstimate.maxWeight && close(naHeavy.angle!, 0, 1e-9), "old readings fade")
+
+let naTrue = PlanPlacement(yaw: 0.7, origin: Vec2(2, -1))
+let naFit = PlanPlacement.fit(plan: Vec2(0, 0), Vec2(4, 0), found: naTrue.apply(Vec2(0, 0)), naTrue.apply(Vec2(4, 0)))
+check(close(naFit.yaw, 0.7, 1e-9) && close(naFit.origin.x, 2, 1e-9) && close(naFit.origin.y, -1, 1e-9), "two points give the turn and shift")
+let naPoint = Vec2(1.3, 2.2)
+check(close(naTrue.inverse(naTrue.apply(naPoint)).x, 1.3, 1e-9) && close(naTrue.inverse(naTrue.apply(naPoint)).y, 2.2, 1e-9), "placement inverse")
+
+let naPlan = testPlan()
+let naSouth = naPlan.wall("W1")!
+let naEnds = SpatialAlign.face(of: naSouth, in: naPlan.rooms[0])
+check(naEnds.left == Vec2(4, 0) && naEnds.right == Vec2(0, 0) && naEnds.outward == Vec2(0, -1), "left and right ends facing the wall from inside")
+// The same wall from a room south of it: a wall thickness further out, ends swapped
+let naNeighbour = FloorPlanData.Room(id: "R2", name: "South", category: "bedroom",
+                                     floorPolygon: [Vec2(0, -3.12), Vec2(4, -3.12), Vec2(4, -0.12), Vec2(0, -0.12)], height: 2.7, area: 0)
+let naOther = SpatialAlign.face(of: naSouth, in: naNeighbour)
+check(close(naOther.left.x, 0, 1e-9) && close(naOther.left.y, -0.12, 1e-9) && close(naOther.right.x, 4, 1e-9)
+      && naOther.outward == Vec2(0, 1), "a shared wall seen from the other room")
+let naResult = SpatialAlign.align(face: naEnds, left: naTrue.apply(naEnds.left), right: naTrue.apply(naEnds.right), expectedYaw: 0.65)
+check(close(naResult.placement.yaw, 0.7, 1e-9) && close(naResult.lengthError, 0, 1e-9) && naResult.isGood, "aligned on the south wall")
+let naShort = SpatialAlign.align(face: naEnds, left: naTrue.apply(Vec2(4, 0)), right: naTrue.apply(Vec2(3.5, 0)))
+check(!naShort.isGood && close(naShort.lengthError, -3.5, 1e-9), "a wrong wall shows in the length")
+let naWrongWay = SpatialAlign.align(face: naEnds, left: naTrue.apply(naEnds.left), right: naTrue.apply(naEnds.right), expectedYaw: 0.7 + .pi / 2)
+check(!naWrongWay.isGood, "north disagrees with a wall at right angles")
+// Standing in the room facing south, in a session where the plan is turned by 0.7
+let naFacingSouth = naTrue.applyDirection(Vec2(0, -1))
+let naFaces = naPlan.walls.map { SpatialAlign.face(of: $0, in: naPlan.rooms[0]) }
+check(SpatialAlign.facingWall(naFaces, cameraDirection: naFacingSouth, yaw: 0.7)?.face.wallId == "W1", "the wall the camera faces")
+let naTurn = SpatialAlign.turn(toFace: SpatialAlign.face(of: naPlan.wall("W2")!, in: naPlan.rooms[0]), cameraDirection: naFacingSouth, yaw: 0.7)
+check(close(naTurn, .pi / 2, 1e-9), "turn left to face the east wall")
+check(close(SpatialAlign.northAngle(cameraDirection: Vec2(1, 0), bearing: .pi / 2), .pi / 2, 1e-9), "north from a camera facing east")
+check(close(SpatialAlign.expectedYaw(northOnPlan: 1.2, northInSession: 1.9), 0.7, 1e-9), "expected turn from north")
+check(close(SpatialAlign.wrap(3 * .pi), .pi, 1e-9) && close(SpatialAlign.wrap(-3.5 * .pi), 0.5 * .pi, 1e-9), "angles wrap")
+
+var naSaved = naPlan
+naSaved.north = naNorth
+let naData = try! JSONEncoder().encode(naSaved)
+let naBack = try! JSONDecoder().decode(FloorPlanData.self, from: naData)
+check(naBack.north?.samples == naNorth.samples && close(naBack.north!.angle!, naNorth.angle!, 1e-9)
+      && close(naBack.north!.weight, naNorth.weight, 1e-9), "north is saved with the plan")
+check(try! JSONDecoder().decode(FloorPlanData.self, from: JSONEncoder().encode(naPlan)).north == nil, "plans without north still open")
+check(PlanDrawing.build(plan: naSaved, design: TradeDesign(), stamp: stamp).shapes(in: PlanLayers.north).count == 4
+      && PlanDrawing.build(plan: naPlan, design: TradeDesign(), stamp: stamp).shapes(in: PlanLayers.north).isEmpty
+      && PlanDrawing.build(plan: { var p = naPlan; p.north = naScattered; return p }(), design: TradeDesign(), stamp: stamp)
+        .shapes(in: PlanLayers.north).isEmpty, "north arrow in the drawing only when north is known")
+print("PASS north and quick alignment")
 print("ALL PASS")

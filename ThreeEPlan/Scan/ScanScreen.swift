@@ -18,6 +18,8 @@ struct ScanScreen: View {
     @State private var torchToken: UUID?
     @ObservedObject private var heat = HeatWatcher.shared
     @State private var chargingDismissed = false
+    /// North learnt by the camera right after the scan (with the scan's own)
+    @State private var cameraNorth: NorthEstimate?
 
     /// `resuming`: continue a scan saved on the phone
     init(projectName: String, extending: ScanExtension? = nil, resuming: ScanDraft? = nil,
@@ -98,8 +100,9 @@ struct ScanScreen: View {
         .fullScreenCover(isPresented: $showCamera) {
             if let output = controller.output {
                 ARPlacementScreen(plan: output.plan, floorY: output.spatial?.floorY ?? 0, source: .live(controller.arSession),
-                                  design: design ?? output.design,
+                                  design: design ?? output.design, north: output.plan.north,
                                   onSave: { design = $0 },
+                                  onNorth: { cameraNorth = $0 },
                                   onClose: { showCamera = false; finish(output) })
                     .environmentObject(settingsStore)
             }
@@ -181,6 +184,7 @@ struct ScanScreen: View {
     private func finish(_ output: ScanOutput) {
         var result = output
         if let design { result.design = design }
+        if let cameraNorth { result.plan.north = cameraNorth }
         onFinish(result)
     }
 
