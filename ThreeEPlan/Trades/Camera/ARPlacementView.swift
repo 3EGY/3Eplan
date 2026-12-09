@@ -28,6 +28,24 @@ struct SpatialMapping: Equatable {
 
     /// A world point in the session's horizontal axes (x, −z), as PlanPlacement uses them
     static func flat(_ w: SIMD3<Float>) -> Vec2 { Vec2(Double(w.x), Double(-w.z)) }
+
+    /// The plan's frame as an ARKit anchor: plan (x, y, z) sits at anchor (x, z, −y). ARKit keeps the anchor in step with
+    /// the room as it corrects itself, and saves it in a room map.
+    var anchorTransform: simd_float4x4 {
+        let c = Float(cos(placement.yaw)), s = Float(sin(placement.yaw))
+        return simd_float4x4(SIMD4<Float>(c, 0, -s, 0), SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(s, 0, c, 0),
+                             SIMD4<Float>(Float(placement.origin.x), Float(floorY), Float(-placement.origin.y), 1))
+    }
+}
+
+extension SpatialMapping {
+    /// Where an anchor made from `anchorTransform` says the plan is now
+    init(anchor t: simd_float4x4) {
+        let x = t.columns.0
+        self.init(floorY: Double(t.columns.3.y),
+                  placement: PlanPlacement(yaw: atan2(Double(-x.z), Double(x.x)),
+                                           origin: Vec2(Double(t.columns.3.x), Double(-t.columns.3.z))))
+    }
 }
 
 /// What a tap in the camera view touched, nearest first.

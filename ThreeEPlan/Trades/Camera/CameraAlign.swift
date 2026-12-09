@@ -1,4 +1,32 @@
+import ARKit
 import SwiftUI
+
+extension SpatialAlign.SeenWall {
+    /// A vertical surface ARKit found, when it looks like a wall: reaching above furniture height, not a door or window
+    init?(_ plane: ARPlaneAnchor, floorY: Double) {
+        guard plane.alignment == .vertical else { return nil }
+        switch plane.classification {
+        case .door, .window, .seat, .table, .floor, .ceiling: return nil
+        default: break
+        }
+        let t = plane.transform
+        // A plane's normal is its anchor's y axis; along the wall is level and square to it
+        let normal = Vec2(Double(t.columns.1.x), Double(-t.columns.1.z))
+        guard normal.length > 0.9 else { return nil }
+        let along = normal.normalized.perpendicular
+        let points = plane.geometry.boundaryVertices.map { v -> SIMD3<Float> in
+            let w = t * SIMD4<Float>(v, 1)
+            return SIMD3<Float>(w.x, w.y, w.z)
+        }
+        guard points.count >= 3 else { return nil }
+        let ys = points.map { Double($0.y) }
+        let s = points.map { along.dot(SpatialMapping.flat($0)) }
+        guard let top = ys.max(), let bottom = ys.min(), let lo = s.min(), let hi = s.max(),
+              top - bottom >= 0.5, top - floorY >= 1.2 else { return nil }
+        let o = SpatialMapping.flat(SIMD3<Float>(t.columns.3.x, t.columns.3.y, t.columns.3.z))
+        self.init(center: o + along * ((lo + hi) / 2 - along.dot(o)), direction: along, length: hi - lo)
+    }
+}
 
 /// How the camera knows where the plan is
 enum AlignStage: Equatable {

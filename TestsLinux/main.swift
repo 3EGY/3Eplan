@@ -892,6 +892,39 @@ check(close(SpatialAlign.northAngle(cameraDirection: Vec2(1, 0), bearing: .pi / 
 check(close(SpatialAlign.expectedYaw(northOnPlan: 1.2, northInSession: 1.9), 0.7, 1e-9), "expected turn from north")
 check(close(SpatialAlign.wrap(3 * .pi), .pi, 1e-9) && close(SpatialAlign.wrap(-3.5 * .pi), 0.5 * .pi, 1e-9), "angles wrap")
 
+// Chaining placements, as when ARKit moves the plan's anchor
+let naMove = PlanPlacement(yaw: -0.3, origin: Vec2(0.4, 1.1))
+check((naMove.after(naTrue).apply(naPoint) - naMove.apply(naTrue.apply(naPoint))).length < 1e-9
+      && (naTrue.inverted.apply(naTrue.apply(naPoint)) - naPoint).length < 1e-9
+      && naTrue.after(naTrue.inverted).difference(.identity).shift < 1e-9, "placements chain and undo")
+
+// Locking on the wall surfaces the camera sees: the taps were 2° and 7 cm off
+func naSeen(_ id: String, in placement: PlanPlacement) -> SpatialAlign.SeenWall {
+    let f = SpatialAlign.face(of: naPlan.wall(id)!, in: naPlan.rooms[0])
+    return SpatialAlign.SeenWall(center: placement.apply((f.left + f.right) * 0.5),
+                                 direction: placement.applyDirection((f.right - f.left).normalized), length: f.length * 0.8)
+}
+let naOff = PlanPlacement(yaw: 0.7 + 2 * .pi / 180, origin: Vec2(2.06, -1.04))
+let naInside = naTrue.apply(Vec2(2, 1.5))
+let naBoth = SpatialAlign.refine(naOff, faces: naFaces, seen: [naSeen("W1", in: naTrue), naSeen("W2", in: naTrue)], camera: naInside)
+check(naBoth != nil && naBoth!.walls == 2 && close(naBoth!.placement.yaw, 0.7, 1e-6)
+      && (naBoth!.placement.origin - Vec2(2, -1)).length < 0.002, "two real walls fix the turn and the shift")
+for p in [Vec2(0, 0), Vec2(4, 3), Vec2(1, 2.5)] {
+    check((naBoth!.placement.apply(p) - naTrue.apply(p)).length < 0.002, "every corner lands on the real one")
+}
+let naOne = SpatialAlign.refine(naOff, faces: naFaces, seen: [naSeen("W1", in: naTrue)], camera: naInside)!
+let naOneFace = SpatialAlign.face(of: naSouth, in: naPlan.rooms[0])
+let naGap = naTrue.applyDirection(naOneFace.outward).dot(naOne.placement.apply(naOneFace.left) - naTrue.apply(naOneFace.left))
+check(naOne.walls == 1 && close(naOne.placement.yaw, 0.7, 1e-6) && abs(naGap) < 0.002, "one real wall fixes its distance and angle")
+var naFurniture = naSeen("W1", in: naTrue)
+naFurniture.center = naFurniture.center + naTrue.applyDirection(Vec2(0, 0.5))
+check(SpatialAlign.refine(naOff, faces: naFaces, seen: [naFurniture], camera: naInside) == nil, "a surface half a metre in front is not a wall")
+check(SpatialAlign.refine(naOff, faces: naFaces, seen: [naSeen("W1", in: naTrue)], camera: naTrue.apply(Vec2(2, -1))) == nil,
+      "the wall's other side is not matched from outside")
+let naFarOff = PlanPlacement(yaw: 0.7 + 8 * .pi / 180, origin: Vec2(2, -1))
+check(SpatialAlign.refine(naFarOff, faces: naFaces, seen: [naSeen("W1", in: naTrue), naSeen("W2", in: naTrue)], camera: naInside) == nil,
+      "too big a turn is not taken")
+
 var naSaved = naPlan
 naSaved.north = naNorth
 let naData = try! JSONEncoder().encode(naSaved)

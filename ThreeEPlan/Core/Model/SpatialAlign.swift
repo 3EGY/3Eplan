@@ -103,6 +103,21 @@ struct PlanPlacement: Codable, Equatable {
         return Vec2(d.x * c + d.y * s, -d.x * s + d.y * c)
     }
 
+    /// Undoes this placement
+    var inverted: PlanPlacement {
+        PlanPlacement(yaw: -yaw, origin: inverseDirection(origin) * -1)
+    }
+
+    /// First `inner`, then this one
+    func after(_ inner: PlanPlacement) -> PlanPlacement {
+        PlanPlacement(yaw: SpatialAlign.wrap(yaw + inner.yaw), origin: apply(inner.origin))
+    }
+
+    /// How far apart two placements put things near the plan (metres, radians)
+    func difference(_ other: PlanPlacement) -> (shift: Double, turn: Double) {
+        ((origin - other.origin).length, abs(SpatialAlign.wrap(yaw - other.yaw)))
+    }
+
     /// The turn and shift that take plan points a, b to where they were found (qa, qb); the found distance may differ
     /// a little from the plan's, so the middle points are matched
     static func fit(plan a: Vec2, _ b: Vec2, found qa: Vec2, _ qb: Vec2) -> PlanPlacement {
@@ -220,6 +235,89 @@ enum SpatialAlign {
         var r = d.truncatingRemainder(dividingBy: 360)
         if r < 0 { r += 360 }
         return r
+    }
+
+    // MARK: - Locking on the real walls
+
+    /// A wall surface the camera found, in the session's horizontal axes
+    struct SeenWall: Equatable {
+        var center: Vec2
+        /// Along the surface (either way)
+        var direction: Vec2
+        var length: Double
+    }
+
+    struct Refinement: Equatable {
+        var placement: PlanPlacement
+        /// Plan walls a real surface was matched to
+        var walls: Int
+        /// The turn and shift it took (radians, metres)
+        var turn: Double
+        var shift: Double
+    }
+
+    /// Moves the plan so its walls lie on the wall surfaces the camera sees: each surface is matched to the plan wall
+    /// face it is parallel and close to (on the side the camera is on), then one small turn and shift fits them all.
+    /// The two tapped corners can be a few centimetres off; the surfaces are accurate to about one. A shift along
+    /// walls that all run one way is not guessed. Nil when nothing matches, or when the fit would move the plan more
+    /// than a slip of the corners could (then the surface is probably furniture or another wall).
+    static func refine(_ placement: PlanPlacement, faces: [WallFace], seen: [SeenWall], camera: Vec2?,
+                       maxDistance: Double = 0.2, maxAngle: Double = 10 * .pi / 180,
+                       maxTurn: Double = 5 * .pi / 180, maxShift: Double = 0.3) -> Refinement? {
+        let eye: Vec2? = camera.map { placement.inverse($0) }
+        var pairs: [(wall: String, point: Vec2, normal: Vec2, foot: Vec2, angle: Double, weight: Double)] = []
+        for wall in seen where wall.length >= 0.4 {
+            let c = placement.inverse(wall.center)
+            let d = placement.inverseDirection(wall.direction).normalized
+            var best: (face: WallFace, distance: Double, s: Double)?
+            for face in faces where face.length >= 0.3 {
+                let u = (face.right - face.left).normalized
+                let n = face.outward
+                let cross = u.x * d.y - u.y * d.x
+                guard abs(cross) <= sin(maxAngle) else { continue }
+                let distance = abs(n.dot(c - face.left))
+                let s = u.dot(c - face.left)
+                guard distance <= maxDistance, s >= -0.3, s <= face.length + 0.3 else { continue }
+                // The surface seen is the face on the camera's side
+                if let eye, n.dot(eye - face.left) >= 0 { continue }
+                if best == nil || distance < best!.distance { best = (face, distance, s) }
+            }
+            guard let match = best else { continue }
+            let u = (match.face.right - match.face.left).normalized
+            var a = atan2(u.x * d.y - u.y * d.x, u.dot(d))
+            if a > .pi / 2 { a -= .pi }
+            if a < -.pi / 2 { a += .pi }
+            let foot = match.face.left + u * min(max(match.s, 0), match.face.length)
+            pairs.append((match.face.wallId, c, match.face.outward, foot, a, min(wall.length, match.face.length)))
+        }
+        guard !pairs.isEmpty else { return nil }
+        let total = pairs.reduce(0) { $0 + $1.weight }
+        let turn = pairs.reduce(0) { $0 + $1.angle * $1.weight } / total
+        let g = pairs.reduce(Vec2(0, 0)) { $0 + $1.foot * ($1.weight / total) }
+        let spin = PlanPlacement(yaw: turn)
+        // After turning about g, each face should move along its normal by the gap to its surface
+        var a11 = 0.0, a12 = 0.0, a22 = 0.0, b1 = 0.0, b2 = 0.0
+        for p in pairs {
+            let n = spin.applyDirection(p.normal)
+            let f = spin.applyDirection(p.foot - g) + g
+            let gap = n.dot(p.point - f)
+            a11 += p.weight * n.x * n.x
+            a12 += p.weight * n.x * n.y
+            a22 += p.weight * n.y * n.y
+            b1 += p.weight * gap * n.x
+            b2 += p.weight * gap * n.y
+        }
+        let lambda = 1e-3 * total
+        a11 += lambda
+        a22 += lambda
+        let det = a11 * a22 - a12 * a12
+        guard abs(det) > 1e-12 else { return nil }
+        let t = Vec2((b1 * a22 - b2 * a12) / det, (a11 * b2 - a12 * b1) / det)
+        guard abs(turn) <= maxTurn, t.length <= maxShift else { return nil }
+        // Plan point x moves to spin(x − g) + g + t; the session sees it through the old placement
+        let moved = g + t - spin.applyDirection(g)
+        let refined = PlanPlacement(yaw: wrap(placement.yaw + turn), origin: placement.apply(moved))
+        return Refinement(placement: refined, walls: Set(pairs.map { $0.wall }).count, turn: turn, shift: t.length)
     }
 
     /// The name of a compass direction (eight points)

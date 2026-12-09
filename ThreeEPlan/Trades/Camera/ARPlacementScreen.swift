@@ -1,11 +1,12 @@
 import ARKit
 import SwiftUI
 
-/// Where the camera session comes from: the scan that just finished, or a new session that recognises the saved room
-/// map (when there is one) or is lined up with two corners of a wall.
+/// Where the camera session comes from: the scan that just finished, or a new session that recognises a saved room
+/// map (the one this camera saved last time, else the scan's) or is lined up with two corners of a wall.
 enum ARPlacementSource {
     case live(ARSession)
-    case saved(URL?)
+    /// The scan's room map, and where the camera keeps its own
+    case saved(URL?, cameraMap: URL? = nil)
 }
 
 /// A corner tapped while lining up: the real point and where on the screen
@@ -73,9 +74,25 @@ struct ARPlacementScreen: View {
     /// Where the camera looks (session axes), while lining up
     @State private var cameraDirection: Vec2?
     @State private var ticks = 0
+    /// The plan held by an ARKit anchor: it follows ARKit's corrections and is saved in the camera's room map
+    @State private var planAnchor: ARAnchor?
+    /// The mapping the anchor was last put at
+    @State private var anchorMapping: SpatialMapping?
+    /// Where the corners (or the camera's own room map) put the plan: locking on the real walls starts from here
+    @State private var refineBase: PlanPlacement?
+    /// Real walls the plan is locked on
+    @State private var lockedWalls = 0
+    /// The camera's own room map was loaded; its plan anchor says where the plan is
+    @State private var cameraMapPlan: SpatialMapping?
+    @State private var savingMap = false
+    @State private var savedMapWalls = 0
+    @State private var lastMapSave = Date.distantPast
 
     /// Seconds to wait for the saved room map before lining up with two corners
     private static let recognizeSeconds: TimeInterval = 8
+    /// The room map the camera saves in the project after lining up well
+    static let cameraMapFile = "camera_roommap.arexperience"
+    private static let planAnchorName = "3eplan.plan"
     private let alignTimer = Timer.publish(every: 0.25, on: .main, in: .common).autoconnect()
 
     init(plan: FloorPlanData, floorY: Double, source: ARPlacementSource, design: TradeDesign,
@@ -133,6 +150,13 @@ struct ARPlacementScreen: View {
                         .font(.footnote.weight(.medium))
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background(.orange.opacity(0.9), in: Capsule())
+                        .foregroundStyle(.white)
+                }
+                if stage == .aligned, refineBase != nil, !floorFromTaps {
+                    Label(lockText, systemImage: lockedWalls > 0 ? "checkmark.seal.fill" : "rectangle.portrait.and.arrow.forward")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 6)
+                        .background((lockedWalls > 0 ? Color.green : Color.blue).opacity(0.85), in: Capsule())
                         .foregroundStyle(.white)
                 }
                 if stage == .aligned, floorFromTaps {
@@ -197,7 +221,7 @@ struct ARPlacementScreen: View {
             session = s
             stage = .aligned
             compass.start()
-        case .saved(let url):
+        case .saved(let url, let cameraMap):
             guard ARWorldTrackingConfiguration.isSupported else {
                 loadError = tr("This device does not support world tracking.", "هذا الجهاز لا يدعم تتبع المكان.")
                 return
@@ -207,8 +231,18 @@ struct ARPlacementScreen: View {
             compass.start()
             let config = ARWorldTrackingConfiguration()
             config.planeDetection = [.horizontal, .vertical]
-            if let url, let data = try? Data(contentsOf: url),
-               let map = try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: data) {
+            // The camera's own room map (today's light and furniture) knows where the plan is; rooms added on the scan's
+            // map since then make that one newer
+            var map: ARWorldMap?
+            if (Self.modified(cameraMap) ?? .distantPast) > (Self.modified(url) ?? .distantPast),
+               let camera = cameraMap.flatMap(Self.loadMap),
+               let anchor = camera.anchors.first(where: { $0.name == Self.planAnchorName }) {
+                map = camera
+                cameraMapPlan = SpatialMapping(anchor: anchor.transform)
+            } else {
+                map = url.flatMap(Self.loadMap)
+            }
+            if let map {
                 // First a few seconds to recognise the saved room map; then two corners of a wall
                 config.initialWorldMap = map
                 s.run(config, options: [.resetTracking, .removeExistingAnchors])
@@ -230,8 +264,21 @@ struct ARPlacementScreen: View {
     private func trackingChanged(_ info: TrackingInfo) {
         tracking = info
         guard stage == .recognizing, info == .ready else { return }
-        // The saved room map was recognised: the plan lies as it was scanned
-        mapping = SpatialMapping(floorY: floorY)
+        if let saved = cameraMapPlan {
+            // The camera's room map: its anchor (as ARKit has it now) says where the plan is, and the walls refine it
+            let anchor = session?.currentFrame?.anchors.first { $0.name == Self.planAnchorName }
+            let m = anchor.map { SpatialMapping(anchor: $0.transform) } ?? saved
+            mapping = m
+            planAnchor = anchor
+            anchorMapping = anchor == nil ? nil : m
+            if anchor == nil { setMapping(m) }
+            refineBase = m.placement
+        } else {
+            // The scan's room map: the plan lies as it was scanned
+            setMapping(SpatialMapping(floorY: floorY))
+            refineBase = nil
+        }
+        lockedWalls = 0
         stage = .aligned
         trusted = true
         sessionNorth = NorthEstimate()
@@ -263,11 +310,112 @@ struct ARPlacementScreen: View {
         case .corners:
             autoPickWall()
         case .aligned:
+            followAnchor(frame)
             if floorFromTaps, let y = Self.floorHeight(frame) {
-                mapping.floorY = y
+                var m = mapping
+                m.floorY = y
+                setMapping(m)
                 floorFromTaps = false
             }
+            if ticks % 4 == 0 { lockOnWalls(frame) }
+            if ticks % 8 == 0 { saveCameraMap(frame) }
         }
+    }
+
+    /// Puts the plan here, and its ARKit anchor with it
+    private func setMapping(_ m: SpatialMapping) {
+        mapping = m
+        guard ownsSession, let session else { return }
+        if let planAnchor { session.remove(anchor: planAnchor) }
+        let anchor = ARAnchor(name: Self.planAnchorName, transform: m.anchorTransform)
+        session.add(anchor: anchor)
+        planAnchor = anchor
+        anchorMapping = m
+    }
+
+    /// ARKit moved the plan's anchor as it corrected its picture of the room: the plan (and where locking starts) moves too
+    private func followAnchor(_ frame: ARFrame) {
+        guard let id = planAnchor?.identifier, let set = anchorMapping,
+              let anchor = frame.anchors.first(where: { $0.identifier == id }) else { return }
+        let now = SpatialMapping(anchor: anchor.transform)
+        let d = now.placement.difference(set.placement)
+        guard d.shift > 0.005 || d.turn > 0.002 || abs(now.floorY - set.floorY) > 0.005 else { return }
+        let delta = now.placement.after(set.placement.inverted)
+        refineBase = refineBase.map { delta.after($0) }
+        mapping = now
+        anchorMapping = now
+    }
+
+    /// Every wall face, from each of its rooms
+    private var planFaces: [WallFace] {
+        plan.walls.flatMap { w -> [WallFace] in
+            let rooms = w.roomIds.compactMap { plan.room($0) }
+            return rooms.isEmpty ? [SpatialAlign.face(of: w)] : rooms.map { SpatialAlign.face(of: w, in: $0) }
+        }
+    }
+
+    /// Locks the plan on the real wall surfaces ARKit found: about a centimetre, where the tapped corners are a few off
+    private func lockOnWalls(_ frame: ARFrame) {
+        guard let base = refineBase else { return }
+        let seen = frame.anchors.compactMap { ($0 as? ARPlaneAnchor).flatMap { SpatialAlign.SeenWall($0, floorY: mapping.floorY) } }
+        guard !seen.isEmpty else { return }
+        let c = frame.camera.transform.columns.3
+        guard let r = SpatialAlign.refine(base, faces: planFaces, seen: seen, camera: Vec2(Double(c.x), Double(-c.z))) else { return }
+        if lockedWalls == 0 {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            toast = ToastMessage(text: tr("Locked on the real wall: the elements stay put", "تم التثبيت على الحائط الحقيقي: العناصر ثابتة في مكانها"))
+        }
+        lockedWalls = r.walls
+        let d = r.placement.difference(mapping.placement)
+        guard d.shift > 0.01 || d.turn > 0.005 else { return }
+        setMapping(SpatialMapping(floorY: mapping.floorY, placement: r.placement))
+    }
+
+    private var lockText: String {
+        switch lockedWalls {
+        case 0: tr("Point at a wall for a moment to lock the plan on it", "وجّه الكاميرا إلى حائط لحظة ليثبت المخطط عليه")
+        case 1: tr("Locked on a real wall", "مثبّت على حائط حقيقي")
+        case 2: tr("Locked on 2 real walls", "مثبّت على حائطين حقيقيين")
+        default: tr("Locked on \(lockedWalls) real walls", "مثبّت على \(lockedWalls) حوائط حقيقية")
+        }
+    }
+
+    /// Saves this session's room map with the plan's anchor in it, once lined up well (and again as more walls lock):
+    /// next time the camera recognises the room by itself. The scan's own map is left as it is.
+    private func saveCameraMap(_ frame: ARFrame) {
+        guard case .saved(_, let url?) = source, ownsSession, let session, !savingMap, trusted, planAnchor != nil,
+              Date().timeIntervalSince(lastMapSave) > 10 else { return }
+        // Recognised by the scan's map: exact already. Lined up by corners: once a real wall locks it.
+        let walls = refineBase == nil ? 1 : lockedWalls
+        guard walls > savedMapWalls else { return }
+        switch frame.worldMappingStatus {
+        case .mapped, .extending: break
+        default: return
+        }
+        savingMap = true
+        session.getCurrentWorldMap { map, _ in
+            DispatchQueue.global(qos: .utility).async {
+                var ok = false
+                if let map, map.anchors.contains(where: { $0.name == Self.planAnchorName }),
+                   let data = try? NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true) {
+                    ok = (try? data.write(to: url, options: .atomic)) != nil
+                }
+                DispatchQueue.main.async {
+                    savingMap = false
+                    lastMapSave = Date()
+                    if ok { savedMapWalls = walls }
+                }
+            }
+        }
+    }
+
+    private static func modified(_ url: URL?) -> Date? {
+        url.flatMap { try? FileManager.default.attributesOfItem(atPath: $0.path)[.modificationDate] as? Date }
+    }
+
+    private static func loadMap(_ url: URL) -> ARWorldMap? {
+        guard FileManager.default.fileExists(atPath: url.path), let data = try? Data(contentsOf: url) else { return nil }
+        return try? NSKeyedUnarchiver.unarchivedObject(ofClass: ARWorldMap.self, from: data)
     }
 
     /// Walls to line up on: the chosen room's, else every wall
@@ -298,6 +446,11 @@ struct ARPlacementScreen: View {
             tracking = .initializing
             sessionNorth = NorthEstimate()
             pendingNorth = NorthEstimate()
+            planAnchor = nil
+            anchorMapping = nil
+            refineBase = nil
+            lockedWalls = 0
+            cameraMapPlan = nil
         }
         previousMapping = stage == .aligned ? mapping : nil
         stage = .corners
@@ -392,7 +545,9 @@ struct ARPlacementScreen: View {
             floor = y
             floorFromTaps = false
         }
-        mapping = SpatialMapping(floorY: floor, placement: result.placement)
+        setMapping(SpatialMapping(floorY: floor, placement: result.placement))
+        refineBase = result.placement
+        lockedWalls = 0
         stage = .aligned
         trusted = good
         if good { learnedNorth.merge(pendingNorth.turned(by: -result.placement.yaw)) }
@@ -407,7 +562,7 @@ struct ARPlacementScreen: View {
 
     private func cancelRealign() {
         guard let previous = previousMapping else { return }
-        mapping = previous
+        setMapping(previous)
         stage = .aligned
         alignTaps = []
         alignResult = nil

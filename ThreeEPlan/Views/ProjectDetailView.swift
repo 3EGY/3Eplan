@@ -144,7 +144,8 @@ struct ProjectDetailView: View {
         }
         .fullScreenCover(isPresented: $showCamera) {
             // The saved room map when there is one; otherwise (or when it isn't recognised) two corners of a wall
-            ARPlacementScreen(plan: plan, floorY: project.spatial?.floorY ?? 0, source: .saved(worldMapURL), design: project.design,
+            ARPlacementScreen(plan: plan, floorY: project.spatial?.floorY ?? 0, source: .saved(worldMapURL, cameraMap: store.directory(for: project.id)
+                                .appendingPathComponent(ARPlacementScreen.cameraMapFile)), design: project.design,
                               target: cameraTarget, initialTrade: cameraTrade, north: plan.north,
                               onSave: { try? saveDesign($0) }, onNorth: saveNorth)
                 .environmentObject(settingsStore)
