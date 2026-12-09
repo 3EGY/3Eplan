@@ -115,6 +115,7 @@ struct ARPlacementScreen: View {
             torchToken = TorchController.shared.attach { s.currentFrame }
         }
         .keepsScreenAwake()
+        .coolsWhileOpen()
         .statusBarHidden()
     }
 

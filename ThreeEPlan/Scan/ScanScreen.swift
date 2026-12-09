@@ -16,6 +16,8 @@ struct ScanScreen: View {
     /// Elements recognised by the scan plus those recorded with the camera
     @State private var design: TradeDesign?
     @State private var torchToken: UUID?
+    @ObservedObject private var heat = HeatWatcher.shared
+    @State private var chargingDismissed = false
 
     /// `resuming`: continue a scan saved on the phone
     init(projectName: String, extending: ScanExtension? = nil, resuming: ScanDraft? = nil,
@@ -28,13 +30,23 @@ struct ScanScreen: View {
 
     var body: some View {
         ZStack {
-            RoomCaptureContainer(view: controller.captureView)
-                .ignoresSafeArea()
+            if controller.lightPreview {
+                // Cooling: the camera picture only, at 30 frames a second, and a 2D sketch instead of the live 3D model
+                LightCameraView(session: controller.arSession)
+                    .ignoresSafeArea()
+            } else {
+                RoomCaptureContainer(view: controller.captureView)
+                    .ignoresSafeArea()
+            }
 
             VStack(spacing: 10) {
                 topBar
+                heatBanners
                 if let tip { tipBubble(tip) }
                 Spacer()
+                if controller.lightPreview, controller.phase == .scanning {
+                    lightPreviewPanel
+                }
                 bottomControls
             }
             .padding()
@@ -61,6 +73,7 @@ struct ScanScreen: View {
         }
         .background(joinLayer)
         .onAppear {
+            updateHeat()
             controller.start()
             let session = controller.arSession
             torchToken = TorchController.shared.attach { session.currentFrame }
@@ -70,6 +83,15 @@ struct ScanScreen: View {
             if let torchToken { TorchController.shared.detach(torchToken) }
         }
         .keepsScreenAwake()
+        .coolsWhileOpen()
+        .onChange(of: heat.level) { _, level in
+            updateHeat()
+            // Cool enough during a rest: a tap on the hand, the scan can go on
+            if controller.cooling, level <= .warm { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        }
+        .onChange(of: heat.lowPower) { _, _ in updateHeat() }
+        .onChange(of: heat.charging) { _, _ in updateHeat() }
+        .onChange(of: controller.cooling) { _, resting in heat.resting = resting }
         .onChange(of: controller.phase) { _, phase in
             if phase == .done, let output = controller.output { design = output.design }
         }
@@ -167,9 +189,17 @@ struct ScanScreen: View {
         return nil
     }
 
+    private func updateHeat() {
+        controller.heatChanged(heat.level, lowPower: heat.lowPower, charging: heat.charging)
+    }
+
     private var tip: String? {
         switch controller.phase {
         case .locating:
+            if controller.relocatingAfterRest {
+                return tr("Cooled down. Slowly look around the walls, doors and corners of the room you finished last, until it is recognised, so the next rooms line up",
+                          "تمت الاستراحة. حرّك الكاميرا ببطء على حوائط وأبواب وأركان آخر غرفة أنهيتها حتى يتعرّف عليها، لتكون الغرف التالية في مكانها")
+            }
             if controller.isResumed {
                 return tr("Stand in one of the rooms saved in this scan and slowly look around its walls, doors and corners until it is recognised",
                           "قف في غرفة من الغرف المحفوظة في هذا المسح وحرّك الكاميرا ببطء على حوائطها وأبوابها وأركانها حتى يتعرّف عليها")
@@ -194,7 +224,9 @@ struct ScanScreen: View {
 
     private var statusText: String {
         switch controller.phase {
-        case .locating: return tr("Finding the scanned rooms", "جاري التعرّف على الغرف الممسوحة")
+        case .locating:
+            if controller.relocatingAfterRest { return tr("Finding the rooms again", "إعادة التعرّف على الغرف") }
+            return tr("Finding the scanned rooms", "جاري التعرّف على الغرف الممسوحة")
         case .scanning: return String(localized: "Room \(controller.currentRoomNumber) · Scanning")
         case .processing: return String(localized: "Room \(controller.currentRoomNumber) · Processing")
         case .naming, .betweenRooms: return String(localized: "Rooms done: \(controller.roomNames.count)")
@@ -221,9 +253,98 @@ struct ScanScreen: View {
                 .padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
             Spacer()
-            TorchButton()
+            HStack(spacing: 8) {
+                HeatChip()
+                TorchButton()
+            }
         }
         .foregroundStyle(.primary)
+    }
+
+    // MARK: - Cooling and power saving
+
+    /// Hot phone: finish the room so the scan can rest. Charging: unplug if you can.
+    @ViewBuilder private var heatBanners: some View {
+        if controller.phase == .scanning, let deadline = controller.restDeadline {
+            VStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "thermometer.high")
+                    Text(tr("The phone is hot. Finish this room so it can cool down; it is finished for you in",
+                            "الجهاز ساخن. أنهِ هذه الغرفة ليبرد؛ ستُنهى تلقائيًا خلال"))
+                    Text(deadline, style: .timer).monospacedDigit()
+                }
+                .font(.footnote.weight(.semibold))
+                Button {
+                    controller.finishRoomToRest()
+                } label: {
+                    Label(tr("Finish room and rest", "أنهِ الغرفة واسترح"), systemImage: "snowflake")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.orange)
+                .controlSize(.small)
+            }
+            .multilineTextAlignment(.center)
+            .padding(10)
+            .background(Color.orange.opacity(0.25), in: RoundedRectangle(cornerRadius: 14))
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
+        }
+        if heat.decision.warnCharging, !chargingDismissed,
+           [.scanning, .locating, .betweenRooms].contains(controller.phase) {
+            HStack(spacing: 8) {
+                Image(systemName: "bolt.fill").foregroundStyle(.yellow)
+                Text(tr("Charging while scanning heats the phone. Unplug it if you can.",
+                        "الشحن أثناء المسح يرفع حرارة الجهاز. افصل الشاحن إن أمكن."))
+                    .font(.caption)
+                Button {
+                    chargingDismissed = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .accessibilityLabel(tr("Hide", "إخفاء"))
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+    }
+
+    /// Light preview: the room found so far from above, and what RoomPlan asks for
+    private var lightPreviewPanel: some View {
+        HStack(alignment: .bottom) {
+            if let instruction = controller.instruction {
+                Text(instruction)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+            }
+            Spacer()
+            LiveSketchView(sketch: controller.sketch ?? LiveSketch())
+        }
+    }
+
+    /// The scan rests: camera and depth sensor off until the phone cools
+    private var coolingPanel: some View {
+        let cool = heat.level <= .warm
+        return VStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "snowflake")
+                Text(tr("Resting to cool down", "استراحة للتبريد")).font(.headline)
+                Spacer()
+                Label(heat.level.title, systemImage: heat.level.icon)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(heat.level.color)
+            }
+            Text(cool
+                 ? tr("Cool enough. Tap “Next room”: the scan first finds the rooms again, then goes on.",
+                      "الحرارة مناسبة الآن. اضغط «الغرفة التالية»: يتعرّف المسح على الغرف أولًا ثم يكمل.")
+                 : tr("The camera and depth sensor are off and the rooms are saved. Keep the phone still, out of its case and out of the sun; you’ll feel a tap when it has cooled.",
+                      "الكاميرا وحساس العمق متوقفان والغرف محفوظة. اترك الجهاز ساكنًا بدون جراب وبعيدًا عن الشمس؛ ستشعر باهتزاز عندما يبرد."))
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(12)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func tipBubble(_ text: String) -> some View {
@@ -242,8 +363,9 @@ struct ScanScreen: View {
             VStack(spacing: 12) {
                 HStack(spacing: 10) {
                     ProgressView().tint(.white)
-                    Text(controller.isResumed ? tr("Looking for the saved rooms…", "البحث عن الغرف المحفوظة…")
-                                              : tr("Looking for the rooms of this project…", "البحث عن غرف هذا المشروع…"))
+                    Text(controller.relocatingAfterRest ? tr("Looking for the rooms you scanned…", "البحث عن الغرف التي مسحتها…")
+                         : controller.isResumed ? tr("Looking for the saved rooms…", "البحث عن الغرف المحفوظة…")
+                         : tr("Looking for the rooms of this project…", "البحث عن غرف هذا المشروع…"))
                         .font(.subheadline)
                 }
                 if controller.locatingSeconds >= 20 {
@@ -251,13 +373,25 @@ struct ScanScreen: View {
                             "لم يتعرّف عليها بعد؟ ارجع إلى غرفة ممسوحة، أو امسح الآن وضع الغرف الجديدة عند باب مشترك."))
                         .font(.footnote).multilineTextAlignment(.center)
                 }
-                Button {
-                    controller.skipLocating()
-                } label: {
-                    Label(tr("Scan now, place by a door later", "امسح الآن وضعها عند باب لاحقًا"), systemImage: "door.left.hand.open")
-                        .frame(maxWidth: .infinity)
+                // After a rest the rooms scanned after it can be joined at a door, but only once per scan
+                if !(controller.relocatingAfterRest && controller.joinsAtDoor) {
+                    Button {
+                        controller.skipLocating()
+                    } label: {
+                        Label(tr("Scan now, place by a door later", "امسح الآن وضعها عند باب لاحقًا"), systemImage: "door.left.hand.open")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered).controlSize(.large)
                 }
-                .buttonStyle(.bordered).controlSize(.large)
+                if controller.relocatingAfterRest {
+                    Button {
+                        controller.finishAll(projectName: projectName)
+                    } label: {
+                        Label("Done — build home", systemImage: "cube")
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered).controlSize(.large)
+                }
             }
             .foregroundStyle(.white)
             .padding()
@@ -297,6 +431,7 @@ struct ScanScreen: View {
 
         case .betweenRooms:
             VStack(spacing: 12) {
+                if controller.cooling { coolingPanel }
                 if controller.keepsProgress || controller.joinsAtDoor {
                     Label(progressText, systemImage: controller.joinsAtDoor ? "door.left.hand.open" : "checkmark.circle.fill")
                         .font(.caption.weight(.medium))
@@ -314,10 +449,16 @@ struct ScanScreen: View {
                     Button {
                         controller.nextRoom()
                     } label: {
-                        Label("Next room", systemImage: "door.left.hand.open")
-                            .frame(maxWidth: .infinity)
+                        if controller.cooling, heat.level > .warm {
+                            Label(tr("Go on anyway", "أكمل على أي حال"), systemImage: "thermometer.high")
+                                .frame(maxWidth: .infinity)
+                        } else {
+                            Label("Next room", systemImage: "door.left.hand.open")
+                                .frame(maxWidth: .infinity)
+                        }
                     }
                     .buttonStyle(.borderedProminent)
+                    .tint(controller.cooling && heat.level > .warm ? Color.orange : Color.accentColor)
                     Button {
                         controller.finishAll(projectName: projectName)
                     } label: {
@@ -325,6 +466,7 @@ struct ScanScreen: View {
                             .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.bordered)
+                    .disabled(controller.roomNames.isEmpty)
                     .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10))
                 }
                 .controlSize(.large)

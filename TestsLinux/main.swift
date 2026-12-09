@@ -804,4 +804,41 @@ check(m3OBJ.obj.contains("g Electrical_Power") && m3OBJ.obj.contains("# code: E-
       "OBJ groups, details and materials")
 check(m3OBJ.obj.components(separatedBy: "\nf ").count - 1 == m3Project.triangleCount, "every triangle in the OBJ")
 print("PASS 3D models")
+
+// Cooling and power saving while scanning
+let csDefault = CoolScanSettings()
+let csCool = CoolScan.decide(.normal, lowPower: false, charging: false, settings: csDefault)
+check(!csCool.active && csCool.dimTo == nil && csCool.photoInterval == 0.4 && !csCool.stopNow, "automatic: nothing eased while cool")
+let csWarm = CoolScan.decide(.warm, lowPower: false, charging: false, settings: csDefault)
+check(csWarm.active && csWarm.dimTo == 0.4 && csWarm.photosPerRoom == 15 && !csWarm.photosPaused && !csWarm.torchBlocked
+      && !csWarm.finishRoomSoon && csWarm.canResume, "warm: dimmer screen and fewer photos")
+let csLowPower = CoolScan.decide(.normal, lowPower: true, charging: false, settings: csDefault)
+check(csLowPower.active, "Low Power Mode eases off too")
+let csHot = CoolScan.decide(.hot, lowPower: false, charging: true, settings: csDefault)
+check(csHot.finishRoomSoon && !csHot.stopNow && csHot.torchBlocked && csHot.photosPaused && !csHot.canResume && csHot.warnCharging,
+      "hot: finish the room soon, torch and photos off, not cool enough to go on")
+let csCritical = CoolScan.decide(.critical, lowPower: false, charging: false, settings: csDefault)
+check(csCritical.stopNow && !csCritical.finishRoomSoon, "too hot: stop and rest now")
+var csOff = csDefault
+csOff.mode = .off
+let csOffHot = CoolScan.decide(.critical, lowPower: true, charging: true, settings: csOff)
+check(!csOffHot.active && !csOffHot.stopNow && !csOffHot.warnCharging && !csOffHot.canResume, "off: nothing changes")
+var csAlways = csDefault
+csAlways.mode = .always
+csAlways.autoPause = false
+csAlways.dimScreen = false
+let csAlwaysHot = CoolScan.decide(.hot, lowPower: false, charging: false, settings: csAlways)
+check(csAlwaysHot.active && csAlwaysHot.dimTo == nil && !csAlwaysHot.finishRoomSoon, "each option can be turned off")
+check(CoolScan.useLightPreview(.normal, lowPower: false, settings: csAlways)
+      && !CoolScan.useLightPreview(.normal, lowPower: false, settings: csDefault)
+      && CoolScan.useLightPreview(.warm, lowPower: false, settings: csDefault), "light preview when easing off")
+let csStore = UserDefaults(suiteName: "coolscan-test")!
+csStore.removePersistentDomain(forName: "coolscan-test")
+check(CoolScanSettings.load(csStore) == CoolScanSettings(), "defaults when nothing is saved")
+csStore.set("always", forKey: CoolScanSettings.Key.mode)
+csStore.set(false, forKey: CoolScanSettings.Key.lightPreview)
+csStore.set(0.25, forKey: CoolScanSettings.Key.dimLevel)
+let csLoaded = CoolScanSettings.load(csStore)
+check(csLoaded.mode == .always && !csLoaded.lightPreview && csLoaded.dimLevel == 0.25 && csLoaded.autoPause, "settings read back")
+print("PASS cooling")
 print("ALL PASS")

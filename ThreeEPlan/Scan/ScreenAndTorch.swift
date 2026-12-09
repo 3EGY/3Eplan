@@ -101,6 +101,10 @@ final class TorchController: ObservableObject {
     }
     /// Whether the torch is lit now
     @Published private(set) var lit = false
+    /// The phone is hot (or the scan rests to cool down): the torch stays off whatever the mode
+    @Published var heatBlocked = false {
+        didSet { if heatBlocked != oldValue { tick() } }
+    }
     let available: Bool
 
     private var sources: [(id: UUID, frame: () -> ARFrame?)] = []
@@ -148,6 +152,10 @@ final class TorchController: ObservableObject {
 
     private func tick() {
         guard !sources.isEmpty else { return }
+        if heatBlocked {
+            set(false)
+            return
+        }
         switch mode {
         case .off:
             set(false)
@@ -249,6 +257,16 @@ struct TorchButton: View {
                 .foregroundStyle(torch.lit ? Color.black : Color.primary)
                 .frame(width: 40, height: 40)
                 .background(torch.lit ? AnyShapeStyle(Color.yellow) : AnyShapeStyle(Material.ultraThinMaterial), in: Circle())
+                .overlay(alignment: .topTrailing) {
+                    if torch.heatBlocked && torch.mode != .off {
+                        Image(systemName: "thermometer.high")
+                            .font(.system(size: 10, weight: .heavy))
+                            .foregroundStyle(.white)
+                            .frame(width: 16, height: 16)
+                            .background(Color.orange, in: Circle())
+                            .offset(x: 3, y: -3)
+                    }
+                }
                 .overlay(alignment: .bottomTrailing) {
                     if torch.mode == .auto {
                         Text(verbatim: "A")
@@ -265,7 +283,7 @@ struct TorchButton: View {
         .opacity(torch.available ? 1 : 0.4)
         .overlay(alignment: .bottom) {
             if showName {
-                Text(torch.mode.short)
+                Text(torch.heatBlocked && torch.mode != .off ? tr("Off while the phone is hot", "مطفأ حتى يبرد الجهاز") : torch.mode.short)
                     .font(.caption2.weight(.semibold))
                     .fixedSize()
                     .padding(.horizontal, 8)

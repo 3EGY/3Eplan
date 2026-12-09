@@ -17,6 +17,7 @@ swiftc \
   ThreeEPlan/Core/Model/FloorPlanData.swift \
   ThreeEPlan/Core/Model/PlacementEngine.swift \
   ThreeEPlan/Core/Model/PlacementTarget.swift \
+  ThreeEPlan/Core/Model/CoolScan.swift \
   ThreeEPlan/Core/Model/Project.swift \
   ThreeEPlan/Core/Model/Takeoff.swift \
   ThreeEPlan/Core/Model/TradeDesign.swift \

@@ -4,7 +4,7 @@
 
 هذا المستودع هو **المشروع الموحّد**. يجمع أفضل ما في 3Eplan وتطبيق 3EQTO (النسختين). الخطة الكاملة ومراحلها في [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md).
 
-## الحالة الحالية (الإصدار 0.15: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات وأدوات الحائط والويدجت ومحرر المخططات والمخطط ثلاثي الأبعاد والآيباد)
+## الحالة الحالية (الإصدار 0.16: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات وأدوات الحائط والويدجت ومحرر المخططات والمخطط ثلاثي الأبعاد والآيباد والتبريد وتوفير الطاقة)
 
 موجود الآن:
 - مسح غرف متعددة في جلسة واحدة ودمجها تلقائيًا (Apple RoomPlan + `StructureBuilder`). الأثاث والأدوات الصحية التي يتعرف عليها المسح تُسجَّل عناصرَ قائمة.
@@ -34,6 +34,7 @@
 - **فحص الويدجت**: في الإعدادات قسم «ويدجت الشاشة الرئيسية» يبيّن هل الويدجت موجود داخل التطبيق المثبت وهل يصل للمشاريع، وكيف يُضاف.
 - **طبقات PDF**: ملفات PDF التي بها طبقات (مثل المصدَّرة من أوتوكاد) تُفتح بطبقاتها وأسمائها وألوانها والمخفي منها، مثل DXF. وتصدير المخطط إلى PDF صار بطبقات أيضًا.
 - **الشاشة والكشاف**: في الإعدادات «إبقاء الشاشة مضاءة»: إيقاف، أو أثناء المسح والكاميرا، أو دائمًا طالما التطبيق مفتوح. وفي شاشة المسح والكاميرا زر للكشاف: إيقاف ← تشغيل ← تلقائي (يشتعل في الظلام).
+- **التبريد وتوفير الطاقة أثناء المسح**: قسم في الإعدادات (إيقاف / تلقائي عند السخونة أو وضع الطاقة المنخفضة / دائمًا). في شاشة المسح مقياس حرارة ملوّن (أخضر، أصفر، برتقالي، أحمر)، وعند العمل: **معاينة خفيفة** (الكاميرا بـ 30 إطارًا ورسم ثنائي الأبعاد صغير للغرفة بدل المجسم الحي، مع تعليمات المسح)، وشاشة أخفت، وصور تلقائية أقل (وتتوقف عند السخونة)، والكشاف ينطفئ عند السخونة، وتنبيه عند الشحن أثناء المسح. عند السخونة يطلب المسح إنهاء الغرفة (وينهيها بعد دقيقة)، ثم يحفظها ويستريح والكاميرا وحساس العمق متوقفان والشاشة شبه مطفأة حتى يبرد الجهاز، ثم يتعرّف على الغرف من جديد ويكمل في نفس الإحداثيات. وعند الحرارة الحرجة يفعل ذلك فورًا قبل أن يوقف iOS الكاميرا. قوة أشعة حساس العمق نفسها لا يستطيع أي تطبيق تغييرها.
 
 الواجهة بالعربية والإنجليزية.
 
@@ -121,6 +122,7 @@ open ThreeEPlan.xcodeproj
 - **Drawing editor:** select (tap, window, crossing), move with snapping and ortho, rotate, copy/cut/paste/duplicate, brush eraser (parts or whole lines), lines/rectangles/circles/texts with typed length and angle, clean-up of traced lines, corner join, layers, undo/redo; one finger for the tool, two to pan and zoom.
 - **PDF layers:** optional content groups are read as drawing layers (names, colours, hidden state); drawing PDF exports are layered too.
 - **Screen and torch:** keep-awake setting (off / while scanning and using the camera / always) and a torch button (off, on, automatic) on the scan and camera screens.
+- **Cooling and power saving:** Settings section (off / automatic when warm or in Low Power Mode / always) and a coloured thermometer on the scan screen. When on: a light preview (camera at 30 fps and a small 2D sketch with RoomPlan's instructions instead of the live 3D model), a dimmer screen, fewer automatic photos (none when hot), the torch off when hot and a charging warning. When hot the scan asks to finish the room (and does it after a minute), saves it and rests with the camera and depth sensor off and the screen nearly dark until the phone cools, then relocalises on the room map and goes on in the same coordinates; when too hot it does this at once. The LiDAR emitter itself can't be controlled by apps.
 - **Thumbnails and widget:** 3D pictures of projects and drawings in the list, the last project turning in 3D, and home-screen widgets (recent projects in three sizes, New project on the home and lock screens) fed through the app group `group.com.essam.3E.plan`.
 - **Languages:** Arabic and English. Localization keys are English.
 - **Coordinates:** right-handed, Z up, metres, floor at z = 0.

@@ -18,6 +18,7 @@ struct TradeSettingsView: View {
             Form {
                 building
                 screenAndCamera
+                CoolScanSettingsSection()
                 WidgetStatusSection()
                 Section {
                     TradeBar(selection: $tab, compact: true)
