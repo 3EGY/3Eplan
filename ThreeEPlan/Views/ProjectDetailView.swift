@@ -92,7 +92,7 @@ struct ProjectDetailView: View {
         ViewOptions(showCeiling: showCeiling, showDimensions: showDimensions,
                     selectedRoomId: selectedRoomId, selectedWallId: movingWallId ?? selectedWallId, pendingPoint: measureStart,
                     showPhotos: showPhotos, selectedColumnId: editingColumn?.id,
-                    items: showItems ? project.design.items : [])
+                    items: showItems ? project.design.items : [], routes: showItems ? project.design.routes : [])
     }
 
     var body: some View {

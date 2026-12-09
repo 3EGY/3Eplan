@@ -863,6 +863,158 @@ TradeLook.current = syLookBefore
 check(syBed.resolvedSize.x == 1.6, "standard sizes again")
 print("PASS symbols and shapes")
 
+// Runs: wiring model, auto routing, drawing and takeoff
+let rtOld = try! JSONSerialization.data(withJSONObject: ["id": UUID().uuidString, "code": "R-001", "layer": "power",
+    "startId": UUID().uuidString, "endId": UUID().uuidString, "waypoints": [], "elevation": 2.4, "diameterMM": 20])
+let rtOldRoute = try! JSONDecoder().decode(TradeRoute.self, from: rtOld)
+check(rtOldRoute.kind == .manual && !rtOldRoute.isAuto && !rtOldRoute.underFloor && rtOldRoute.conductors.isEmpty
+      && rtOldRoute.quantity == 1, "runs from older files read as manual runs")
+var rtWired = rtOldRoute
+rtWired.conductors = WiringSettings.standardConductors(.sockets)
+rtWired.kind = .sockets
+let rtBack = try! JSONDecoder().decode(TradeRoute.self, from: JSONEncoder().encode(rtWired))
+check(rtBack == rtWired && rtBack.conductorSummary == "3×2.5 mm²", "a run keeps its wires: \(rtBack.conductorSummary)")
+check(RoutePlanner.nextNumber(after: [rtOldRoute, TradeRoute(code: "PR-012", layer: .drain, startId: UUID(), endId: UUID(), waypoints: [],
+                                                             elevation: 0, diameterMM: 50)]) == 13, "run numbers continue after the highest")
+
+// A room with a switch by the door, two lights, sockets, an AC, a panel and an IT box
+let rtPlan = testPlan()
+var rtDesign = TradeDesign()
+func rtPut(_ typeId: String, _ p: Vec3, _ wall: String?) -> PlanItem {
+    let item = PlanItem(code: rtDesign.newCode(for: Catalog.item(typeId).trade), typeId: typeId, position: p, wallId: wall, roomId: "R1")
+    rtDesign.put(item)
+    return item
+}
+let rtSwitch = rtPut("el.sw1", Vec3(2.6, 0, 1.2), "W1")
+let rtLampA = rtPut("el.lceil", Vec3(1, 1.5, 2.7), nil)
+let rtLampB = rtPut("el.lceil", Vec3(3, 1.5, 2.7), nil)
+let rtSocketA = rtPut("el.so1", Vec3(1, 3, 0.3), "W3")
+let rtSocketB = rtPut("el.so2", Vec3(0, 1.5, 0.3), "W4")
+let rtACSwitch = rtPut("el.swac", Vec3(4, 0.5, 1.2), "W2")
+let rtAC = rtPut("el.acsplit", Vec3(4, 2, 2.3), "W2")
+let rtPanel = rtPut("el.db", Vec3(0, 0.5, 1.6), "W4")
+let rtData = rtPut("el.data", Vec3(3, 3, 0.3), "W3")
+let rtData2 = rtPut("el.data", Vec3(3.6, 3, 0.3), "W3")
+let rtRouter = rtPut("el.router", Vec3(0, 2.6, 2.0), "W4")
+let rtWiring = WiringSettings()
+let rtOut = RoutePlanner.run(rtPlan, design: rtDesign, trade: .electrical, settings: rtWiring)
+let rtD = rtOut.design
+let rtBox = rtD.items.first { $0.typeId == "el.jb" }
+check(rtOut.boxes == 1 && rtBox?.source == RoutePlanner.autoSource && rtBox.map { close($0.position.z, 2.7) } == true
+      && rtBox.map { $0.position.y > 0.2 && abs($0.position.x - 2.6) < 0.01 } == true, "a room box in the ceiling by the door switch")
+func rtRun(_ a: PlanItem, _ b: PlanItem) -> TradeRoute? {
+    rtD.routes.first { Set([$0.startId, $0.endId]) == Set([a.id, b.id]) }
+}
+let rtLight = rtRun(rtSwitch, rtLampB) ?? rtRun(rtSwitch, rtLampA)
+check(rtLight?.kind == .lighting && rtLight?.conductors.count == 2 && rtLight?.isAuto == true, "switch to light, 2 wires")
+check(rtRun(rtLampA, rtLampB)?.kind == .lightingChain, "light to light")
+check(rtRun(rtBox!, rtSwitch)?.kind == .switchFeed, "room box to the switch")
+check(rtRun(rtACSwitch, rtAC)?.kind == .appliance && rtRun(rtACSwitch, rtAC)?.diameterMM == 25, "AC switch to the AC unit")
+check(rtRun(rtACSwitch, rtPanel)?.kind == .applianceFeed, "AC switch to the panel")
+check(rtRun(rtBox!, rtPanel)?.kind == .homeRun && rtRun(rtBox!, rtPanel)?.conductors.count == 5, "room box to the panel")
+check(rtRun(rtData, rtRouter)?.kind == .data && rtRun(rtData, rtRouter)?.conductors.first?.cable == "Cat6", "IT outlet to the IT box")
+let rtSocketRuns = rtD.routes.filter { $0.kind == .sockets }
+check(rtSocketRuns.count == 2 && rtSocketRuns.contains { [$0.startId, $0.endId].contains(rtBox!.id) }
+      && rtRun(rtSocketA, rtSocketB) != nil, "room box to the sockets and socket to socket")
+let rtAuto = rtD.routes.filter(\.isAuto)
+check(rtAuto.allSatisfy { r in
+    let p = r.horizontalPath(in: rtD)
+    return zip(p, p.dropFirst()).allSatisfy { abs($0.0.x - $0.1.x) < 1e-6 || abs($0.0.y - $0.1.y) < 1e-6 }
+}, "runs go straight at right angles")
+check(rtAuto.allSatisfy { close($0.elevation, 2.7) && !$0.underFloor }, "runs go up into the ceiling")
+let rtDataA = rtRun(rtData, rtRouter)!.horizontalPath(in: rtD), rtDataB = rtRun(rtData2, rtRouter)!.horizontalPath(in: rtD)
+check(zip(rtDataA, rtDataA.dropFirst()).contains { a in zip(rtDataB, rtDataB.dropFirst()).contains { RouteDrawing.overlap(a.0, a.1, $0.0, $0.1) } },
+      "runs to the same box share a path")
+
+// Laying again keeps the user's runs and does not double them
+var rtMine = rtD
+rtMine.put(TradeRoute(code: rtMine.newRouteCode(for: .power), layer: .power, startId: rtSocketA.id, endId: rtData.id, waypoints: [],
+                      elevation: 0.3, diameterMM: 20, kind: .manual, conductors: WiringSettings.standardConductors(.manual)))
+if let i = rtMine.routes.firstIndex(where: { $0.kind == .lightingChain }) { rtMine.routes[i].isAuto = false; rtMine.routes[i].diameterMM = 20 }
+let rtAgain = RoutePlanner.run(rtPlan, design: rtMine, trade: .electrical, settings: rtWiring)
+check(rtAgain.kept == 2 && rtAgain.design.routes.count == rtD.routes.count + 1 && rtAgain.boxes == 0
+      && rtAgain.design.routes.filter { $0.kind == .lightingChain }.count == 1
+      && rtAgain.design.items.filter { $0.typeId == "el.jb" }.count == 1, "laying again keeps manual and changed runs")
+check(RoutePlanner.clear(rtAgain.design, trade: .electrical).routes.count == 2
+      && RoutePlanner.clear(rtD, trade: .electrical).items.allSatisfy { $0.typeId != "el.jb" }, "auto runs and their boxes removed")
+
+// Settings: under the floor, turned off, conduit size
+var rtFloorSettings = WiringSettings()
+rtFloorSettings.underFloor[CircuitKind.sockets.rawValue] = true
+rtFloorSettings.disabled[CircuitKind.data.rawValue] = true
+rtFloorSettings.conduitMM[CircuitKind.lighting.rawValue] = 20
+let rtFloor = RoutePlanner.run(rtPlan, design: rtDesign, trade: .electrical, settings: rtFloorSettings).design
+check(rtFloor.routes.filter { $0.kind == .sockets }.allSatisfy { $0.underFloor && $0.elevation == 0 }
+      && !rtFloor.routes.contains { $0.kind == .data } && rtFloor.routes.first { $0.kind == .lighting }?.diameterMM == 20,
+      "under the floor, turned off and conduit size from Settings")
+let rtWiringBack = try! JSONDecoder().decode(WiringSettings.self, from: JSONEncoder().encode(rtFloorSettings))
+check(rtWiringBack == rtFloorSettings && (try! JSONDecoder().decode(WiringSettings.self, from: Data("{}".utf8))) == WiringSettings(),
+      "run settings saved and read")
+
+// Takeoff: wires by size and colour with the slack in both boxes
+let rtWires = Takeoff.wireSection(design: rtD, slack: 0.3)!
+let rtRed15 = rtD.routes.filter { $0.conductors.contains { $0.sizeMM2 == 1.5 && $0.color == .red } }
+    .reduce(0.0) { sum, r in sum + (r.length(in: rtD) + 0.6) * Double(r.conductors.filter { $0.sizeMM2 == 1.5 && $0.color == .red }.count) }
+check(rtWires.rows.first { $0.id == "wire.1.5.red" }.map { close($0.quantity, rtRed15, 1e-6) } == true, "1.5 mm² red wire metres")
+check(rtWires.rows.contains { $0.id == "cable.Cat6" } && rtWires.rows.contains { $0.id == "wire.2.5.yellowGreen" }, "cables and earth wire counted")
+let rtSections = Takeoff.sections(for: .electrical, plan: rtPlan, design: rtD, settings: TradeSettings())
+check(rtSections.contains { $0.id == "electrical.wires" } && rtSections.first { $0.id == "electrical.pipes" }?.rows.contains { $0.id == "kind.homeRun" } == true,
+      "takeoff has wires and runs by purpose")
+
+// Drawing: lanes side by side, a slash per wire, dashes under the floor, risers
+let rtA = TradeRoute(code: "R-1", layer: .power, startId: rtSocketA.id, endId: rtPanel.id, waypoints: [Vec2(1, 2), Vec2(0.5, 2)],
+                     elevation: 2.7, diameterMM: 20, conductors: WiringSettings.standardConductors(.sockets))
+var rtB = rtA
+rtB.id = UUID(); rtB.code = "R-2"; rtB.startId = rtSocketB.id
+var rtTwo = rtDesign
+rtTwo.routes = [rtA, rtB]
+let rtLanes = RouteDrawing.lanes(rtTwo.routes, in: rtTwo)
+let rtLaneA = rtLanes[rtA.id]!, rtLaneB = rtLanes[rtB.id]!
+check(rtLaneA.contains { a in a.y == 2 } && rtLaneB.contains { b in abs(b.y - 2 - RouteDrawing.laneGap) < 1e-6 || abs(b.y - 2 + RouteDrawing.laneGap) < 1e-6 },
+      "runs sharing a stretch are drawn side by side: \(rtLaneB)")
+let rtShapes = RouteDrawing.shapes(rtA, path: rtLaneA, in: rtTwo)
+let rtSlashes = rtShapes.filter { if case .line = $0 { return true } else { return false } }.count
+let rtRisers = rtShapes.filter { if case .circle(_, _, false) = $0 { return true } else { return false } }.count
+check(rtSlashes == 3 && rtRisers == 2 && rtShapes.contains { if case .text(let t, _, _, _, _) = $0 { return t.contains("3×2.5") } else { return false } },
+      "a slash per wire, risers and the label")
+var rtUnder = rtA
+rtUnder.underFloor = true; rtUnder.elevation = 0
+check(RouteDrawing.shapes(rtUnder, path: rtLaneA, in: rtTwo).filter { if case .line = $0 { return true } else { return false } }.count > 10,
+      "under the floor drawn dashed")
+check(RouteDrawing.path3D(rtA, lane: rtLaneA, in: rtTwo).first == rtSocketA.position, "3D run starts at the element")
+
+// The building's direction: a plan turned 30° is routed at 30°
+var rtTurned = testPlan()
+let rtC = cos(Double.pi / 6), rtS = sin(Double.pi / 6)
+func rtTurn(_ p: Vec2) -> Vec2 { Vec2(p.x * rtC - p.y * rtS, p.x * rtS + p.y * rtC) }
+for i in rtTurned.walls.indices { rtTurned.walls[i].start = rtTurn(rtTurned.walls[i].start); rtTurned.walls[i].end = rtTurn(rtTurned.walls[i].end) }
+check(close(RoutePlanner.buildingAngle(rtTurned), Double.pi / 6, 1e-6) && close(RoutePlanner.buildingAngle(rtPlan), 0, 1e-9), "building direction")
+
+// Plumbing: valve to the points, heater to the hot points, fittings to the floor drain and the chamber
+var rtWet = TradeDesign()
+func rtWetPut(_ typeId: String, _ p: Vec3, _ wall: String?) -> PlanItem {
+    let item = PlanItem(code: rtWet.newCode(for: .plumbing), typeId: typeId, position: p, wallId: wall, roomId: "R1")
+    rtWet.put(item)
+    return item
+}
+let rtValve = rtWetPut("pl.valve", Vec3(0, 1, 0.4), "W4")
+let rtCold = rtWetPut("pl.cold", Vec3(1, 3, 0.6), "W3")
+let rtMixer = rtWetPut("pl.mixer", Vec3(3, 3, 1.0), "W3")
+let rtHeater = rtWetPut("pl.heater", Vec3(4, 2.5, 1.8), "W2")
+let rtBasin = rtWetPut("pl.basin", Vec3(1.5, 3, 0.85), "W3")
+let rtFloorDrain = rtWetPut("pl.floordrain", Vec3(2, 1.5, 0), nil)
+let rtWC = rtWetPut("pl.wc", Vec3(3.5, 0.4, 0), nil)
+let rtChamber = PlanItem(code: "P-99", typeId: "pl.manhole", position: Vec3(2, -1, 0))
+rtWet.put(rtChamber)
+let rtWetD = RoutePlanner.run(rtPlan, design: rtWet, trade: .plumbing, settings: WiringSettings()).design
+func rtWetRun(_ a: PlanItem, _ b: PlanItem) -> TradeRoute? { rtWetD.routes.first { Set([$0.startId, $0.endId]) == Set([a.id, b.id]) } }
+check(rtWetRun(rtValve, rtCold)?.layer == .coldWater && rtWetRun(rtValve, rtMixer)?.layer == .coldWater
+      && rtWetRun(rtValve, rtHeater)?.layer == .coldWater && rtWetRun(rtHeater, rtMixer)?.layer == .hotWater, "water from the valve and the heater")
+check(rtWetRun(rtBasin, rtFloorDrain)?.underFloor == true && rtWetRun(rtFloorDrain, rtChamber)?.kind == .drain
+      && rtWetRun(rtWC, rtChamber)?.diameterMM == 110, "drains under the floor, WC 110 mm")
+check(rtWetD.routes.allSatisfy { $0.layer.trade == .plumbing && $0.conductors.isEmpty }, "pipes carry no wires")
+print("PASS runs")
+
 // Cooling and power saving while scanning
 let csDefault = CoolScanSettings()
 let csCool = CoolScan.decide(.normal, lowPower: false, charging: false, settings: csDefault)

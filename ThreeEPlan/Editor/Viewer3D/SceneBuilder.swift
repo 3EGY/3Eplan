@@ -15,6 +15,8 @@ struct ViewOptions: Equatable {
     var ceilingOpacity: CGFloat = 0.55
     /// Trade elements drawn in the model (empty = none)
     var items: [PlanItem] = []
+    /// Conduit and pipe runs between those elements
+    var routes: [TradeRoute] = []
 }
 
 extension Vec3 {
@@ -85,6 +87,12 @@ enum SceneBuilder {
 
         if !options.items.isEmpty {
             addItems(root, plan: plan, items: options.items, roomFilter: options.selectedRoomId)
+            if !options.routes.isEmpty {
+                var design = TradeDesign()
+                design.items = options.items
+                design.routes = options.routes
+                addRoutes(root, design: design, roomFilter: options.selectedRoomId)
+            }
         }
 
         if options.includeAnnotations && options.showPhotos {
@@ -109,6 +117,38 @@ enum SceneBuilder {
         for item in items where roomFilter == nil || item.roomId == roomFilter {
             let node = ItemNodes.node(for: item, plan: plan) { SCNVector3(Float($0.x), Float($0.y), Float($0.z)) }
             node.name = "item:\(item.id.uuidString)"
+            node.categoryBitMask = labelCategory
+            root.addChildNode(node)
+        }
+    }
+
+    /// Runs as tubes: up from the element, along the ceiling (or the floor), down to the other one, side by side where
+    /// they share a stretch
+    private static func addRoutes(_ root: SCNNode, design: TradeDesign, roomFilter: String?) {
+        let lanes = RouteDrawing.lanes(design.routes, in: design, gap: RouteDrawing.tubeGap)
+        for route in design.routes {
+            guard let lane = lanes[route.id] else { continue }
+            if let roomFilter, ![route.startId, route.endId].contains(where: { design.item($0)?.roomId == roomFilter }) { continue }
+            let points = RouteDrawing.path3D(route, lane: lane, in: design)
+            let colour = (Model3D.color(route.layer) ?? Model3D.color(route.layer.trade ?? .electrical)).ui
+            let material = SCNMaterial()
+            material.diffuse.contents = colour
+            material.lightingModel = .blinn
+            if route.underFloor { material.transparency = 0.75 }
+            let radius = CGFloat(max(Double(route.diameterMM), 16) / 2000)
+            let node = SCNNode()
+            node.name = "route:\(route.id.uuidString)"
+            for (p, q) in zip(points, points.dropFirst()) {
+                let v = q - p
+                guard v.length > 0.001 else { continue }
+                let tube = SCNCylinder(radius: radius, height: CGFloat(v.length))
+                tube.radialSegmentCount = 10
+                tube.materials = [material]
+                let piece = SCNNode(geometry: tube)
+                piece.position = ((p + q) * 0.5).scn
+                piece.simdOrientation = simd_quatf(from: simd_float3(0, 1, 0), to: simd_normalize(v.simd))
+                node.addChildNode(piece)
+            }
             node.categoryBitMask = labelCategory
             root.addChildNode(node)
         }

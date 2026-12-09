@@ -134,6 +134,14 @@ struct TradeRoute: Codable, Identifiable, Equatable {
     var diameterMM: Int
     var quantity: Int = 1
     var notes = ""
+    /// What the run joins (switch to light, room to panel …); manual for runs drawn by hand
+    var kind: CircuitKind = .manual
+    /// Made by auto routing: replaced when it runs again (hand-made runs are kept)
+    var isAuto = false
+    /// Under the floor instead of through the ceiling slab
+    var underFloor = false
+    /// Wires or cables in it
+    var conductors: [Conductor] = []
 
     func horizontalPath(in design: TradeDesign) -> [Vec2] {
         guard let a = design.item(startId), let b = design.item(endId) else { return [] }
@@ -157,6 +165,28 @@ struct TradeRoute: Codable, Identifiable, Equatable {
             return cosine < cos(5 * Double.pi / 180)
         }.count
     }
+}
+
+extension TradeRoute {
+    /// Old files have runs without kind and wiring: they read as manual runs through the ceiling
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        code = try c.decode(String.self, forKey: .code)
+        layer = try c.decode(SystemLayer.self, forKey: .layer)
+        startId = try c.decode(UUID.self, forKey: .startId)
+        endId = try c.decode(UUID.self, forKey: .endId)
+        waypoints = try c.decodeIfPresent([Vec2].self, forKey: .waypoints) ?? []
+        elevation = try c.decodeIfPresent(Double.self, forKey: .elevation) ?? 2.4
+        diameterMM = try c.decodeIfPresent(Int.self, forKey: .diameterMM) ?? 20
+        quantity = try c.decodeIfPresent(Int.self, forKey: .quantity) ?? 1
+        notes = try c.decodeIfPresent(String.self, forKey: .notes) ?? ""
+        kind = (try? c.decode(CircuitKind.self, forKey: .kind)) ?? .manual
+        isAuto = try c.decodeIfPresent(Bool.self, forKey: .isAuto) ?? false
+        underFloor = try c.decodeIfPresent(Bool.self, forKey: .underFloor) ?? false
+        conductors = try c.decodeIfPresent([Conductor].self, forKey: .conductors) ?? []
+    }
+
 }
 
 /// Finish chosen for each surface of a room (paint, ceramic, gypsum …).
@@ -327,12 +357,14 @@ struct TradeDesign: Codable, Equatable {
     func routeCSV(stamp: ExportStamp? = nil) -> String {
         var rows = (stamp.map { [$0.csvRow, []] } ?? []) + [[tr("Code", "الكود"), tr("Layer", "الشبكة"), tr("From", "من"), tr("To", "إلى"), tr("Elevation (m)", "منسوب المسار (م)"),
                      tr("Diameter (mm)", "القطر (مم)"), tr("Quantity", "العدد"), tr("Run length (m)", "طول المسار (م)"),
-                     tr("Total (m)", "الإجمالي (م)"), tr("Bends", "تغييرات الاتجاه"), tr("Review", "مراجعة"), tr("Notes", "ملاحظات")]]
+                     tr("Total (m)", "الإجمالي (م)"), tr("Bends", "تغييرات الاتجاه"), tr("Review", "مراجعة"),
+                     tr("Purpose", "الغرض"), tr("Under the floor", "أرضي"), tr("Auto", "تلقائي"), tr("Wires", "الأسلاك"), tr("Notes", "ملاحظات")]]
         for r in routes {
             rows.append([r.code, r.layer.title, item(r.startId)?.code ?? "", item(r.endId)?.code ?? "", Self.decimal(r.elevation),
                          String(r.diameterMM), String(r.quantity), Self.decimal(r.length(in: self)),
                          Self.decimal(r.length(in: self) * Double(r.quantity)), String(r.bendCount(in: self)),
-                         warning(r) ? tr("YES", "نعم") : "", r.notes])
+                         warning(r) ? tr("YES", "نعم") : "", r.kind.title, r.underFloor ? tr("YES", "نعم") : "",
+                         r.isAuto ? tr("YES", "نعم") : "", r.conductors.map(\.title).joined(separator: " / "), r.notes])
         }
         return Self.csv(rows)
     }

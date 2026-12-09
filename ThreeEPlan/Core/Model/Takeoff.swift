@@ -61,6 +61,7 @@ enum Takeoff {
         case .electrical, .plumbing:
             var result = itemSections(trade: trade, items: items)
             if roomId == nil, let pipes = pipeSection(trade: trade, design: design) { result.append(pipes) }
+            if roomId == nil, let wires = wireSection(design: design, slack: settings.wiring.slack) { result.append(wires) }
             return result
         case .carpentry:
             return openingSections(plan: plan, roomId: roomId) + [skirtingSection(plan: plan, settings: settings, roomId: roomId)]
@@ -112,7 +113,56 @@ enum Takeoff {
             rows.append(QuantityRow(id: "layer.\(layer.rawValue)", title: layer.title, detail: tr("\(runs.count) runs", "\(runs.count) مسار"),
                                     unit: QuantityUnit.meter, quantity: runs.reduce(0) { $0 + $1.length(in: design) * Double($1.quantity) }))
         }
+        // What the runs join, and how much lies under the floor
+        for kind in CircuitKind.allCases {
+            let runs = routes.filter { $0.kind == kind }
+            guard !runs.isEmpty else { continue }
+            rows.append(QuantityRow(id: "kind.\(kind.rawValue)", title: kind.title, detail: tr("\(runs.count) runs", "\(runs.count) مسار"),
+                                    unit: QuantityUnit.meter, quantity: runs.reduce(0) { $0 + $1.length(in: design) * Double($1.quantity) }))
+        }
+        let floorRuns = routes.filter(\.underFloor)
+        if !floorRuns.isEmpty {
+            rows.append(QuantityRow(id: "underfloor", title: tr("Under the floor", "تمديدات أرضية"), detail: tr("\(floorRuns.count) runs", "\(floorRuns.count) مسار"),
+                                    unit: QuantityUnit.meter, quantity: floorRuns.reduce(0) { $0 + $1.length(in: design) * Double($1.quantity) }))
+        }
         return QuantitySection(id: "\(trade.rawValue).pipes", title: trade == .plumbing ? tr("Pipes", "المواسير") : tr("Conduits", "الخراطيم والمواسير"), rows: rows)
+    }
+
+    /// Wire metres by size and colour, and cable metres by kind: the run length plus the slack left in both boxes,
+    /// for every wire in the run
+    static func wireSection(design: TradeDesign, slack: Double) -> QuantitySection? {
+        var wires: [String: (size: Double, color: WireColor, meters: Double, runs: Int)] = [:]
+        var cables: [String: (meters: Double, runs: Int)] = [:]
+        for route in design.routes where route.layer.trade == .electrical {
+            let each = route.conductorLength(in: design, slack: slack) * Double(route.quantity)
+            for c in route.conductors {
+                if c.role.isCable {
+                    let name = c.cable.isEmpty ? c.role.title : c.cable
+                    cables[name, default: (0, 0)].meters += each
+                    cables[name]!.runs += 1
+                } else {
+                    let key = "\(Conductor.size(c.sizeMM2))|\(c.color.rawValue)"
+                    wires[key, default: (c.sizeMM2, c.color, 0, 0)].meters += each
+                    wires[key]!.runs += 1
+                }
+            }
+        }
+        guard !wires.isEmpty || !cables.isEmpty else { return nil }
+        var rows = wires.values.sorted { ($0.size, $0.color.rawValue) < ($1.size, $1.color.rawValue) }.map { w in
+            QuantityRow(id: "wire.\(Conductor.size(w.size)).\(w.color.rawValue)",
+                        title: tr("Wire \(Conductor.size(w.size)) mm² \(w.color.title)", "سلك \(Conductor.size(w.size)) مم² \(w.color.title)"),
+                        detail: tr("in \(w.runs) runs", "في \(w.runs) مسار"), unit: QuantityUnit.meter, quantity: w.meters)
+        }
+        let sizes = Set(wires.values.map(\.size)).sorted()
+        for size in sizes where wires.values.filter({ $0.size == size }).count > 1 {
+            rows.append(QuantityRow(id: "wiresize.\(Conductor.size(size))", title: tr("All \(Conductor.size(size)) mm² wire", "إجمالي سلك \(Conductor.size(size)) مم²"),
+                                    unit: QuantityUnit.meter, quantity: wires.values.filter { $0.size == size }.reduce(0) { $0 + $1.meters }))
+        }
+        rows += cables.keys.sorted().map { name in
+            QuantityRow(id: "cable.\(name)", title: tr("\(name) cable", "كابل \(name)"), detail: tr("in \(cables[name]!.runs) runs", "في \(cables[name]!.runs) مسار"),
+                        unit: QuantityUnit.meter, quantity: cables[name]!.meters)
+        }
+        return QuantitySection(id: "electrical.wires", title: tr("Wires and cables", "الأسلاك والكابلات"), rows: rows)
     }
 
     // MARK: - Carpentry

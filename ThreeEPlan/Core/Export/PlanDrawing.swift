@@ -374,14 +374,14 @@ extension PlanDrawing {
     }
 
     private mutating func addTrades(_ plan: FloorPlanData, _ design: TradeDesign) {
-        // Routes (conduits and pipes) under the element symbols
-        for route in design.routes where route.layer.isRoutable {
-            let path = route.horizontalPath(in: design)
-            guard path.count >= 2 else { continue }
+        // Runs (conduits and pipes) under the element symbols: side by side where they share a stretch,
+        // a slash per wire, dashed under the floor, risers at the ends
+        let runs = design.routes.filter { $0.layer.isRoutable }
+        let lanes = RouteDrawing.lanes(runs, in: design)
+        for route in runs {
+            guard let path = lanes[route.id] else { continue }
             let layer = PlanLayers.routeLayerId(route.layer)
-            add(layer, .polyline(path, closed: false, filled: false))
-            add(layer, .text("\(route.code) Ø\(route.diameterMM)", at: (path[0] + path[1]) * 0.5 + Vec2(0, 0.1),
-                             height: 0.08, angle: Self.readable(path[0], path[1]), align: .center))
+            for shape in RouteDrawing.shapes(route, path: path, in: design) { add(layer, shape) }
         }
 
         for item in design.items {

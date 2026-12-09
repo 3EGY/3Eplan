@@ -23,6 +23,9 @@ swiftc \
   ThreeEPlan/Core/Symbols/SymbolPen.swift \
   ThreeEPlan/Core/Symbols/PlanSymbolLibrary.swift \
   ThreeEPlan/Core/Symbols/ItemShapes.swift \
+  ThreeEPlan/Core/Routing/Wiring.swift \
+  ThreeEPlan/Core/Routing/RoutePlanner.swift \
+  ThreeEPlan/Core/Routing/RouteDrawing.swift \
   ThreeEPlan/Core/Model/Project.swift \
   ThreeEPlan/Core/Model/Takeoff.swift \
   ThreeEPlan/Core/Model/TradeDesign.swift \

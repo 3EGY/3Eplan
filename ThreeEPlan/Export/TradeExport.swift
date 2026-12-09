@@ -57,6 +57,7 @@ enum TakeoffWorkbook {
         }
         sheets.append(rooms(plan: plan, stamp: stamp))
         if !design.items.isEmpty { sheets.append(elements(plan: plan, design: design, stamp: stamp)) }
+        if !design.routes.isEmpty { sheets.append(runs(plan: plan, design: design, settings: settings, stamp: stamp)) }
         // Printed header and footer on every sheet, and a closing stamp row
         let header = "&L&\"-,Bold\"3Eplan&C" + XLSXWriter.headerText(stamp.projectName) + "&R&A"
         let footer = "&L" + XLSXWriter.headerText(stamp.exportLine) + "&R" + tr("Page &P of &N", "صفحة &P من &N")
@@ -144,5 +145,27 @@ enum TakeoffWorkbook {
                          .number((item.position.z * 100).rounded()), .number(item.position.x), .number(item.position.y), .text(item.notes)])
         }
         return XLSXSheet(name: tr("Elements", "العناصر"), rows: rows, columnWidths: [10, 16, 26, 10, 16, 8, 12, 9, 9, 30])
+    }
+
+    /// Every run with what it joins, where it lies, its conduit, its wires and their lengths
+    private static func runs(plan: FloorPlanData, design: TradeDesign, settings: TradeSettings, stamp: ExportStamp) -> XLSXSheet {
+        var rows: [[XLSXCell]] = [
+            [.text(tr("Runs", "التمديدات") + " – " + stamp.projectName, style: 1)],
+            [tr("Code", "الكود"), tr("Network", "الشبكة"), tr("Purpose", "الغرض"), tr("From", "من"), tr("To", "إلى"), tr("Room", "الغرفة"),
+             tr("Laid", "التمديد"), tr("Conduit mm", "القطر مم"), tr("Run m", "طول المسار م"), tr("Wires", "الأسلاك"),
+             tr("Wire m each", "طول السلك م"), tr("Bends", "الانحناءات"), tr("Auto", "تلقائي"), tr("Notes", "ملاحظات")].map { .text($0, style: 2) },
+        ]
+        for r in design.routes.sorted(by: { $0.code < $1.code }) {
+            let a = design.item(r.startId), b = design.item(r.endId)
+            let room = (a?.roomId ?? b?.roomId).flatMap { plan.room($0)?.name } ?? ""
+            rows.append([.text(r.code), .text(r.layer.title), .text(r.kind.title),
+                         .text(a.map { "\($0.code) \($0.catalog.title)" } ?? ""), .text(b.map { "\($0.code) \($0.catalog.title)" } ?? ""),
+                         .text(room), .text(r.underFloor ? tr("Under the floor", "أرضي") : tr("Ceiling", "سقف")),
+                         .number(Double(r.diameterMM)), .number((r.length(in: design) * Double(r.quantity) * 100).rounded() / 100),
+                         .text(r.conductors.map(\.title).joined(separator: " / ")),
+                         .number(r.conductors.isEmpty ? 0 : (r.conductorLength(in: design, slack: settings.wiring.slack) * 100).rounded() / 100),
+                         .number(Double(r.bendCount(in: design))), .text(r.isAuto ? tr("Yes", "نعم") : ""), .text(r.notes)])
+        }
+        return XLSXSheet(name: tr("Runs", "التمديدات"), rows: rows, columnWidths: [9, 14, 26, 22, 22, 14, 10, 10, 11, 34, 12, 10, 8, 24])
     }
 }

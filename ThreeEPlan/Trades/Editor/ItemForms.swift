@@ -193,6 +193,9 @@ struct RouteForm: View {
     @State private var diameter: String
     @State private var count: String
     @State private var showDelete = false
+    /// Ceiling level kept while the run is set under the floor
+    @State private var ceilingHeight: String
+    private let original: TradeRoute
 
     init(design: TradeDesign, route: TradeRoute, onSave: @escaping (TradeRoute) -> Void, onDelete: (() -> Void)?) {
         self.design = design
@@ -202,6 +205,21 @@ struct RouteForm: View {
         _height = State(initialValue: Units.cm(route.elevation))
         _diameter = State(initialValue: String(route.diameterMM))
         _count = State(initialValue: String(route.quantity))
+        _ceilingHeight = State(initialValue: Units.cm(route.underFloor || route.elevation < 0.5 ? 2.6 : route.elevation))
+        original = route
+    }
+
+    private func changed(_ r: TradeRoute) -> Bool {
+        let o = original
+        return r.kind != o.kind || r.underFloor != o.underFloor || r.conductors != o.conductors || r.diameterMM != o.diameterMM
+            || r.quantity != o.quantity || r.notes != o.notes || r.waypoints != o.waypoints || abs(r.elevation - o.elevation) > 0.005
+    }
+
+    private var underFloor: Binding<Bool> {
+        Binding(get: { route.underFloor }, set: { under in
+            if under { ceilingHeight = height; height = "0" } else { height = ceilingHeight }
+            route.underFloor = under
+        })
     }
 
     private var isPipe: Bool { route.layer.trade == .plumbing }
@@ -213,6 +231,8 @@ struct RouteForm: View {
         r.elevation = h
         r.diameterMM = Int(d)
         r.quantity = Int(n)
+        // An auto run the user changes is theirs from now on: laying the runs again keeps it
+        if r.isAuto, changed(r) { r.isAuto = false }
         return r.length(in: design) > 0.001 ? r : nil
     }
 
@@ -223,6 +243,31 @@ struct RouteForm: View {
                     LabeledContent(tr("Network", "الشبكة"), value: route.layer.title)
                     LabeledContent(tr("From", "من"), value: design.item(route.startId).map { "\($0.code) · \($0.catalog.title)" } ?? "—")
                     LabeledContent(tr("To", "إلى"), value: design.item(route.endId).map { "\($0.code) · \($0.catalog.title)" } ?? "—")
+                }
+                Section {
+                    Picker(tr("Purpose", "الغرض"), selection: $route.kind) {
+                        ForEach(CircuitKind.allCases.filter { $0.trade == nil || $0.trade == route.layer.trade }) {
+                            Label($0.title, systemImage: $0.icon).tag($0)
+                        }
+                    }
+                    Toggle(tr("Under the floor", "تمديد أرضي"), isOn: underFloor)
+                } header: {
+                    Text(tr("Run", "التمديد"))
+                } footer: {
+                    Text(route.isAuto ? tr("Laid automatically. If you change it, it is kept when the runs are laid again.",
+                                           "مرسوم تلقائيًا. إذا عدّلته يبقى كما هو عند إعادة رسم التمديدات.")
+                         : tr("Not ticked: the run goes up into the ceiling. Ticked: it goes down under the floor.",
+                              "بدون علامة: التمديد يطلع إلى السقف. مع العلامة: ينزل تحت الأرض."))
+                }
+                if !isPipe {
+                    Section {
+                        ConductorListEditor(conductors: $route.conductors)
+                    } header: {
+                        Text(tr("Wires and cables", "الأسلاك والكابلات"))
+                    } footer: {
+                        Text(tr("Each wire is counted in the takeoff by size and colour, with the slack left in the boxes.",
+                                "كل سلك يُحسب في الحصر حسب مقاسه ولونه مع الطول المتروك في العلب."))
+                    }
                 }
                 Section(tr("Properties", "الخصائص")) {
                     LabeledContent(isPipe ? tr("Pipe level (cm)", "منسوب الماسورة (سم)") : tr("Route level (cm)", "منسوب المسار (سم)")) {

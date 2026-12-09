@@ -218,22 +218,26 @@ extension Model3D {
 
     /// Cable and pipe routes: up or down from each end to the route's level, along its path, as tubes of its diameter
     private static func addRoutes(_ model: inout Model3D, plan: FloorPlanData, design: TradeDesign) {
+        // Tubes sharing a stretch lie side by side
+        let lanes = RouteDrawing.lanes(design.routes, in: design, gap: RouteDrawing.tubeGap)
         for route in design.routes {
-            guard let a = design.item(route.startId), let b = design.item(route.endId) else { continue }
+            guard let a = design.item(route.startId), let b = design.item(route.endId), let lane = lanes[route.id] else { continue }
             let trade: Trade = route.layer.trade ?? a.trade
             let group = Self.group(trade: trade, layer: route.layer) + " routes"
             let colour = color(route.layer) ?? color(trade)
             let mat = model.material(group.replacingOccurrences(of: "/", with: "_"), colour)
-            let path = route.horizontalPath(in: design)
-            var points: [Vec3] = [a.position]
-            points += path.map { Vec3($0.x, $0.y, route.elevation) }
-            points.append(b.position)
+            let points = RouteDrawing.path3D(route, lane: lane, in: design)
             let width = max(Double(route.diameterMM), 16) / 1000
             var info: [(String, String)] = [
                 ("type", "route"), ("code", route.code), ("system", route.layer.rawValue), ("from", a.code), ("to", b.code),
                 ("elevation_mm", mm(route.elevation)), ("diameter_mm", "\(route.diameterMM)"), ("quantity", "\(route.quantity)"),
                 ("length_m", String(format: "%.2f", route.length(in: design))), ("bends", "\(route.bendCount(in: design))"),
             ]
+            info.append(("circuit", route.kind.rawValue))
+            info.append(("under_floor", route.underFloor ? "yes" : "no"))
+            if !route.conductors.isEmpty {
+                info.append(("conductors", route.conductors.map(\.title).joined(separator: ", ")))
+            }
             if !route.notes.isEmpty { info.append(("notes", route.notes)) }
             var part = Part(name: "\(route.code) \(a.code)-\(b.code)", group: group, material: mat, info: info)
             for (p, q) in zip(points, points.dropFirst()) { part.addTube(p, q, width: width) }

@@ -31,6 +31,7 @@ struct TradeSettingsView: View {
                 case .carpentry: carpentry
                 case .furniture: furniture
                 }
+                if tab == .electrical || tab == .plumbing { WiringSettingsSection(trade: tab) }
                 if tab.placesItems { TradeLookSection(trade: tab) }
                 Section {
                     Button(tr("Restore defaults", "استعادة القيم الافتراضية"), role: .destructive) { confirmReset = true }

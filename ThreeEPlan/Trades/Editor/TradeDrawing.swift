@@ -21,15 +21,20 @@ enum TradeDrawing {
             ctx.strokePath()
         }
 
-        for route in design.routes where layers.contains(route.layer) {
+        // Runs as on the drawings: side by side where they share a stretch, dashed under the floor, a slash per wire,
+        // the code, conduit and wires beside them; kept readable when zoomed out
+        let shown = design.routes.filter { layers.contains($0.layer) }
+        let perMetre = max(layout.s, 1)
+        let lanes = RouteDrawing.lanes(shown, in: design, gap: max(RouteDrawing.laneGap, Double(5 * k / perMetre)))
+        let enlarge = max(1, Double(7 * k / perMetre) / 0.07)
+        for route in shown {
+            guard let lane = lanes[route.id] else { continue }
             let emphasized = focus == nil || route.layer.trade == focus
-            let vertices = route.horizontalPath(in: design)
             let color = route.layer.ink.withAlphaComponent(emphasized ? 1 : 0.25)
-            path(vertices, color: color, dashed: route.layer.isLowVoltage || route.layer == .drain, width: 2.3)
-            if emphasized, vertices.count >= 2 {
-                let p = layout.pt((vertices[0] + vertices[1]) * 0.5)
-                PlanSymbols.label(route.code, at: CGPoint(x: p.x, y: p.y - 8 * k), font: .systemFont(ofSize: 8 * k, weight: .semibold), color: color, background: true)
-            }
+            var shapes = RouteDrawing.shapes(route, path: lane, in: design, scale: enlarge)
+            if !emphasized { shapes.removeAll { if case .text = $0 { return true } else { return false } } }
+            PlanSymbols.render(shapes, color: color, width: (route.id == selectedId ? 3.2 : 1.7) * k, ctx: ctx,
+                               map: { layout.pt($0) }, pointsPerMetre: layout.s)
         }
         path(draft, color: draftLayer.ink, dashed: true, width: 2.3)
         for v in draft {
