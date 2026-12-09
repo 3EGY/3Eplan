@@ -158,6 +158,13 @@ struct FloorPlanData: Codable, Equatable {
         var outward: Vec2
         var measuredLength: Double?
         var isCurved: Bool
+        /// The thickness follows the building settings (missing: yes while it is still the default 12 cm)
+        var thicknessLinked: Bool? = nil
+        /// The height follows the building settings (missing: no, a scanned wall keeps its measured height)
+        var heightLinked: Bool? = nil
+
+        var followsBuildingThickness: Bool { thicknessLinked ?? (abs(thickness - 0.12) < 0.0005) }
+        var followsBuildingHeight: Bool { heightLinked ?? false }
 
         var direction: Vec2 { (end - start).normalized }
         var midpoint: Vec2 { (start + end) * 0.5 }

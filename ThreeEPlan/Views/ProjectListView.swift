@@ -102,7 +102,7 @@ struct ProjectListView: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Button("Load sample floor plan", systemImage: "square.stack.3d.up") { loadSample() }
-                        Button(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3") { showSettings = true }
+                        Button(tr("Settings", "الإعدادات"), systemImage: "slider.horizontal.3") { showSettings = true }
                         Button("How to use", systemImage: "questionmark.circle") { showOnboarding = true }
                         Link(destination: URL(string: "https://github.com/3EGY/3Eplan/issues")!) {
                             Label("Send feedback", systemImage: "exclamationmark.bubble")

@@ -451,6 +451,71 @@ check(removal.plan.walls.count == 3 && removal.openings == 1 && removal.items ==
       "wall deleted with what is on it")
 print("PASS editing walls")
 
+// MARK: - Wall tools: length at either end, turning, building settings
+let southWall = wallPlan.wall("W1")!
+check(WallEdit.leftEnd(of: southWall) == .end && WallEdit.end(left: false, of: southWall) == .start,
+      "facing the south wall from the room, its east end is on the left")
+let longerAlone = wallsEdited(WallEdit.extend("W1", end: .end, by: 0.25, followers: false, plan: wallPlan, design: wallDesign)).plan
+check(close(longerAlone.wall("W1")!.length, 4.25) && close(longerAlone.wall("W2")!.start.x, 4) && close(longerAlone.wall("W3")!.length, 4),
+      "longer at one end without the joined walls")
+let longerTogether = wallsEdited(WallEdit.extend("W1", end: .end, by: 0.25, followers: true, plan: wallPlan, design: wallDesign)).plan
+check(close(longerTogether.wall("W2")!.start.x, 4.25) && close(longerTogether.wall("W3")!.length, 4.25), "longer with the joined walls")
+let shorterAlone = wallsEdited(WallEdit.extend("W1", end: .start, by: -0.5, followers: false, plan: wallPlan, design: wallDesign)).plan
+check(close(shorterAlone.wall("W1")!.start.x, 0.5) && close(shorterAlone.wall("W4")!.length, 3)
+      && close(shorterAlone.wall("W1")!.start.x + shorterAlone.opening("D1")!.centerOffset, 2.0), "shorter alone at the start, the door stays")
+check(refused(WallEdit.extend("W1", end: .end, by: -3.95, followers: false, plan: wallPlan, design: wallDesign)), "too short is refused")
+
+// Turning the east wall about its south end: its north end moves 10 cm west and the north wall follows
+let turned = wallsEdited(WallEdit.rotate("W2", pivot: .start, by: 0.1, followers: true, snap: true, plan: wallPlan, design: wallDesign))
+let turnedEast = turned.plan.wall("W2")!
+check(close(turnedEast.start.x, 4) && close(turnedEast.start.y, 0) && close(turnedEast.end.x, 3.9, 1e-6) && close(turnedEast.end.y, 3, 1e-6),
+      "turned about its start: \(turnedEast.end)")
+check(close(turned.plan.wall("W3")!.start.x, 3.9, 1e-6) && close(turned.plan.wall("W3")!.length, 3.9, 1e-6), "the north wall follows")
+check(close(turned.plan.rooms[0].area, 11.85, 1e-6), "the room outline follows: \(turned.plan.rooms[0].area)")
+check(close(turned.plan.opening("WIN1")!.centerOffset, 1.5), "the window keeps its distance from the end that stays")
+let turnedSocket = turned.design.item(eastSocket.id)!
+check(close(turnedSocket.position.x, 4 - sin(atan(0.1 / 3)), 1e-6), "the element turns with the wall: \(turnedSocket.position)")
+let corner = WallEdit.cornerAngle(turnedEast, at: .end, in: turned.plan)
+check(corner?.wallId == "W3" && close(corner!.degrees, 90 + atan(0.1 / 3) * 180 / Double.pi, 1e-6), "corner angle: \(String(describing: corner))")
+check(close(WallEdit.skew(turnedEast, in: turned.plan), atan(0.1 / 3) * 180 / Double.pi, 1e-6), "skew off the plan")
+check(WallEdit.cornerAngle(wallPlan.wall("W2")!, at: .start, in: wallPlan).map { $0.wallId == "W1" && close($0.degrees, 90, 1e-9) } == true,
+      "square corner")
+// Snapping: turning back 20 cm stops on the square; without snapping it goes past
+let turnedBack = wallsEdited(WallEdit.rotate("W2", pivot: .start, by: -0.2, followers: true, snap: true, plan: turned.plan, design: turned.design)).plan
+check(close(turnedBack.wall("W2")!.end.x, 4, 1e-9) && close(turnedBack.wall("W3")!.length, 4, 1e-9), "stops square with the plan")
+let past = wallsEdited(WallEdit.rotate("W2", pivot: .start, by: -0.2, followers: true, snap: false, plan: turned.plan, design: turned.design)).plan
+check(past.wall("W2")!.end.x > 4.05, "without snapping it goes past")
+let leaves = wallsEdited(WallEdit.rotate("W2", pivot: .start, by: -0.1, followers: false, snap: true, plan: turnedBack, design: turned.design)).plan
+check(close(leaves.wall("W2")!.end.x, 4 + 3 * sin(atan(0.1 / 3)), 1e-6) && close(leaves.wall("W3")!.length, 4, 1e-9), "a wall on the square leaves it; alone, the north wall stays")
+check(close(WallEdit.wrapped(3 * Double.pi), Double.pi) && close(WallEdit.wrapped(-Double.pi / 2), -Double.pi / 2), "angles wrapped")
+
+// Building settings: walls at the default 12 cm follow; a wall given its own size keeps it
+check(wallPlan.walls.allSatisfy { $0.followsBuildingThickness && !$0.followsBuildingHeight }, "scanned walls: thickness follows, height is their own")
+let thick = WallEdit.followBuilding(thickness: 0.2, height: 3.0, plan: wallPlan, design: wallDesign)!.plan
+check(thick.walls.allSatisfy { close($0.thickness, 0.2) && close($0.height, 2.7) }, "building thickness applied")
+let ownThickness = wallsEdited(WallEdit.perform(.thickness(0.25), on: "W2", plan: thick, design: wallDesign)).plan
+check(ownThickness.wall("W2")!.thicknessLinked == false, "a wall given its own thickness is unlinked")
+let thicker = WallEdit.followBuilding(thickness: 0.3, height: 3.0, plan: ownThickness, design: wallDesign)!.plan
+check(close(thicker.wall("W2")!.thickness, 0.25) && close(thicker.wall("W1")!.thickness, 0.3), "unlinked walls keep their own")
+check(WallEdit.followBuilding(thickness: 0.3, height: 3.0, plan: thicker, design: wallDesign) == nil, "nothing to change")
+let linkedHeight = wallsEdited(WallEdit.perform(.linkHeight(true, building: 2.0), on: "W2", plan: wallPlan, design: wallDesign)).plan
+check(close(linkedHeight.wall("W2")!.height, 2.0) && linkedHeight.wall("W2")!.followsBuildingHeight
+      && close(linkedHeight.opening("WIN1")!.sillHeight + linkedHeight.opening("WIN1")!.height, 2.0), "height linked, the window fits")
+let relinked = wallsEdited(WallEdit.perform(.linkThickness(true, building: 0.3), on: "W2", plan: ownThickness, design: wallDesign)).plan
+check(close(relinked.wall("W2")!.thickness, 0.3) && relinked.wall("W2")!.thicknessLinked == true, "linked again")
+let linksBack = try JSONCoding.decoder.decode(FloorPlanData.self, from: JSONCoding.encoder.encode(linkedHeight))
+check(linksBack == linkedHeight, "links saved with the plan")
+let oldSettings = try JSONDecoder().decode(TradeSettings.self, from: Data("{\"maxBends\": 3}".utf8))
+check(oldSettings.building == TradeSettings.Building() && oldSettings.maxBends == 3, "older settings get the building defaults")
+let partSettings = try JSONDecoder().decode(TradeSettings.self, from: Data("{\"building\": {\"wallThickness\": 0.25}}".utf8))
+check(close(partSettings.building.wallThickness, 0.25) && close(partSettings.building.wallHeight, 3.0), "missing building values keep defaults")
+guard case .success(let thickAdded) = WallEdit.add(from: Vec2(2, 0), to: Vec2(2, 3), thickness: 0.2, plan: wallPlan, design: wallDesign) else {
+    check(false, "adding a wall failed"); fatalError()
+}
+check(thickAdded.0.plan.wall(thickAdded.1)!.thicknessLinked == true && close(thickAdded.0.plan.wall(thickAdded.1)!.thickness, 0.2),
+      "a new wall takes the building thickness")
+print("PASS wall tools")
+
 // MARK: - Project files (.3EQTO): ZIP written and read by the app itself
 check(CRC32.checksum(Data("123456789".utf8)) == 0xCBF4_3926, "CRC-32 check value")
 let fixedDeflate: [UInt8] = [51, 118, 45, 200, 73, 204, 83, 48, 70, 166, 20, 1]

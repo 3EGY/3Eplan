@@ -313,7 +313,7 @@ struct TradeEditor: View {
                         Text(tr("Snap off", "بدون شبكة")).tag(0)
                         ForEach([50, 100, 250, 500], id: \.self) { mm in Text("\(mm / 10) " + tr("cm", "سم")).tag(mm) }
                     } label: { Label(tr("Grid", "الشبكة"), systemImage: "grid") }
-                    Button { showSettings = true } label: { Label(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3") }
+                    Button { showSettings = true } label: { Label(tr("Settings", "الإعدادات"), systemImage: "slider.horizontal.3") }
                     Button { showExport = true } label: { Label(tr("Export center", "مركز التصدير"), systemImage: "square.and.arrow.up") }
                 } label: { Label(tr("More", "المزيد"), systemImage: "ellipsis.circle") }
             }

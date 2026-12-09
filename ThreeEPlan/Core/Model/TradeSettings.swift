@@ -76,6 +76,13 @@ struct TradeSettings: Codable, Equatable {
         var deductDoorsFromSkirting = true
     }
 
+    /// Wall sizes the walls of every project can follow (each wall can be unlinked to keep its own)
+    struct Building: Codable, Equatable {
+        var wallThickness = 0.12
+        var wallHeight = 3.0
+    }
+
+    var building = Building()
     var electrical = Electrical()
     var plumbing = Plumbing()
     var finishes = Finishes()
@@ -93,6 +100,7 @@ struct TradeSettings: Codable, Equatable {
     /// Decodes settings saved by an older build: unknown keys are ignored and missing keys keep their defaults.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        building = (try? c.decode(Building.self, forKey: .building)) ?? Building()
         electrical = (try? c.decode(Electrical.self, forKey: .electrical)) ?? Electrical()
         plumbing = (try? c.decode(Plumbing.self, forKey: .plumbing)) ?? Plumbing()
         finishes = (try? c.decode(Finishes.self, forKey: .finishes)) ?? Finishes()
@@ -149,5 +157,14 @@ extension TradeSettings.Electrical {
         socketBelowHeight = v(.socketBelowHeight, socketBelowHeight)
         avoidOpenings = v(.avoidOpenings, avoidOpenings)
         mergeDistance = v(.mergeDistance, mergeDistance)
+    }
+}
+
+extension TradeSettings.Building {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        wallThickness = (try? c.decode(Double.self, forKey: .wallThickness)) ?? wallThickness
+        wallHeight = (try? c.decode(Double.self, forKey: .wallHeight)) ?? wallHeight
     }
 }

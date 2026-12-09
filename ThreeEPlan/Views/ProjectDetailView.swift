@@ -66,6 +66,10 @@ struct ProjectDetailView: View {
     @State private var showMoveInput = false
     @State private var moveInput = ""
     @State private var toast: ToastMessage?
+    /// The open wall tool, and the plan before its first change (one Undo for the whole series of steps)
+    @State private var wallTool: WallTool?
+    @State private var wallSession: PlanSnapshot?
+    @AppStorage("wallTools.pivotLeft") private var pivotLeft = true
 
     init(project: Project) {
         _project = State(initialValue: project)
@@ -81,7 +85,7 @@ struct ProjectDetailView: View {
 
     private var viewOptions: ViewOptions {
         ViewOptions(showCeiling: showCeiling, showDimensions: showDimensions,
-                    selectedRoomId: selectedRoomId, selectedWallId: selectedWallId, pendingPoint: measureStart,
+                    selectedRoomId: selectedRoomId, selectedWallId: movingWallId ?? selectedWallId, pendingPoint: measureStart,
                     showPhotos: showPhotos, selectedColumnId: editingColumn?.id,
                     items: showItems ? project.design.items : [])
     }
@@ -279,7 +283,7 @@ struct ProjectDetailView: View {
                     Text(tr("Trades", "التخصصات")).font(.headline)
                     Spacer()
                     Button { showTradeSettings = true } label: {
-                        Label(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3").font(.caption)
+                        Label(tr("Settings", "الإعدادات"), systemImage: "slider.horizontal.3").font(.caption)
                     }
                 }
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
@@ -632,12 +636,16 @@ struct ProjectDetailView: View {
             }
             if addingColumn { return String(localized: "Tap to place a column; near a wall it snaps to the wall") }
             return selectedWallId == nil
-                ? tr("Tap a wall to move or edit it or add a door or window; tap a door, window or column to edit it",
-                     "اضغط على حائط لتحريكه أو تعديله أو إضافة باب أو شباك، أو على باب أو شباك أو عمود لتعديله")
+                ? tr("Tap a wall to move, lengthen, thicken, raise or rotate it, or add a door or window; tap a door, window or column to edit it",
+                     "اضغط على حائط لتحريكه أو تغيير طوله أو سُمكه أو ارتفاعه أو تدويره أو إضافة باب أو شباك، أو على باب أو شباك أو عمود لتعديله")
                 : nil
         }
         switch tool {
-        case .inspect: return selectedWallId == nil ? String(localized: "Tap a wall for its size or to add a measured value; tap a blue pin to see a note. Units: mm") : nil
+        case .inspect:
+            return selectedWallId == nil
+                ? tr("Tap a wall to edit it: move, length, thickness, height, rotate. Tap a blue pin to see a note. Units: mm",
+                     "اضغط على حائط لتعديله: تحريك، طول، سُمك، ارتفاع، تدوير. اضغط على الدبوس الأزرق لعرض الملاحظة. الوحدة: مم")
+                : nil
         case .measure: return measureStart == nil ? String(localized: "Measure: tap the first point") : String(localized: "Measure: tap the second point")
         case .note: return String(localized: "Tap the model to add a note (photos optional)")
         }
@@ -659,22 +667,67 @@ struct ProjectDetailView: View {
 
     private func wallCard(_ wall: FloorPlanData.Wall) -> some View {
         let rooms = wall.roomIds.compactMap { plan.room($0)?.name }.joined(separator: " / ")
-        let openings = plan.openings(on: wall.id)
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Wall \(wall.id)").font(.headline)
-                Text(rooms).font(.subheadline).foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Text(tr("Wall \(wall.id)", "الحائط \(wall.id)")).font(.headline)
+                Text(rooms).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 Spacer()
-                Button {
-                    selectedWallId = nil
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                if wallSession != nil {
+                    Button { undoWallSession() } label: {
+                        Image(systemName: "arrow.uturn.backward.circle.fill").font(.title3)
+                    }
+                    .accessibilityLabel(tr("Undo these changes", "تراجع عن هذه التغييرات"))
+                }
+                Button { editingWall = wall } label: {
+                    Image(systemName: "ellipsis.circle.fill").font(.title3)
+                }
+                .accessibilityLabel(tr("Type the values", "اكتب القيم"))
+                Button { closeWallCard() } label: {
+                    Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(.secondary)
                 }
                 .accessibilityLabel("Close")
             }
-            Text("Scanned length \(Fmt.mm(wall.length)) · Height \(Fmt.mm(wall.height))") + Text(wall.isCurved ? String(localized: " · curved wall (approx.)") : "")
-                .font(.subheadline)
-            wallEditRow(wall)
+            wallSummary(wall)
+            WallToolBar(tool: $wallTool, onMove: { startMove(wall) })
+            if let tool = wallTool {
+                WallToolPanel(tool: tool, plan: plan, wall: wall, building: settingsStore.settings.building) { op in
+                    performWallOperation(op, on: wall.id)
+                }
+            } else {
+                wallDetails(wall)
+            }
+        }
+        .padding()
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    /// Length, thickness and height at a glance; the link marks values that follow the building settings
+    private func wallSummary(_ wall: FloorPlanData.Wall) -> some View {
+        HStack(spacing: 14) {
+            summaryItem(tr("Length (mm)", "الطول (مم)"), Fmt.mm(wall.length), linked: false)
+            summaryItem(tr("Thickness", "السُمك"), Fmt.mm(wall.thickness), linked: wall.followsBuildingThickness)
+            summaryItem(tr("Height", "الارتفاع"), Fmt.mm(wall.height), linked: wall.followsBuildingHeight)
+            Spacer(minLength: 0)
+            if wall.isCurved {
+                Text(tr("curved (approx.)", "منحني (تقريبي)")).font(.caption2).foregroundStyle(.orange)
+            }
+        }
+    }
+
+    private func summaryItem(_ title: String, _ value: String, linked: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 3) {
+                Text(value).font(.subheadline.monospacedDigit().weight(.semibold))
+                if linked { Image(systemName: "link").font(.caption2).foregroundStyle(.blue) }
+            }
+        }
+    }
+
+    /// Doors, windows, columns and the measured length of the wall (shown when no tool is open)
+    private func wallDetails(_ wall: FloorPlanData.Wall) -> some View {
+        let openings = plan.openings(on: wall.id)
+        return VStack(alignment: .leading, spacing: 6) {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(plan.columns.filter { $0.wallIds.contains(wall.id) }) { c in
@@ -705,10 +758,9 @@ struct ProjectDetailView: View {
                     showMeasuredAlert = true
                 }
                 .buttonStyle(.bordered)
+                .controlSize(.small)
             }
         }
-        .padding()
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
     }
 
     // MARK: - Tap handling
@@ -934,6 +986,7 @@ struct ProjectDetailView: View {
         Color.clear
             .sheet(item: $editingWall) { wall in
                 WallEditor(plan: plan, wall: wall, itemCount: project.design.items.filter { $0.wallId == wall.id }.count,
+                           building: settingsStore.settings.building,
                            onSave: { change in applyWallChange(wall.id, change) },
                            onDelete: { deleteWall(wall.id) })
             }
@@ -947,6 +1000,9 @@ struct ProjectDetailView: View {
                         "الموجب يحرك الحائط للخارج (الغرفة تكبر)، والسالب للداخل (الغرفة تصغر)."))
             }
             .onChange(of: mode) { _, _ in leaveWallTools() }
+            .onChange(of: selectedWallId) { _, _ in wallSession = nil }
+            .onChange(of: settingsStore.settings.building) { _, _ in followBuilding() }
+            .onAppear { followBuilding() }
     }
 
     private var snapshot: PlanSnapshot { PlanSnapshot(plan: project.plan, design: project.design) }
@@ -963,28 +1019,6 @@ struct ProjectDetailView: View {
         selectedWallId = nil
         persist()
         toast = ToastMessage(text: tr("Undone", "تم التراجع"))
-    }
-
-    /// Move and edit buttons on the selected wall's card
-    private func wallEditRow(_ wall: FloorPlanData.Wall) -> some View {
-        HStack(spacing: 8) {
-            if mode == .plan {
-                Button { startMove(wall) } label: {
-                    Label(tr("Move", "تحريك"), systemImage: "arrow.left.and.right").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-            } else {
-                Button { mode = .plan } label: {
-                    Label(tr("Move in the plan", "حرّكه في المسقط"), systemImage: "square.grid.3x3").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-            }
-            Button { editingWall = wall } label: {
-                Label(tr("Length, thickness…", "الطول والسُمك…"), systemImage: "slider.horizontal.3").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-        }
-        .controlSize(.small)
     }
 
     private func moveCard(_ wall: FloorPlanData.Wall) -> some View {
@@ -1055,7 +1089,25 @@ struct ProjectDetailView: View {
             return PlanGuide(segments: [(a, b)], points: [], label: moveText(moveDistance + drag), labelAt: (a + b) * 0.5)
         }
         if addingWall, let s = wallStart { return PlanGuide(points: [s]) }
+        if let wall = selectedWall, let tool = wallTool { return toolGuide(wall, tool) }
         return nil
+    }
+
+    /// The ends being lengthened, or the end the wall turns about, with the value beside it
+    private func toolGuide(_ wall: FloorPlanData.Wall, _ tool: WallTool) -> PlanGuide? {
+        switch tool {
+        case .length:
+            return PlanGuide(points: [wall.start, wall.end], label: tr("\(Fmt.mm(wall.length)) mm", "\(Fmt.mm(wall.length)) مم"),
+                             labelAt: wall.midpoint)
+        case .rotate:
+            let pivot: WallEnd = WallEdit.end(left: pivotLeft, of: wall)
+            let p: Vec2 = pivot == .start ? wall.start : wall.end
+            let free: Vec2 = pivot == .start ? wall.end : wall.start
+            let skew: Double = WallEdit.skew(wall, in: plan)
+            return PlanGuide(points: [p], label: String(format: "%.1f°", skew), labelAt: free)
+        case .thickness, .height, .move:
+            return nil
+        }
     }
 
     private func startMove(_ wall: FloorPlanData.Wall) {
@@ -1160,7 +1212,8 @@ struct ProjectDetailView: View {
             return
         }
         let end: Vec2 = WallEdit.snapEnd(from: start, tapped: p, in: plan)
-        switch WallEdit.add(from: start, to: end, plan: plan, design: project.design) {
+        switch WallEdit.add(from: start, to: end, thickness: settingsStore.settings.building.wallThickness, plan: plan,
+                            design: project.design) {
         case .success(let added):
             pushUndo(snapshot)
             project.plan = added.0.plan
@@ -1177,22 +1230,72 @@ struct ProjectDetailView: View {
         }
     }
 
-    private func applyWallChange(_ id: String, _ change: WallChange) {
+    /// One press of a wall tool. The first change of a series is one Undo step.
+    private func performWallOperation(_ op: WallOperation, on id: String) {
         let before = snapshot
-        var p = project.plan
-        var d = project.design
-        if change.thickness != nil || change.height != nil {
-            switch WallEdit.setSize(id, thickness: change.thickness, height: change.height, plan: p, design: d) {
-            case .success(let edited):
-                p = edited.plan
-                d = edited.design
-            case .failure(let error):
-                toast = ToastMessage(text: error.message, isError: true)
-                return
+        switch WallEdit.perform(op, on: id, plan: project.plan, design: project.design) {
+        case .success(let edited):
+            guard edited.plan != project.plan || edited.design != project.design else { return }
+            if wallSession == nil {
+                wallSession = before
+                pushUndo(before)
             }
+            project.plan = edited.plan
+            project.design = edited.design
+            persist()
+        case .failure(let error):
+            toast = ToastMessage(text: error.message, isError: true)
+        }
+    }
+
+    /// Puts the wall back as it was before the tool's first change
+    private func undoWallSession() {
+        guard let s = wallSession else { return }
+        if undoStack.last == s { undoStack.removeLast() }
+        project.plan = s.plan
+        project.design = s.design
+        wallSession = nil
+        persist()
+        toast = ToastMessage(text: tr("Undone", "تم التراجع"))
+    }
+
+    private func closeWallCard() {
+        selectedWallId = nil
+        wallSession = nil
+    }
+
+    /// Walls linked to the building settings take its thickness and height (when the project opens and when they change)
+    private func followBuilding() {
+        let b = settingsStore.settings.building
+        guard let edited = WallEdit.followBuilding(thickness: b.wallThickness, height: b.wallHeight,
+                                                   plan: project.plan, design: project.design) else { return }
+        project.plan = edited.plan
+        project.design = edited.design
+        persist()
+    }
+
+    private func applyWallChange(_ id: String, _ change: WallChange) {
+        guard let wall = plan.wall(id) else { return }
+        let before = snapshot
+        let b = settingsStore.settings.building
+        var ops: [WallOperation] = []
+        if change.thicknessLinked != wall.followsBuildingThickness {
+            ops.append(.linkThickness(change.thicknessLinked, building: b.wallThickness))
+        } else if let t = change.thickness, !change.thicknessLinked {
+            ops.append(.thickness(t))
+        }
+        if change.heightLinked != wall.followsBuildingHeight {
+            ops.append(.linkHeight(change.heightLinked, building: b.wallHeight))
+        } else if let h = change.height, !change.heightLinked {
+            ops.append(.height(h))
         }
         if let length = change.length {
-            switch WallEdit.setLength(id, to: length, moving: change.movingEnd, plan: p, design: d) {
+            ops.append(.extend(change.movingEnd, by: length - wall.length, followers: change.followers))
+        }
+        var p = project.plan
+        var d = project.design
+        for op in ops {
+            switch WallEdit.perform(op, on: id, plan: p, design: d) {
             case .success(let edited):
                 p = edited.plan
                 d = edited.design
@@ -1232,7 +1335,7 @@ struct ProjectDetailView: View {
 }
 
 /// The plan and elements before an edit, for Undo
-private struct PlanSnapshot {
+private struct PlanSnapshot: Equatable {
     var plan: FloorPlanData
     var design: TradeDesign
 }
