@@ -29,6 +29,7 @@ struct DrawingScreen: View {
     @State private var shared: SharedFiles?
     @State private var message: String?
     @State private var snapPoints: [Vec2] = []
+    @State private var editing = false
 
     var body: some View {
         NavigationStack {
@@ -120,6 +121,10 @@ struct DrawingScreen: View {
             toolButton(tr("Move", "تحريك"), icon: "hand.draw", selected: tool == .look) { setTool(.look) }
             toolButton(tr("Measure", "قياس"), icon: "ruler", selected: tool == .measure) { setTool(.measure) }
             toolButton(tr("Scale", "المقياس"), icon: "arrow.left.and.right.square", selected: tool == .scale) { showScale = true }
+            toolButton(tr("Edit", "تحرير"), icon: "pencil.and.outline", selected: false) {
+                setTool(.look)
+                editing = true
+            }
             toolButton(tr("Layers", "الطبقات"), icon: "square.3.layers.3d", selected: false) { showLayers = true }
             toolButton(tr("Fit", "ملء الشاشة"), icon: "arrow.up.left.and.arrow.down.right", selected: false) {
                 viewport = DrawingViewport()
@@ -180,6 +185,9 @@ struct DrawingScreen: View {
             if drawing.metresPerUnit == nil {
                 hintCard(tr("The scale is not set yet. Tap “Scale” to set it, then measure lengths and areas.",
                             "لم يُحدَّد المقياس بعد. اضغط «المقياس» لتحديده، ثم قِس الأطوال والمساحات."), icon: "exclamationmark.triangle")
+            } else if drawing.source == .image || drawing.source == .scan {
+                hintCard(tr("Tap “Edit” to erase, draw, move and clean up the traced lines before exporting to AutoCAD.",
+                            "اضغط «تحرير» لمسح الخطوط المستخرجة ورسمها ونقلها وتنظيفها قبل التصدير إلى أوتوكاد."), icon: "pencil.and.outline")
             }
         case .scale:
             hintCard(marks.count < 2
@@ -270,6 +278,16 @@ struct DrawingScreen: View {
     private var sheetsLayer: some View {
         Color.clear
             .sheet(isPresented: $showLayers) { layersSheet }
+            .fullScreenCover(isPresented: $editing) {
+                if let drawing {
+                    DrawingEditorScreen(folder: folder, drawing: drawing, underlay: underlay, viewport: viewport) { edited in
+                        self.drawing = edited
+                        paths = DrawingPaths.build(edited)
+                        snapPoints = edited.snapPoints(visibleOnly: false)
+                        onChange()
+                    }
+                }
+            }
             .sheet(isPresented: $showScale) { scaleSheet }
             .sheet(item: $shared) { files in ShareSheet(items: files.urls) }
             .alert(tr("Real distance", "المسافة الحقيقية"), isPresented: $askDistance) {

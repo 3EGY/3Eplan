@@ -6,6 +6,8 @@ struct TradeSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab: Trade
     @State private var confirmReset = false
+    @AppStorage(KeepAwake.key) private var keepAwake: KeepAwake = .camera
+    @ObservedObject private var torch = TorchController.shared
 
     init(initialTrade: Trade = .electrical) {
         _tab = State(initialValue: initialTrade)
@@ -15,6 +17,7 @@ struct TradeSettingsView: View {
         NavigationStack {
             Form {
                 building
+                screenAndCamera
                 Section {
                     TradeBar(selection: $tab, compact: true)
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
@@ -37,6 +40,27 @@ struct TradeSettingsView: View {
                                 isPresented: $confirmReset, titleVisibility: .visible) {
                 Button(tr("Restore", "استعادة"), role: .destructive) { store.reset() }
             }
+        }
+    }
+
+    // MARK: - Screen and camera
+
+    /// Whether the screen stays on, and the torch while scanning
+    @ViewBuilder private var screenAndCamera: some View {
+        Section {
+            Picker(tr("Keep the screen on", "إبقاء الشاشة مضاءة"), selection: $keepAwake) {
+                ForEach(KeepAwake.allCases) { mode in Text(mode.title).tag(mode) }
+            }
+            .onChange(of: keepAwake) { _, _ in ScreenAwake.shared.apply() }
+            Picker(tr("Torch while scanning", "الكشاف أثناء المسح"), selection: $torch.mode) {
+                ForEach(TorchMode.allCases) { mode in Text(mode.title).tag(mode) }
+            }
+            .disabled(!torch.available)
+        } header: {
+            Text(tr("Screen and camera", "الشاشة والكاميرا"))
+        } footer: {
+            Text(tr("The torch button on the scan and camera screens switches between off, on and automatic; automatic lights it in the dark.",
+                    "زر الكشاف في شاشة المسح والكاميرا يبدّل بين إيقاف وتشغيل وتلقائي؛ التلقائي يشعله في الظلام."))
         }
     }
 

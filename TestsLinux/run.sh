@@ -36,6 +36,7 @@ swiftc \
   ThreeEPlan/Core/Drawing/DXFReader.swift \
   ThreeEPlan/Core/Drawing/DrawingDXF.swift \
   ThreeEPlan/Core/Drawing/LineExtractor.swift \
+  ThreeEPlan/Core/Drawing/DrawingEdit.swift \
   "$tmp/DeviceInfoStub.swift" \
   TestsLinux/main.swift \
   -o "$tmp/test"

@@ -15,6 +15,7 @@ struct ScanScreen: View {
     @State private var showJoin = false
     /// Elements recognised by the scan plus those recorded with the camera
     @State private var design: TradeDesign?
+    @State private var torchToken: UUID?
 
     /// `resuming`: continue a scan saved on the phone
     init(projectName: String, extending: ScanExtension? = nil, resuming: ScanDraft? = nil,
@@ -59,8 +60,16 @@ struct ScanScreen: View {
             }
         }
         .background(joinLayer)
-        .onAppear { controller.start() }
-        .onDisappear { controller.shutdown() }
+        .onAppear {
+            controller.start()
+            let session = controller.arSession
+            torchToken = TorchController.shared.attach { session.currentFrame }
+        }
+        .onDisappear {
+            controller.shutdown()
+            if let torchToken { TorchController.shared.detach(torchToken) }
+        }
+        .keepsScreenAwake()
         .onChange(of: controller.phase) { _, phase in
             if phase == .done, let output = controller.output { design = output.design }
         }
@@ -212,7 +221,7 @@ struct ScanScreen: View {
                 .padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
             Spacer()
-            Color.clear.frame(width: 40, height: 40)
+            TorchButton()
         }
         .foregroundStyle(.primary)
     }

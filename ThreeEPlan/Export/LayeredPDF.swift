@@ -124,7 +124,8 @@ enum LayeredPDF {
     private static let muted = DrawingColor(0.40, 0.42, 0.46)
 
     /// Frame, header band and footer: always printed, outside any layer
-    private static func frame(_ c: inout PDFCommands, stamp: ExportStamp, title: String, page: Int, of count: Int, scale: String?) {
+    private static func frame(_ c: inout PDFCommands, stamp: ExportStamp, title: String, page: Int, of count: Int, scale: String?,
+                              units: String? = nil) {
         let W = pageSize.width, H = pageSize.height
         let outer = CGRect(x: margin, y: margin, width: W - 2 * margin, height: H - 2 * margin)
         c.strokeRect(outer, color: ink, width: 1.2)
@@ -146,7 +147,7 @@ enum LayeredPDF {
         c.text(title, at: CGPoint(x: W / 2, y: bandY + 17), size: 11, weight: .medium, color: muted, align: .center)
         // Trailing block: dates, scale, page
         c.text(stamp.createdLine, at: CGPoint(x: trail, y: bandY + 44), size: 9, color: muted, align: trailAlign)
-        c.text(tr("Units: mm", "الوحدات: مم") + (scale.map { "  ·  " + tr("Scale ", "المقياس ") + $0 } ?? ""),
+        c.text((units ?? tr("Units: mm", "الوحدات: مم")) + (scale.map { "  ·  " + tr("Scale ", "المقياس ") + $0 } ?? ""),
                at: CGPoint(x: trail, y: bandY + 29), size: 9, color: muted, align: trailAlign)
         c.text(tr("Page \(page) of \(count)", "صفحة \(page) من \(count)"), at: CGPoint(x: trail, y: bandY + 14), size: 9,
                weight: .semibold, color: ink, align: trailAlign)
@@ -409,5 +410,77 @@ struct PDFCommands {
             }
         }
         return s
+    }
+}
+
+// MARK: - Opened drawings
+
+extension LayeredPDF {
+    /// An opened (or edited) drawing as a one-page layered PDF: each drawing layer is a PDF layer with the same name,
+    /// hidden layers start hidden, and the stamp is printed in the frame
+    static func data(_ drawing: CADDrawing, stamp: ExportStamp) -> Data {
+        let layers = drawing.layers
+        let ocgStart = 3
+        let ocgIds: [Int] = layers.indices.map { ocgStart + $0 }
+        let pageId = ocgStart + layers.count
+        let infoId = pageId + 2
+        var objects = [Data?](repeating: nil, count: infoId + 1)
+
+        let refs = ocgIds.map { "\($0) 0 R" }.joined(separator: " ")
+        let shown = layers.indices.filter { layers[$0].visible }.map { "\(ocgIds[$0]) 0 R" }.joined(separator: " ")
+        let hidden = layers.indices.filter { !layers[$0].visible }.map { "\(ocgIds[$0]) 0 R" }.joined(separator: " ")
+        objects[1] = Data("""
+        << /Type /Catalog /Pages 2 0 R /PageMode /UseOC
+           /OCProperties << /OCGs [\(refs)]
+              /D << /Name \(pdfText(drawing.name)) /BaseState /ON /ON [\(shown)] /OFF [\(hidden)] /Order [\(refs)] /RBGroups [] >> >> >>
+        """.utf8)
+        objects[2] = Data("<< /Type /Pages /Kids [\(pageId) 0 R] /Count 1 >>".utf8)
+        for (i, layer) in layers.enumerated() {
+            objects[ocgIds[i]] = Data("<< /Type /OCG /Name \(pdfText(layer.id)) /Intent [/View /Design] >>".utf8)
+        }
+        let properties = layers.indices.map { "/L\($0 + 1) \(ocgIds[$0]) 0 R" }.joined(separator: " ")
+
+        var content = PDFCommands()
+        let area = drawingArea
+        // Every layer is laid out, shown or not, so the PDF reader can show the hidden ones
+        var everything = drawing
+        for i in everything.layers.indices { everything.layers[i].visible = true }
+        let bounds = everything.bounds ?? (Vec2(0, 0), Vec2(1, 1))
+        let fit = Fit(bounds: bounds, area: area)
+        var scale: String?
+        if let m = drawing.metresPerUnit, fit.s > 0 {
+            let paper: Double = m / Double(fit.s) / (0.0254 / 72)
+            scale = "≈ 1:" + String(Int(paper.rounded()))
+        }
+        frame(&content, stamp: stamp, title: drawing.name, page: 1, of: 1, scale: scale, units: drawing.scaleText)
+        for (index, layer) in layers.enumerated() {
+            let c = CADDrawing.color(aci: layer.aci)
+            content.raw("/OC /L\(index + 1) BDC\n")
+            for e in drawing.entities where e.layer == layer.id {
+                switch e.kind {
+                case .text:
+                    guard let value = e.text, let at = e.vertices.first else { continue }
+                    let size: CGFloat = max(CGFloat(e.textHeight) * fit.s, 2)
+                    content.text(value, at: fit.pt(at), size: size, color: c, align: .left,
+                                 rotation: CGFloat(e.textRotation * Double.pi / 180))
+                case .circle:
+                    guard let centre = e.center else { continue }
+                    content.circle(fit.pt(centre), radius: CGFloat(e.radius) * fit.s, stroke: c, fill: nil, width: 0.5)
+                case .arc:
+                    content.path(e.arcPoints().map(fit.pt), closed: false, stroke: c, fill: nil, width: 0.5)
+                case .line, .polyline:
+                    content.path(e.vertices.map(fit.pt), closed: e.closed == true, stroke: c, fill: nil, width: 0.5)
+                }
+            }
+            content.raw("EMC\n")
+        }
+        objects[pageId + 1] = stream(content.data)
+        objects[pageId] = page(contents: pageId + 1, properties: properties)
+        objects[infoId] = Data("""
+        << /Title \(pdfText(drawing.name)) /Author (3Eplan) /Subject \(pdfText(stamp.exportLine))
+           /Creator \(pdfText(stamp.appLine)) /Producer (3Eplan layered PDF)
+           /CreationDate (\(pdfDate(stamp.exportedAt))) /ModDate (\(pdfDate(stamp.exportedAt))) >>
+        """.utf8)
+        return assemble(objects, root: 1, info: infoId)
     }
 }

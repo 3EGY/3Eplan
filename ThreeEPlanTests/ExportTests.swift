@@ -85,6 +85,32 @@ final class ExportTests: XCTestCase {
         XCTAssertNotNil(image.pngData())
     }
 
+    /// A drawing's layered PDF opened again: the same layers, colours and hidden layers, as with a DXF
+    func testPDFLayersComeBackAsDrawingLayers() throws {
+        var drawing = CADDrawing(name: "Layers", source: .image, layers: [
+            CADDrawing.Layer(id: "WALLS", aci: 1, visible: true),
+            CADDrawing.Layer(id: "DOORS", aci: 3, visible: false),
+        ], entities: [
+            .line(Vec2(0, 0), Vec2(100, 0), layer: "WALLS"),
+            .line(Vec2(100, 0), Vec2(100, 60), layer: "WALLS"),
+            .polyline([Vec2(10, 0), Vec2(20, 10), Vec2(30, 0)], closed: false, layer: "DOORS"),
+        ])
+        drawing.metresPerUnit = 0.01
+        let pdf = LayeredPDF.data(drawing, stamp: ExportStamp(projectName: "Layers", projectCreatedAt: Date()))
+        let document = try XCTUnwrap(PDFDrawingReader.document(pdf))
+        let page = try XCTUnwrap(document.page(at: 1))
+        let read = PDFDrawingReader.drawing(PDFDrawingReader.lines(page), name: "Layers", pageNumber: 1)
+        let walls = try XCTUnwrap(read.layer("WALLS"))
+        let doors = try XCTUnwrap(read.layer("DOORS"))
+        XCTAssertEqual(read.layers.first?.id, "WALLS", "the PDF's own layer order")
+        XCTAssertTrue(walls.visible)
+        XCTAssertFalse(doors.visible, "a layer the PDF hides starts hidden")
+        XCTAssertEqual(walls.aci, 1)
+        XCTAssertEqual(doors.aci, 3)
+        XCTAssertEqual(read.entities.filter { $0.layer == "WALLS" }.count, 2)
+        XCTAssertEqual(read.entities.filter { $0.layer == "DOORS" }.count, 1)
+    }
+
     func testDXFDeclaresEveryLayerAndCarriesTheStamp() throws {
         let (project, stamp) = sample()
         let drawing = PlanDrawing.build(plan: project.plan, design: project.design, stamp: stamp)

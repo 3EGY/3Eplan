@@ -4,7 +4,7 @@
 
 هذا المستودع هو **المشروع الموحّد**. يجمع أفضل ما في 3Eplan وتطبيق 3EQTO (النسختين). الخطة الكاملة ومراحلها في [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md).
 
-## الحالة الحالية (الإصدار 0.13: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات وأدوات الحائط والويدجت)
+## الحالة الحالية (الإصدار 0.14: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات وأدوات الحائط والويدجت ومحرر المخططات)
 
 موجود الآن:
 - مسح غرف متعددة في جلسة واحدة ودمجها تلقائيًا (Apple RoomPlan + `StructureBuilder`). الأثاث والأدوات الصحية التي يتعرف عليها المسح تُسجَّل عناصرَ قائمة.
@@ -27,6 +27,9 @@
 - **مكان التسجيل بالكاميرا**: قبل فتح الكاميرا (من «بالكاميرا» أو من داخل أي تخصص) تختار الغرفة أو الحائط من المسقط أو من القوائم. الحائط هو الأدق: الكاميرا تقبل الضغط عليه وحده (حتى من خلال باب) ويظهر بلون برتقالي، والغرفة تقبل حوائطها وأرضيتها وسقفها فقط، والعناصر تُسجَّل في الغرفة المختارة حتى على حائط مشترك. داخل الكاميرا شريط يعرض المكان وزر «تغيير».
 - **صور مصغرة ومجسم يدور**: لكل مشروع صورة ثلاثية الأبعاد في القائمة، ولكل مخطط صورة لخطوطه. آخر مشروع يظهر أعلى القائمة كمجسم 3D يدور ببطء، والضغط المطوّل على أي مشروع يعرض مجسمه يدور.
 - **ويدجت الشاشة الرئيسية**: «المشاريع الأخيرة» بثلاثة أحجام (صغير: آخر مشروع، متوسط: آخر 3، كبير: آخر 6) بصورها ثلاثية الأبعاد وزر «جديد»، وويدجت «مشروع جديد» للشاشة الرئيسية وشاشة القفل. الويدجت يقرأ المشاريع من مجلد مشترك (App Group)، فلو لم يسمح التوقيع بذلك يظهر زر «مشروع جديد» فقط.
+- **محرر المخططات**: زر «تحرير» في أي مخطط (وخاصة المستخرج من صورة) يفتح محررًا كاملًا: تحديد بالضغط أو بمستطيل (لليمين يحدد ما بداخله ولليسار ما يلمسه كما في أوتوكاد)، نقل بالسحب مع الالتقاط والتعامد، تدوير 90° أو بأي زاوية، نسخ وقص ولصق وتكرار وحذف، ممحاة تمسح ما تمر عليه فقط أو خطوطًا كاملة، رسم خطوط متتالية ومستطيلات ودوائر ونصوص مع التقاط الأطراف والمنتصفات وكتابة الطول والزاوية، «تنظيف» يجعل الخطوط المائلة قليلًا مستقيمة ويصل أجزاء الخط الواحد ويغلق الفجوات عند الأركان، «وصل الركن» لخطين، طبقات جديدة ونقل العناصر بينها، وتراجع وإعادة. إصبع واحد للأداة وإصبعان للتحريك والتكبير.
+- **طبقات PDF**: ملفات PDF التي بها طبقات (مثل المصدَّرة من أوتوكاد) تُفتح بطبقاتها وأسمائها وألوانها والمخفي منها، مثل DXF. وتصدير المخطط إلى PDF صار بطبقات أيضًا.
+- **الشاشة والكشاف**: في الإعدادات «إبقاء الشاشة مضاءة»: إيقاف، أو أثناء المسح والكاميرا، أو دائمًا طالما التطبيق مفتوح. وفي شاشة المسح والكاميرا زر للكشاف: إيقاف ← تشغيل ← تلقائي (يشتعل في الظلام).
 
 الواجهة بالعربية والإنجليزية.
 
@@ -78,7 +81,7 @@ open ThreeEPlan.xcodeproj
 | `ThreeEPlan/Export` | كل صيغ التصدير |
 | `ThreeEPlan/Core/Files` | ملفات ZIP (كتابة وقراءة بدون مكتبات) وملف المشروع `.3EQTO` |
 | `ThreeEPlan/Core/Drawing` | نموذج المخطط المفتوح، قارئ DXF، استخراج الخطوط من الصور، وكتابة المخطط DXF |
-| `ThreeEPlan/Drawings` | شاشات فتح المخطط وعرضه وقياسه، وقراءة PDF، وحفظ المخططات |
+| `ThreeEPlan/Drawings` | شاشات فتح المخطط وعرضه وقياسه وتحريره، وقراءة PDF بطبقاتها، وحفظ المخططات |
 | `ThreeEPlan/Storage` | حفظ المشاريع في مجلد التطبيق، وفتح الملفات من التطبيقات الأخرى |
 | `ThreeEPlan/Views` | الشاشات الرئيسية، والصور المصغرة والمجسم الذي يدور |
 | `ThreeEPlan/Widget`, `ThreeEPlanWidget` | بيانات الويدجت المشتركة، وإضافة الويدجت نفسها |
@@ -107,6 +110,9 @@ open ThreeEPlan.xcodeproj
 - **Drawings:** open DXF files (layers, colours, blocks, arcs, Arabic text, drawing units), vector PDF plans, and pictures of plans, whose lines are traced into straight segments. Pan and zoom, toggle layers, measure lengths and areas with snapping, set the scale (two points, PDF paper scale or DXF units), and export to DXF, PDF or PNG. Drawings are kept in `Drawings/<name>/` with the original file.
 - **Wall tools** (plan and 3D): move, length at the left or right end (joined walls follow or stay), thickness and height (linked to Settings › Building until unlinked), rotate about either end in 1–50 cm steps with optional angle snapping.
 - **Camera target:** pick a room or one wall (on the plan or from lists) before the camera; only it takes taps and elements go into that room.
+- **Drawing editor:** select (tap, window, crossing), move with snapping and ortho, rotate, copy/cut/paste/duplicate, brush eraser (parts or whole lines), lines/rectangles/circles/texts with typed length and angle, clean-up of traced lines, corner join, layers, undo/redo; one finger for the tool, two to pan and zoom.
+- **PDF layers:** optional content groups are read as drawing layers (names, colours, hidden state); drawing PDF exports are layered too.
+- **Screen and torch:** keep-awake setting (off / while scanning and using the camera / always) and a torch button (off, on, automatic) on the scan and camera screens.
 - **Thumbnails and widget:** 3D pictures of projects and drawings in the list, the last project turning in 3D, and home-screen widgets (recent projects in three sizes, New project on the home and lock screens) fed through the app group `group.com.essam.3E.plan`.
 - **Languages:** Arabic and English. Localization keys are English.
 - **Coordinates:** right-handed, Z up, metres, floor at z = 0.

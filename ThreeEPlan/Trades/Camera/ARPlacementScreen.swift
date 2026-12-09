@@ -35,6 +35,7 @@ struct ARPlacementScreen: View {
     /// The room or wall taps count on
     @State private var target: PlacementTarget
     @State private var choosingTarget = false
+    @State private var torchToken: UUID?
 
     init(plan: FloorPlanData, floorY: Double, source: ARPlacementSource, design: TradeDesign,
          target: PlacementTarget = .anywhere, initialTrade: Trade? = nil,
@@ -105,7 +106,15 @@ struct ARPlacementScreen: View {
             if Catalog.item(typeId).trade != t, let first = Catalog.items(for: t).first { typeId = first.id }
         }
         .task { start() }
-        .onDisappear { if ownsSession { session?.pause() } }
+        .onDisappear {
+            if ownsSession { session?.pause() }
+            if let torchToken { TorchController.shared.detach(torchToken) }
+        }
+        .onChange(of: session != nil) { _, ready in
+            guard ready, torchToken == nil, let s = session else { return }
+            torchToken = TorchController.shared.attach { s.currentFrame }
+        }
+        .keepsScreenAwake()
         .statusBarHidden()
     }
 
@@ -240,6 +249,7 @@ struct ARPlacementScreen: View {
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(.ultraThinMaterial, in: Capsule())
             Spacer()
+            TorchButton()
             Button { undoLast() } label: {
                 Image(systemName: "arrow.uturn.backward").font(.headline)
                     .frame(width: 40, height: 40).background(.ultraThinMaterial, in: Circle())

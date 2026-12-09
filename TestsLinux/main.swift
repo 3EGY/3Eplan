@@ -659,4 +659,79 @@ check(LineExtractor.straighten((Vec2(0, 0), Vec2(100, 1.5)), degrees: 2).1.y == 
 check(LineExtractor.join((Vec2(0, 0), Vec2(50, 0)), (Vec2(53, 0.5), Vec2(90, 0.5)), degrees: 3, distance: 2, gap: 6).map { $0.1.x } == 90,
       "pieces of one line are joined")
 print("PASS drawings")
+
+// MARK: - Drawing editor
+let edDrawing = CADDrawing(name: "Edit", source: .image, layers: [CADDrawing.Layer(id: "L", aci: 7, visible: true)], entities: [
+    .line(Vec2(0, 0), Vec2(10, 0), layer: "L"),
+    .line(Vec2(10, 1), Vec2(10, 8), layer: "L"),
+    .polyline([Vec2(30, 0), Vec2(34, 0), Vec2(34, 4), Vec2(30, 4)], closed: true, layer: "L"),
+    .circle(Vec2(20, 20), radius: 2, layer: "L"),
+    .text("A", at: Vec2(5, 5), height: 1, rotation: 0, layer: "L"),
+])
+check(DrawingEdit.pick(Vec2(5, 0.3), radius: 0.5, in: edDrawing) == 0, "picks the nearest line")
+check(DrawingEdit.pick(Vec2(5, 2), radius: 0.5, in: edDrawing) == nil, "nothing near")
+check(DrawingEdit.select(from: Vec2(-1, -1), to: Vec2(11, 2), crossing: false, in: edDrawing) == [0], "window takes what lies inside")
+check(DrawingEdit.select(from: Vec2(11, 2), to: Vec2(-1, -1), crossing: true, in: edDrawing) == [0, 1], "crossing takes what it touches")
+var edMoved = edDrawing
+DrawingEdit.move([0], by: Vec2(1, 2), in: &edMoved)
+check(edMoved.entities[0].vertices == [Vec2(1, 2), Vec2(11, 2)], "move")
+let edTurned = DrawingEdit.rotated(edDrawing.entities[0], about: Vec2(0, 0), degrees: 90).vertices
+check(close(edTurned[1].x, 0) && close(edTurned[1].y, 10), "rotate a line")
+let edArc = DrawingEdit.rotated(.arc(Vec2(0, 0), radius: 1, start: 350, end: 10, layer: "L"), about: Vec2(5, 0), degrees: 20)
+check(close(edArc.arc![3], 10) && close(edArc.arc![4], 30), "arc angles turn with it")
+check(close(DrawingEdit.rotated(edDrawing.entities[4], about: Vec2(0, 0), degrees: 45).textRotation, 45), "text turns")
+var edErased = edDrawing
+check(DrawingEdit.erase(along: [Vec2(5, -1), Vec2(5, 1)], radius: 0.5, in: &edErased), "brush erases")
+let edPieces = edErased.entities.filter { $0.kind == .line && $0.vertices.allSatisfy { $0.y == 0 } }
+check(edPieces.count == 2, "the line is cut in two")
+check(edPieces.contains { close($0.vertices[1].x, 4.5, 0.02) } && edPieces.contains { close($0.vertices[0].x, 5.5, 0.02) },
+      "only the brushed part goes")
+var edSquare = CADDrawing(name: "Sq", source: .image, layers: edDrawing.layers, entities: [edDrawing.entities[2]])
+DrawingEdit.erase(along: [Vec2(32, -1), Vec2(32, 1)], radius: 0.5, in: &edSquare)
+check(edSquare.entities.count == 1 && edSquare.entities[0].kind == .polyline && edSquare.entities[0].closed == nil,
+      "a closed outline is opened, not split")
+let edOpen = edSquare.entities[0].vertices
+check(edOpen.count == 6 && close(edOpen[0].x, 32.5, 0.02) && close(edOpen[5].x, 31.5, 0.02) && edOpen[3] == Vec2(30, 4),
+      "it runs round from one side of the gap to the other")
+var edCircle = CADDrawing(name: "C", source: .image, layers: edDrawing.layers, entities: [edDrawing.entities[3]])
+DrawingEdit.erase(along: [Vec2(22, 19), Vec2(22, 21)], radius: 0.5, in: &edCircle)
+check(edCircle.entities.count == 1 && edCircle.entities[0].kind == .arc, "a circle cut once becomes one arc")
+var edWhole = edDrawing
+DrawingEdit.erase(along: [Vec2(5, -1), Vec2(5, 1)], radius: 0.5, whole: true, in: &edWhole)
+check(edWhole.entities.count == edDrawing.entities.count - 1, "whole mode removes the line it touches")
+var edNoText = edDrawing
+DrawingEdit.erase(along: [Vec2(5, 5)], radius: 0.5, in: &edNoText)
+check(!edNoText.entities.contains { $0.kind == .text } && edNoText.entities.count == 4, "brushing a text removes it")
+var edPasted = edDrawing
+let edNew = DrawingEdit.paste(DrawingEdit.copy([0], in: edDrawing), at: Vec2(100, 100), in: &edPasted)
+check(edNew == [5] && edPasted.entities[5].vertices == [Vec2(95, 100), Vec2(105, 100)], "paste centres the copy where asked")
+var edLayers = edDrawing
+let edWalls = DrawingEdit.addLayer("WALLS", in: &edLayers)
+let edWallsAgain = DrawingEdit.addLayer("WALLS", in: &edLayers)
+check(edWalls == "WALLS" && edWallsAgain == "WALLS 2" && edLayers.layer("WALLS")?.aci != 7, "new layers get their own names and colours")
+DrawingEdit.setLayer([0, 1], to: "WALLS", in: &edLayers)
+check(edLayers.entities[0].layer == "WALLS" && edLayers.entities[2].layer == "L", "move to a layer")
+var edDeleted = edDrawing
+DrawingEdit.delete([0, 4], in: &edDeleted)
+check(edDeleted.entities.count == 3 && !edDeleted.entities.contains { $0.kind == .text }, "delete")
+var edTraced = CADDrawing(name: "T", source: .image, layers: edDrawing.layers, entities: [
+    .line(Vec2(0, 0), Vec2(50, 0.5), layer: "L"), .line(Vec2(51, 0.6), Vec2(100, 0.4), layer: "L")])
+let edClean = DrawingEdit.cleanUp([], tolerance: 2, in: &edTraced)
+check(edClean.before == 2 && edTraced.entities.count == 1, "pieces of one line become one")
+let edLine = edTraced.entities[0].vertices
+check(close(edLine[0].y, edLine[1].y) && close(abs(edLine[1].x - edLine[0].x), 100), "and it is level")
+var edCorner = CADDrawing(name: "K", source: .image, layers: edDrawing.layers, entities: [
+    .line(Vec2(0, 0), Vec2(9, 0), layer: "L"), .line(Vec2(10, 1), Vec2(10, 8), layer: "L")])
+check(DrawingEdit.corner(0, 1, in: &edCorner), "corner")
+let edA = edCorner.entities[0].vertices
+let edB = edCorner.entities[1].vertices
+check(close(edA[0].x, 0) && close(edA[1].x, 10) && close(edA[1].y, 0) && close(edB[0].x, 10) && close(edB[0].y, 0) && close(edB[1].y, 8),
+      "lines meet at the corner")
+check(DrawingEdit.ortho(Vec2(5, 1), from: Vec2(0, 0)) == Vec2(5, 0) && DrawingEdit.ortho(Vec2(1, 5), from: Vec2(0, 0)) == Vec2(0, 5), "ortho")
+let edPoint = DrawingEdit.point(from: Vec2(1, 1), length: 2, degrees: 90)
+check(close(edPoint.x, 1) && close(edPoint.y, 3), "length and angle")
+check(CADDrawing.aci(nearest: DrawingColor(0.9, 0.1, 0.1)) == 1 && CADDrawing.aci(nearest: DrawingColor(0, 0, 0)) == 7
+      && CADDrawing.aci(nearest: DrawingColor(0.1, 0.3, 0.9)) == 5, "PDF colours become AutoCAD colours")
+check(DrawingEdit.snapPoints(edDrawing).contains(Vec2(5, 0)), "middles snap")
+print("PASS drawing editor")
 print("ALL PASS")

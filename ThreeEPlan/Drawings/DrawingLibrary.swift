@@ -140,7 +140,8 @@ enum DrawingExport {
             try DrawingDXF.data(drawing, stamp: stamp).write(to: url, options: .atomic)
         case .pdf:
             url = dir.appendingPathComponent(stamp.fileName("pdf"))
-            try pdf(drawing, stamp: stamp).write(to: url, options: .atomic)
+            // Layered, like the DXF: each drawing layer can be shown or hidden in the PDF reader
+            try LayeredPDF.data(drawing, stamp: stamp).write(to: url, options: .atomic)
         case .png:
             url = dir.appendingPathComponent(stamp.fileName("png"))
             guard let data = ExportDocuments.pngData(image(drawing, stamp: stamp, underlay: underlay), stamp: stamp) else {
