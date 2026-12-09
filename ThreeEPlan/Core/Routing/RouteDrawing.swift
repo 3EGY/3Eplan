@@ -18,11 +18,17 @@ enum RouteDrawing {
             var offsets: [Vec2] = []
             var previous = 0
             for (a, b) in zip(path, path.dropFirst()) {
-                let used = Set(taken.filter { overlap($0.a, $0.b, a, b) }.map(\.lane))
-                let lane = !used.contains(previous) ? previous : (0...).first { !used.contains($0) }!
+                let used: Set<Int> = Set(taken.filter { overlap($0.a, $0.b, a, b) }.map { $0.lane })
+                var lane: Int = previous
+                if used.contains(lane) {
+                    lane = 0
+                    while used.contains(lane) { lane += 1 }
+                }
                 taken.append(Taken(a: a, b: b, lane: lane))
                 previous = lane
-                offsets.append(side(a, b) * (laneOffset(lane) * gap))
+                let normal: Vec2 = side(a, b)
+                let shift: Double = laneOffset(lane) * gap
+                offsets.append(normal * shift)
             }
             result[route.id] = offsetPath(path, offsets)
         }
