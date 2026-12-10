@@ -216,15 +216,18 @@ extension Bridge {
             return try json(Session.design.items.map { symbol($0, q) })
         }
         // Every run as drawn on plans: lanes side by side, wire slashes, risers
-        t["runs.drawing"] = { _ in
+        t["runs.drawing"] = { data in
+            let perMetre = max(try decode(SymbolsIn.self, data).scale, 1)
             let runs = Session.design.routes.filter { $0.layer.isRoutable }
-            let lanes = RouteDrawing.lanes(runs, in: Session.design)
+            // Kept readable when zoomed out, as in the app
+            let lanes = RouteDrawing.lanes(runs, in: Session.design, gap: max(RouteDrawing.laneGap, 5 / perMetre))
+            let enlarge = max(1, (7 / perMetre) / 0.07)
             var out: [RunOut] = []
             for route in runs {
                 guard let path = lanes[route.id] else { continue }
                 let color = Model3D.color(route.layer) ?? Model3D.color(.electrical)
                 out.append(RunOut(id: route.id, layer: route.layer.rawValue, color: color.hex,
-                                  shapes: shapesJSON(RouteDrawing.shapes(route, path: path, in: Session.design))))
+                                  shapes: shapesJSON(RouteDrawing.shapes(route, path: path, in: Session.design, scale: enlarge))))
             }
             return try json(out)
         }

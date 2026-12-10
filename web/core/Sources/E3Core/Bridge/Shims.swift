@@ -98,13 +98,13 @@ extension String {
 // MARK: - String(format:)
 
 extension String {
-    init(format: String, _ arguments: CVarArg...) { self = TextFormat.apply(format, arguments) }
-    init(format: String, locale: Locale?, _ arguments: CVarArg...) { self = TextFormat.apply(format, arguments) }
+    init(format: String, _ arguments: Any...) { self = TextFormat.apply(format, arguments) }
+    init(format: String, locale: Locale?, _ arguments: Any...) { self = TextFormat.apply(format, arguments) }
 }
 
 /// The printf patterns the core uses: %@ %d %i %u %x %X %f %g with width, zero padding and precision
 enum TextFormat {
-    static func apply(_ format: String, _ arguments: [CVarArg]) -> String {
+    static func apply(_ format: String, _ arguments: [Any]) -> String {
         var out = ""
         var next = 0
         let chars = Array(format)
