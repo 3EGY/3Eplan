@@ -39,6 +39,10 @@ enum PlanHit {
     case floor(Vec2)
     case opening(String)
     case wall(String, Vec2)
+    /// A stair, a trade element or run, or a scanned object
+    case element(SurveyPick)
+    case note(String)
+    case photo(String)
     case nothing
 }
 
@@ -57,13 +61,20 @@ enum FloorPlanRenderer {
 
     /// In-app plan: rendered at the view's size to fill the screen
     static func screenImage(_ plan: FloorPlanData, size: CGSize, scale: CGFloat, highlightRoomId: String?,
-                            selectedOpeningId: String?, selectedWallId: String?, selectedColumnId: String? = nil) -> UIImage {
+                            selectedOpeningId: String?, selectedWallId: String?, selectedColumnId: String? = nil,
+                            show: PlanShow = PlanShow()) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
         format.scale = scale
         format.opaque = true
         return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
-            draw(plan, in: ctx.cgContext, layout: screenLayout(plan, size: size), highlightRoomId: highlightRoomId,
-                 selectedOpeningId: selectedOpeningId, selectedWallId: selectedWallId, selectedColumnId: selectedColumnId)
+            let layout = screenLayout(plan, size: size)
+            draw(plan, in: ctx.cgContext, layout: layout, highlightRoomId: highlightRoomId,
+                 selectedOpeningId: selectedOpeningId, selectedWallId: selectedWallId, selectedColumnId: selectedColumnId, show: show)
+            if let design = show.design {
+                TradeDrawing.overlay(design, plan: plan, layout: layout, ctx: ctx.cgContext, focus: nil,
+                                     layers: Set(SystemLayer.allCases), selectedId: show.picked?.itemId ?? show.picked?.routeId,
+                                     hidden: show.hidden)
+            }
         }
     }
 
@@ -78,22 +89,26 @@ enum FloorPlanRenderer {
         return [c.center - u * hw - v * hd, c.center + u * hw - v * hd, c.center + u * hw + v * hd, c.center - u * hw + v * hd]
     }
 
-    /// Hit testing: columns first, then openings, then walls
-    static func hitTest(_ plan: FloorPlanData, layout: PlanLayout, at point: CGPoint) -> PlanHit {
+    /// Hit testing: trade elements and notes (when `show.elements`), columns, openings, stairs and furniture, then walls
+    static func hitTest(_ plan: FloorPlanData, layout: PlanLayout, at point: CGPoint, show: PlanShow = PlanShow(),
+                        zoom: CGFloat = 1) -> PlanHit {
         let p = layout.planPoint(point)
-        let tolerance = max(24 / layout.s, 0.12)
-        if let c = plan.columns.first(where: { Geo.pointInPolygon(p, corners(of: $0, grow: tolerance / 2)) }) {
+        let tolerance = Double(max(24 / (layout.s * max(zoom, 1)), 0.12))
+        if show.elements, let hit = markHit(plan, show: show, at: p, tolerance: tolerance * 0.7) { return hit }
+        if show.shows(PlanLayers.column),
+           let c = plan.columns.first(where: { Geo.pointInPolygon(p, corners(of: $0, grow: tolerance / 2)) }) {
             return .column(c.id)
         }
         var best: (Double, PlanHit) = (.infinity, .nothing)
-        for o in plan.openings {
+        for o in plan.openings where show.shows(layer(of: o)) {
             guard let (a, b) = plan.segment(of: o), let w = plan.wall(o.wallId) else { continue }
             let shift = w.outward * (w.thickness / 2)
             let d = Geo.distance(p, segment: a + shift, b + shift)
             if d < tolerance + w.thickness, d < best.0 { best = (d, .opening(o.id)) }
         }
         if case .opening = best.1 { return best.1 }
-        for w in plan.walls {
+        if show.elements, let hit = areaHit(plan, show: show, at: p) { return hit }
+        for w in plan.walls where show.shows(PlanLayers.wall) {
             let shift = w.outward * (w.thickness / 2)
             let d = Geo.distance(p, segment: w.start + shift, w.end + shift)
             if d < tolerance + w.thickness / 2, d < best.0 {
@@ -101,8 +116,126 @@ enum FloorPlanRenderer {
                 best = (d, .wall(w.id, w.start + w.direction * t))
             }
         }
+        if show.elements, let (id, d) = nearestRoute(show, at: p), d <= tolerance * 0.5, d < best.0 { return .element(.route(id)) }
         if case .nothing = best.1 { return .floor(p) }
         return best.1
+    }
+
+    private static func layer(of o: FloorPlanData.Opening) -> String {
+        switch o.kind {
+        case .door: return PlanLayers.door
+        case .window: return PlanLayers.window
+        case .opening: return PlanLayers.opening
+        }
+    }
+
+    /// Small things: elements on walls and ceilings, notes, photo positions
+    private static func markHit(_ plan: FloorPlanData, show: PlanShow, at p: Vec2, tolerance: Double) -> PlanHit? {
+        var best: (Double, PlanHit)?
+        func offer(_ at: Vec2, _ hit: PlanHit) {
+            let d = (at - p).length
+            if d <= tolerance, d < best?.0 ?? .infinity { best = (d, hit) }
+        }
+        for item in show.design?.items ?? [] where item.catalog.mount != .floor && show.shows(PlanLayers.itemLayerId(item)) {
+            offer(item.position.xy, .element(.item(item.id)))
+        }
+        if show.shows(PlanLayers.note) {
+            for a in plan.annotations { offer(a.position.xy, .note(a.id)) }
+        }
+        if show.shows(PlanLayers.photo) {
+            for photo in plan.sitePhotos { offer(photo.cameraPosition.xy, .photo(photo.id)) }
+        }
+        return best?.1
+    }
+
+    /// Things with an area: floor elements, stairs, scanned objects
+    private static func areaHit(_ plan: FloorPlanData, show: PlanShow, at p: Vec2) -> PlanHit? {
+        for item in show.design?.items.reversed() ?? [] where item.catalog.mount == .floor && show.shows(PlanLayers.itemLayerId(item)) {
+            let size = item.resolvedSize
+            if Geo.pointInPolygon(p, rectangle(item.position.xy, size.x, size.y, yaw: item.rotation * .pi / 180)) {
+                return .element(.item(item.id))
+            }
+        }
+        if show.shows(PlanLayers.stair), let s = plan.stairs.last(where: { $0.contains(p) }) { return .element(.stair(s.id)) }
+        if show.shows(PlanLayers.object),
+           let f = plan.fixtures.last(where: { Geo.pointInPolygon(p, rectangle($0.center.xy, $0.size.x, $0.size.y, yaw: $0.yaw)) }) {
+            return .element(.object(f.id))
+        }
+        return nil
+    }
+
+    private static func nearestRoute(_ show: PlanShow, at p: Vec2) -> (UUID, Double)? {
+        guard let design = show.design else { return nil }
+        var best: (UUID, Double)?
+        for r in design.routes where show.shows(PlanLayers.routeLayerId(r.layer)) {
+            let path = r.horizontalPath(in: design)
+            for (a, b) in zip(path, path.dropFirst()) {
+                let d = Geo.distance(p, segment: a, b)
+                if d < best?.1 ?? .infinity { best = (r.id, d) }
+            }
+        }
+        return best
+    }
+
+    /// Corners of a turned rectangle on the plan
+    private static func rectangle(_ c: Vec2, _ width: Double, _ depth: Double, yaw: Double) -> [Vec2] {
+        let u = Vec2(cos(yaw), sin(yaw)) * (width / 2)
+        let v = Vec2(-sin(yaw), cos(yaw)) * (depth / 2)
+        return [c - u - v, c + u - v, c + u + v, c - u + v]
+    }
+
+    /// Stairs: their steps, the walking line and the arrow that points up
+    private static func drawStairs(_ plan: FloorPlanData, layout: PlanLayout, show: PlanShow, ctx: CGContext) {
+        let k = layout.k
+        for stair in plan.stairs {
+            let selected = show.picked == .stair(stair.id)
+            let color = selected ? UIColor.systemOrange : UIColor(red: 0.48, green: 0.30, blue: 0.12, alpha: 1)
+            for step in stair.stepList {
+                let path = CGMutablePath()
+                path.addLines(between: step.polygon.map { layout.pt($0) })
+                path.closeSubpath()
+                ctx.addPath(path)
+                ctx.setFillColor((selected ? UIColor.systemOrange.withAlphaComponent(0.15) : UIColor(white: 1, alpha: 0.75)).cgColor)
+                ctx.fillPath()
+            }
+            // The word stays readable on a small screen
+            let height = min(max(0.14, Double(9 * k / layout.s)), stair.width * 0.35)
+            PlanSymbols.render(stair.planShapes(textHeight: height), color: color, width: (selected ? 1.8 : 1) * k, ctx: ctx,
+                               map: { layout.pt($0) }, pointsPerMetre: layout.s)
+        }
+    }
+
+    /// Scanned objects and where the site photos were taken (in the app only)
+    private static func drawObjects(_ plan: FloorPlanData, layout: PlanLayout, show: PlanShow, ctx: CGContext) {
+        let k = layout.k
+        if show.shows(PlanLayers.object) {
+            for f in plan.fixtures {
+                let selected = show.picked == .object(f.id)
+                let path = CGMutablePath()
+                path.addLines(between: rectangle(f.center.xy, f.size.x, f.size.y, yaw: f.yaw).map { layout.pt($0) })
+                path.closeSubpath()
+                ctx.addPath(path)
+                ctx.setFillColor(UIColor(white: selected ? 0.85 : 0.93, alpha: 0.8).cgColor)
+                ctx.setStrokeColor((selected ? UIColor.systemOrange : UIColor(white: 0.55, alpha: 1)).cgColor)
+                ctx.setLineWidth((selected ? 2 : 1) * k)
+                ctx.drawPath(using: .fillStroke)
+                text(f.name, at: layout.pt(f.center.xy), font: .systemFont(ofSize: 9 * k), color: selected ? .systemOrange : .darkGray, ctx: ctx)
+            }
+        }
+        guard show.shows(PlanLayers.photo) else { return }
+        for photo in plan.sitePhotos {
+            let a = layout.pt(photo.cameraPosition.xy)
+            let d = photo.cameraDirection.xy.normalized
+            let b = layout.pt(photo.cameraPosition.xy + d * 0.45)
+            ctx.setStrokeColor(UIColor.systemPurple.cgColor)
+            ctx.setFillColor(UIColor.systemPurple.cgColor)
+            ctx.setLineWidth(1.6 * k)
+            ctx.move(to: a)
+            ctx.addLine(to: b)
+            ctx.strokePath()
+            let r = 4.5 * k
+            ctx.fillEllipse(in: CGRect(x: a.x - r, y: a.y - r, width: 2 * r, height: 2 * r))
+        }
     }
 
     /// A3 landscape
@@ -122,7 +255,8 @@ enum FloorPlanRenderer {
     }
 
     static func draw(_ plan: FloorPlanData, in ctx: CGContext, layout: PlanLayout, highlightRoomId: String?,
-                     selectedOpeningId: String? = nil, selectedWallId: String? = nil, selectedColumnId: String? = nil) {
+                     selectedOpeningId: String? = nil, selectedWallId: String? = nil, selectedColumnId: String? = nil,
+                     show: PlanShow = PlanShow()) {
         let rect = layout.rect
         UIColor.white.setFill()
         ctx.fill(rect)
@@ -145,7 +279,7 @@ enum FloorPlanRenderer {
              font: .systemFont(ofSize: 13 * k), color: .darkGray, align: titleAlign, ctx: ctx)
 
         // Room fill
-        for room in plan.rooms where room.floorPolygon.count >= 3 {
+        for room in plan.rooms where room.floorPolygon.count >= 3 && show.shows(PlanLayers.floor) {
             let path = CGMutablePath()
             path.addLines(between: room.floorPolygon.map(pt))
             path.closeSubpath()
@@ -155,9 +289,12 @@ enum FloorPlanRenderer {
             ctx.fillPath()
         }
 
+        if show.elements { drawObjects(plan, layout: layout, show: show, ctx: ctx) }
+        if show.shows(PlanLayers.stair) { drawStairs(plan, layout: layout, show: show, ctx: ctx) }
+
         // Walls
         let wallColor = UIColor(white: 0.15, alpha: 1).cgColor
-        for w in plan.walls {
+        for w in plan.walls where show.shows(PlanLayers.wall) {
             let off = w.outward * (w.thickness / 2)
             ctx.setStrokeColor(w.id == selectedWallId ? selectColor.cgColor : wallColor)
             ctx.setLineWidth(max(w.thickness * s, 3 * k))
@@ -168,7 +305,7 @@ enum FloorPlanRenderer {
         }
 
         // Columns: solid dark (manually added), or hatching over the outline formed by the walls (detected)
-        for c in plan.columns {
+        for c in plan.columns where show.shows(PlanLayers.column) {
             let selected = c.id == selectedColumnId
             let pts = corners(of: c).map(pt)
             let path = CGMutablePath()
@@ -210,7 +347,7 @@ enum FloorPlanRenderer {
         }
 
         // Doors and windows: drawn by style
-        for o in plan.openings {
+        for o in plan.openings where show.shows(layer(of: o)) {
             guard let w = plan.wall(o.wallId), let (p0, p1) = plan.segment(of: o) else { continue }
             let t = w.thickness
             let off = w.outward * (t / 2)
@@ -315,7 +452,7 @@ enum FloorPlanRenderer {
 
         // Wall length dimension lines (on the outside of the wall)
         let dimColor = UIColor(red: 0.1, green: 0.35, blue: 0.75, alpha: 1)
-        for w in plan.walls {
+        for w in plan.walls where show.shows(PlanLayers.dimension) {
             let o = CGPoint(x: w.outward.x, y: -w.outward.y)
             let gap = max(w.thickness * s, 3 * k) + 16 * k
             let a = pt(w.start), c = pt(w.end)
@@ -352,7 +489,7 @@ enum FloorPlanRenderer {
         }
 
         // Room name + area
-        for room in plan.rooms where room.floorPolygon.count >= 3 {
+        for room in plan.rooms where room.floorPolygon.count >= 3 && show.shows(PlanLayers.roomText) {
             let c = pt(Geo.centroid(room.floorPolygon))
             text(room.name, at: CGPoint(x: c.x, y: c.y - 9 * k), font: .systemFont(ofSize: 16 * k, weight: .semibold), color: .black, ctx: ctx)
             text(String(localized: "\(Fmt.area(room.area)) m² · Height \(Fmt.mm(room.height))"), at: CGPoint(x: c.x, y: c.y + 11 * k),
@@ -360,7 +497,7 @@ enum FloorPlanRenderer {
         }
 
         // Annotations
-        for ann in plan.annotations {
+        for ann in plan.annotations where show.shows(PlanLayers.note) {
             switch ann.kind {
             case .note:
                 let p = pt(ann.position.xy)

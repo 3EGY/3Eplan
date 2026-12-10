@@ -321,64 +321,30 @@ struct DrawingScreen: View {
             }
     }
 
+    @ViewBuilder
     private var layersSheet: some View {
-        NavigationStack {
-            List {
+        if let drawing {
+            DrawingLayersSheet(drawing: drawing, change: { edit in changeLayers(edit) }) {
                 if underlay != nil {
                     Section {
                         Toggle(tr("Picture under the lines", "الصورة تحت الخطوط"), isOn: $showUnderlay)
+                    } footer: {
+                        Text(tr("Hidden layers are left out of measuring and of the PDF and image exports.",
+                                "الطبقات المخفية لا تُستخدم في القياس ولا تظهر في تصدير PDF والصورة."))
                     }
-                }
-                Section {
-                    if let drawing {
-                        ForEach(drawing.layers) { layer in
-                            Toggle(isOn: layerBinding(layer.id)) {
-                                HStack(spacing: 10) {
-                                    Circle().fill(layerColor(layer)).frame(width: 14, height: 14)
-                                    Text(layer.id).lineLimit(1)
-                                }
-                            }
-                        }
-                    }
-                } header: {
-                    Text(tr("Layers", "الطبقات"))
-                } footer: {
-                    Text(tr("Hidden layers are left out of measuring and of the PDF and image exports.",
-                            "الطبقات المخفية لا تُستخدم في القياس ولا تظهر في تصدير PDF والصورة."))
-                }
-            }
-            .navigationTitle(tr("Layers", "الطبقات"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button(tr("Show all", "إظهار الكل")) { setAllLayers(true) }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(tr("Done", "تم")) { showLayers = false }
                 }
             }
         }
-        .presentationDetents([.medium, .large])
     }
 
-    private func layerColor(_ layer: CADDrawing.Layer) -> Color {
-        let c = CADDrawing.color(aci: layer.aci)
-        return Color(red: c.r, green: c.g, blue: c.b)
-    }
-
-    private func layerBinding(_ id: String) -> Binding<Bool> {
-        Binding(get: { drawing?.layer(id)?.visible ?? true }, set: { visible in
-            guard var d = drawing, let i = d.layers.firstIndex(where: { $0.id == id }) else { return }
-            d.layers[i].visible = visible
-            persist(d)
-            snapPoints = d.snapPoints()
-        })
-    }
-
-    private func setAllLayers(_ visible: Bool) {
-        guard var d = drawing else { return }
-        for i in d.layers.indices { d.layers[i].visible = visible }
+    private func changeLayers(_ change: (inout CADDrawing) -> Void) {
+        guard let before = drawing else { return }
+        var d = before
+        change(&d)
+        guard d != before else { return }
         persist(d)
+        let moved = d.layers.map(\.id) != before.layers.map(\.id) || d.entities != before.entities
+        if moved { paths = DrawingPaths.build(d) }
         snapPoints = d.snapPoints()
     }
 

@@ -6,6 +6,8 @@ enum ViewerHit {
     case annotation(id: String)
     case photo(id: String)
     case column(id: String, point: Vec3)
+    /// A door or window, a stair, a trade element or run, a scanned object, or a room's floor
+    case element(SurveyPick, point: Vec3)
     case surface(point: Vec3)
     case nothing
 }
@@ -130,7 +132,12 @@ struct ModelViewer: UIViewRepresentable {
                     case "ann": onTap(.annotation(id: id))
                     case "photo": onTap(.photo(id: id))
                     case "column": onTap(.column(id: id, point: point))
-                    default: onTap(.surface(point: point))
+                    default:
+                        if let pick = SurveyPick(node: String(kind), id: id) {
+                            onTap(.element(pick, point: point))
+                        } else {
+                            onTap(.surface(point: point))
+                        }
                     }
                     return
                 }

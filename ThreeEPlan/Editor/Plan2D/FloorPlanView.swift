@@ -23,6 +23,8 @@ struct FloorPlanView: View {
     var onDrag: ((_ start: Vec2, _ current: Vec2, _ ended: Bool) -> Void)? = nil
     /// While set, taps report the plan point itself instead of what was hit
     var onTapPoint: ((Vec2) -> Void)? = nil
+    /// Layers left out, trade elements over the plan, and whether every element can be tapped
+    var show = PlanShow()
 
     private struct RenderKey: Equatable {
         var plan: FloorPlanData
@@ -30,6 +32,7 @@ struct FloorPlanView: View {
         var opening: String?
         var wall: String?
         var column: String?
+        var show: PlanShow
         var size: CGSize
     }
 
@@ -60,7 +63,7 @@ struct FloorPlanView: View {
                     if let onTapPoint {
                         onTapPoint(layout.planPoint(point))
                     } else {
-                        onTap(FloorPlanRenderer.hitTest(plan, layout: layout, at: point))
+                        onTap(FloorPlanRenderer.hitTest(plan, layout: layout, at: point, show: show, zoom: scale))
                     }
                 }
                 .gesture(dragGesture(layout: layout, scale: scale), including: onDrag == nil ? .subviews : .all)
@@ -72,13 +75,13 @@ struct FloorPlanView: View {
                     .onEnded { zoom = min(max(zoom * $0, 1), 4) }
             )
             .task(id: RenderKey(plan: plan, highlight: highlightRoomId, opening: selectedOpeningId,
-                                wall: selectedWallId, column: selectedColumnId, size: geo.size)) {
+                                wall: selectedWallId, column: selectedColumnId, show: show, size: geo.size)) {
                 guard geo.size.width > 0, geo.size.height > 0 else { return }
                 // Render at the maximum zoom level so it stays sharp when zoomed in
                 image = FloorPlanRenderer.screenImage(plan, size: geo.size, scale: displayScale * 2,
                                                       highlightRoomId: highlightRoomId,
                                                       selectedOpeningId: selectedOpeningId, selectedWallId: selectedWallId,
-                                                      selectedColumnId: selectedColumnId)
+                                                      selectedColumnId: selectedColumnId, show: show)
             }
         }
         .background(Color.white)

@@ -598,6 +598,46 @@ final class DrawingEditor: ObservableObject {
         commit { d in
             if let i = d.layers.firstIndex(where: { $0.id == id }) { d.layers[i].visible = visible }
         }
-        selection = selection.filter { drawing.entities.indices.contains($0) && drawing.layer(drawing.entities[$0].layer)?.visible == true }
+        dropHidden()
+    }
+
+    /// One change from the layers list: what is no longer on the screen is let go of
+    func changeLayers(_ change: (inout CADDrawing) -> Void) {
+        let before = drawing.entities.count
+        commit(change)
+        if drawing.entities.count != before { selection = [] }
+        if drawing.layer(currentLayer) == nil {
+            let firstVisible = drawing.layers.first { $0.visible }?.id
+            currentLayer = firstVisible ?? drawing.layers.first?.id ?? "0"
+        }
+        dropHidden()
+    }
+
+    private func dropHidden() {
+        let visible = drawing.visibleLayerIds
+        selection = selection.filter { drawing.entities.indices.contains($0) && visible.contains(drawing.entities[$0].layer) }
+    }
+
+    /// Everything on one layer, shown if it was hidden
+    func selectLayer(_ id: String) {
+        if drawing.layer(id)?.visible == false { setLayerVisible(id, true) }
+        tool = .select
+        selection = Set(drawing.entities.indices.filter { drawing.entities[$0].layer == id })
+    }
+
+    // MARK: - Details and stairs
+
+    /// Everything known about what is selected
+    var details: [DetailRow] { DrawingEdit.details(selection, in: drawing) }
+
+    /// The selected lines become a stair of the 3D model
+    func makeStairs() {
+        let chosen = selection
+        var made = 0
+        commit { d in made = DrawingEdit.makeStairs(chosen, in: &d) }
+        message = made > 0
+            ? tr("Stairs made. Open “3D” to see them and to choose which way is up.", "تم إنشاء الدرج. افتح «3D» لرؤيته وتحديد جهة الصعود.")
+            : tr("No stair can be made of these lines. Select its steps, or the rectangle around it.",
+                 "لا يمكن تكوين درج من هذه الخطوط. حدِّد درجاته أو المستطيل المحيط به.")
     }
 }

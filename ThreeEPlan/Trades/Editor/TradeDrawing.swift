@@ -3,7 +3,7 @@ import UIKit
 /// Draws the elements and routes of all trades on top of the dimensioned plan.
 enum TradeDrawing {
     static func overlay(_ design: TradeDesign, plan: FloorPlanData?, layout: PlanLayout, ctx: CGContext, focus: Trade?, layers: Set<SystemLayer>,
-                        selectedId: UUID? = nil, draft: [Vec2] = [], draftLayer: SystemLayer = .power) {
+                        selectedId: UUID? = nil, draft: [Vec2] = [], draftLayer: SystemLayer = .power, hidden: Set<String> = []) {
         let k = max(0.8, layout.k)
         ctx.saveGState()
         defer { ctx.restoreGState() }
@@ -23,7 +23,7 @@ enum TradeDrawing {
 
         // Runs as on the drawings: side by side where they share a stretch, dashed under the floor, a slash per wire,
         // the code, conduit and wires beside them; kept readable when zoomed out
-        let shown = design.routes.filter { layers.contains($0.layer) }
+        let shown = design.routes.filter { layers.contains($0.layer) && !hidden.contains(PlanLayers.routeLayerId($0.layer)) }
         let perMetre = max(layout.s, 1)
         let lanes = RouteDrawing.lanes(shown, in: design, gap: max(RouteDrawing.laneGap, Double(5 * k / perMetre)))
         let enlarge = max(1, Double(7 * k / perMetre) / 0.07)
@@ -47,6 +47,7 @@ enum TradeDrawing {
         // Floor elements first so that wall and ceiling symbols stay on top
         let sorted = design.items.sorted { ($0.catalog.mount == .floor ? 0 : 1) < ($1.catalog.mount == .floor ? 0 : 1) }
         for item in sorted where item.layer == .none || layers.contains(item.layer) {
+            if !hidden.isEmpty, hidden.contains(PlanLayers.itemLayerId(item)) { continue }
             let emphasized = focus == nil || item.trade == focus
             PlanSymbols.draw(item, plan: plan, layout: layout, ctx: ctx, scale: k, emphasized: emphasized, selected: item.id == selectedId)
             if emphasized, item.catalog.mount != .floor {

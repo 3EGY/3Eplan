@@ -9,7 +9,7 @@ struct Drawing3DScreen: View {
 
     @Environment(\.dismiss) private var dismiss
     @State private var drawing: CADDrawing
-    private let original: [String: Layer3D]?
+    private let original: CADDrawing
     @State private var model: Model3D
     @State private var revision = 0
     @State private var framing = 0
@@ -17,6 +17,8 @@ struct Drawing3DScreen: View {
     @State private var rebuild: Task<Void, Never>?
     @State private var editingLayer: String?
     @State private var showLayers = false
+    @State private var showStairs = false
+    @State private var editingStair: Stair?
     @State private var exporting = false
     @State private var shared: SharedFiles?
     @State private var message: String?
@@ -24,7 +26,7 @@ struct Drawing3DScreen: View {
     init(drawing: CADDrawing, onSave: @escaping (CADDrawing) -> Void) {
         self.onSave = onSave
         _drawing = State(initialValue: drawing)
-        original = drawing.layers3D
+        original = drawing
         _model = State(initialValue: Model3D(name: drawing.name))
     }
 
@@ -53,12 +55,13 @@ struct Drawing3DScreen: View {
             .toolbar { toolbar }
             .sheet(item: Binding(get: { editingLayer.map(LayerRef.init) }, set: { editingLayer = $0?.id })) { ref in
                 if let layer = drawing.layer(ref.id) {
-                    Layer3DForm(layer: layer, settings: binding(layer.id)) { editingLayer = nil }
+                    Layer3DForm(layer: layer, wallLayers: Drawing3D.wallLayers(drawing), settings: binding(layer.id)) { editingLayer = nil }
                         .presentationDetents([.medium, .large])
                         .presentationBackgroundInteraction(.enabled(upThrough: .medium))
                 }
             }
             .sheet(isPresented: $showLayers) { allLayers }
+            .background(stairsLayer)
             .sheet(item: $shared) { files in ShareSheet(items: files.urls) }
             .alert(tr("3D", "3D"), isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
                 Button(tr("OK", "حسنًا")) {}
@@ -100,12 +103,125 @@ struct Drawing3DScreen: View {
     private func tapped(_ index: Int?) {
         guard let index, model.parts.indices.contains(index) else { return }
         let part = model.parts[index]
-        if drawing.layer(part.name) != nil { editingLayer = part.name }
+        if part.info.contains(where: { $0.0 == "type" && $0.1 == "stairs" }), let id = part.info.first(where: { $0.0 == "id" })?.1 {
+            editStair(id)
+        } else if drawing.layer(part.name) != nil {
+            editingLayer = part.name
+        }
     }
 
     private func close() {
-        if drawing.layers3D != original { onSave(drawing) }
+        if drawing.layers3D != original.layers3D || drawing.stairs != original.stairs { onSave(drawing) }
         dismiss()
+    }
+
+    // MARK: - Stairs
+
+    /// The drawing's stairs: the ones kept with it, or the ones found in its lines
+    private var stairs: [Stair] { drawing.stairs ?? Drawing3D.findStairs(drawing) }
+
+    private var metresPerUnit: Double { Drawing3D.scale(drawing).metresPerUnit }
+
+    private func editStair(_ id: String) {
+        guard let s = stairs.first(where: { $0.id == id }) else { return }
+        editingStair = s.scaled(metresPerUnit)
+    }
+
+    private func change(_ edit: (inout [Stair]) -> Void) {
+        var all = stairs
+        edit(&all)
+        drawing.stairs = all
+        build(now: true)
+    }
+
+    /// `changed` is in metres, the drawing's stairs in its own units
+    private func save(_ changed: Stair) {
+        let unscaled = changed.unscaled(metresPerUnit)
+        change { all in
+            if let i = all.firstIndex(where: { $0.id == changed.id }) { all[i] = unscaled } else { all.append(unscaled) }
+        }
+    }
+
+    /// Stairs list and form, kept out of `body` so the compiler checks them separately
+    private var stairsLayer: some View {
+        Color.clear
+            .sheet(isPresented: $showStairs) { stairsSheet }
+            .sheet(item: $editingStair) { s in
+                StairEditor(stair: s, onSave: { save($0) }, onDelete: { change { $0.removeAll { $0.id == s.id } } })
+                    .presentationDetents([.medium, .large])
+            }
+    }
+
+    private var stairsSheet: some View {
+        NavigationStack {
+            List {
+                Section {
+                    let k = metresPerUnit
+                    ForEach(stairs) { s in stairRow(s, scale: k) }
+                        .onDelete { rows in change { $0.remove(atOffsets: rows) } }
+                    if stairs.isEmpty {
+                        Text(tr("No stairs were found.", "لم يُعثر على درج.")).foregroundStyle(.secondary)
+                    }
+                } footer: {
+                    Text(tr("Stairs are found in the drawing’s lines. To mark one yourself: “Edit”, select its steps or the rectangle around it, then “Make stairs”. The arrow points up.",
+                            "يُتعرف على الدرج من خطوط المخطط. لتحديده يدويًا: «تحرير» ثم حدِّد درجاته أو المستطيل المحيط به ثم «درج». السهم يشير إلى جهة الصعود."))
+                }
+                Section {
+                    Button { addStair() } label: { Label(tr("Add stairs", "إضافة درج"), systemImage: "plus") }
+                    Button {
+                        drawing.stairs = nil
+                        build(now: true)
+                    } label: {
+                        Label(tr("Find them again", "التعرف من جديد"), systemImage: "wand.and.stars")
+                    }
+                }
+            }
+            .navigationTitle(tr("Stairs", "الدرج"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button(tr("Done", "تم")) { showStairs = false } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationBackgroundInteraction(.enabled(upThrough: .medium))
+    }
+
+    private func stairRow(_ s: Stair, scale k: Double) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tr("Stairs ", "درج ") + s.id + " · " + s.shape.title).font(.subheadline.weight(.semibold))
+                Text(tr("\(s.count) steps · ", "\(s.count) درجة · ") + (s.leadsDown ? tr("goes down", "ينزل لأسفل") : tr("goes up", "يصعد لأعلى")))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 4)
+            Button { flip(s.id) } label: { Image(systemName: "arrow.up.arrow.down") }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(tr("Swap the bottom and the top", "اعكس جهة الصعود"))
+            Button {
+                showStairs = false
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { editingStair = s.scaled(k) }
+            } label: { Image(systemName: "slider.horizontal.3") }
+                .buttonStyle(.bordered)
+                .accessibilityLabel(tr("Edit", "تعديل"))
+        }
+    }
+
+    private func flip(_ id: String) {
+        change { all in
+            if let i = all.firstIndex(where: { $0.id == id }) { all[i] = all[i].flipped() }
+        }
+    }
+
+    /// A stair in the middle of the drawing, opened to set its size and place
+    private func addStair() {
+        guard let b = drawing.bounds else { return }
+        let k = metresPerUnit
+        let middle: Vec2 = (b.min + b.max) * 0.5
+        let walls = Drawing3D.wallLayers(drawing).first.map { drawing.settings3D($0).height } ?? 3
+        let made = Stair.placed(at: middle * k, yaw: Double.pi / 2, height: walls, id: Stair.newId(in: stairs.map(\.id)))
+        save(made)
+        showStairs = false
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { editingStair = made }
     }
 
     // MARK: - Bars
@@ -160,6 +276,8 @@ struct Drawing3DScreen: View {
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Button { showStairs = true } label: { Label(tr("Stairs", "الدرج"), systemImage: "figure.stairs") }
+                    .font(.caption.weight(.semibold))
                 Button(tr("All layers", "كل الطبقات")) { showLayers = true }
                     .font(.caption.weight(.semibold))
             }
@@ -267,6 +385,8 @@ struct Drawing3DScreen: View {
 /// What a layer is in 3D and its sizes, changed live under the model
 struct Layer3DForm: View {
     let layer: CADDrawing.Layer
+    /// Wall layers a window's masonry can follow
+    let wallLayers: [String]
     @Binding var settings: Layer3D
     var onDone: () -> Void
 
@@ -330,8 +450,14 @@ struct Layer3DForm: View {
                     }
                 }
 
+                if settings.role == .windows { masonrySection }
+
                 if settings.role != .hidden {
                     Section {
+                        VStack(alignment: .leading, spacing: 4) {
+                            LabeledContent(tr("Transparency", "الشفافية"), value: "\(Int(((1 - settings.shownOpacity) * 100).rounded()))%")
+                            Slider(value: transparency, in: 0...0.95)
+                        }
                         ColorPicker(tr("Colour", "اللون"), selection: colour, supportsOpacity: false)
                         if settings.color != nil {
                             Button(tr("Usual colour", "اللون المعتاد")) { settings.color = nil }
@@ -346,6 +472,45 @@ struct Layer3DForm: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(tr("Usual sizes", "الأبعاد المعتادة")) { settings = Layer3D.standard(settings.role) }
                 }
+            }
+        }
+    }
+
+    private var transparency: Binding<Double> {
+        Binding(get: { 1 - settings.shownOpacity }, set: { settings.opacity = 1 - $0 })
+    }
+
+    /// What closes the wall above and below the windows, and which walls it follows
+    private var masonrySection: some View {
+        Section {
+            fillPicker(tr("Above the windows", "فوق الشبابيك"), Binding(get: { settings.fillAbove }, set: { settings.above = $0 }))
+            if settings.fillAbove == .wall { wallPicker(Binding(get: { settings.aboveLayer ?? "" }, set: { settings.aboveLayer = $0.isEmpty ? nil : $0 })) }
+            fillPicker(tr("Below the windows", "تحت الشبابيك"), Binding(get: { settings.fillBelow }, set: { settings.below = $0 }))
+            if settings.fillBelow == .wall { wallPicker(Binding(get: { settings.belowLayer ?? "" }, set: { settings.belowLayer = $0.isEmpty ? nil : $0 })) }
+        } header: {
+            Text(tr("Masonry above and below", "المباني فوق الشبابيك وتحتها"))
+        } footer: {
+            Text(tr("Masonry takes the height and colour of the wall layer you choose.", "المباني تأخذ ارتفاع ولون طبقة الحوائط التي تختارها."))
+        }
+    }
+
+    private func fillPicker(_ title: String, _ value: Binding<OpeningFill>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            Picker(title, selection: value) {
+                ForEach(OpeningFill.allCases) { fill in Text(fill.title).tag(fill) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
+    }
+
+    @ViewBuilder
+    private func wallPicker(_ value: Binding<String>) -> some View {
+        if wallLayers.count > 1 {
+            Picker(tr("Like the walls of", "مثل حوائط الطبقة"), selection: value) {
+                Text(tr("The main walls", "الحوائط الرئيسية")).tag("")
+                ForEach(wallLayers, id: \.self) { id in Text(id).tag(id) }
             }
         }
     }

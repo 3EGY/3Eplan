@@ -4,9 +4,9 @@ import SwiftUI
 
 struct ProjectDetailView: View {
     @EnvironmentObject private var store: ProjectStore
-    @State private var project: Project
+    @State var project: Project
 
-    private enum Mode: CaseIterable {
+    enum Mode: CaseIterable {
         case model, plan
         var title: String {
             switch self {
@@ -17,24 +17,21 @@ struct ProjectDetailView: View {
     }
     private enum Tool { case inspect, measure, note }
 
-    @State private var mode: Mode = .model
+    @State var mode: Mode = .model
     @State private var tool: Tool = .inspect
-    @State private var showCeiling = false
-    @State private var showDimensions = true
-    @State private var showPhotos = false
     @State private var showGallery = false
-    @State private var viewingPhoto: FloorPlanData.SitePhoto?
-    @State private var selectedRoomId: String?
-    @State private var selectedWallId: String?
+    @State var viewingPhoto: FloorPlanData.SitePhoto?
+    @State var selectedRoomId: String?
+    @State var selectedWallId: String?
     /// Where the wall was tapped; used as the initial position when adding a door or window
     @State private var selectedWallPoint: Vec2?
-    @State private var editingOpening: FloorPlanData.Opening?
-    @State private var editingColumn: FloorPlanData.Column?
-    @State private var addingColumn = false
+    @State var editingOpening: FloorPlanData.Opening?
+    @State var editingColumn: FloorPlanData.Column?
+    @State var addingColumn = false
     @State private var cleanupMessage: String?
     @State private var confirmRestore = false
     @State private var measureStart: Vec3?
-    @State private var editingAnnotation: FloorPlanData.Annotation?
+    @State var editingAnnotation: FloorPlanData.Annotation?
     @State private var showExport = false
     @State private var editingTrade: Trade?
     @State private var showTakeoff = false
@@ -45,14 +42,26 @@ struct ProjectDetailView: View {
     @State private var choosingCameraTarget = false
     @State private var cameraTarget = PlacementTarget.anywhere
     @State private var cameraTrade: Trade?
-    @State private var showItems = true
-    @EnvironmentObject private var settingsStore: SettingsStore
+    @EnvironmentObject var settingsStore: SettingsStore
+    // Layers, and control of every element (ProjectDetailElements.swift)
+    @State var hiddenLayers: Set<String>
+    @State var showLayers = false
+    @State var picked: SurveyPick?
+    @State var placing: SurveyPlacing?
+    @State var editingItem: PlanItem?
+    @State var editingRoute: TradeRoute?
+    @State var editingStair: Stair?
+    @State var editingObject: FloorPlanData.Fixture?
+    @State var finishRoom: FloorPlanData.Room?
+    @State var heightRoomId: String?
+    @State var heightInput = ""
+    @State var deletingRoomId: String?
     @State private var showOverview = true
 
     @State private var showMeasuredAlert = false
     @State private var measuredInput = ""
-    @State private var renamingRoomId: String?
-    @State private var renameText = ""
+    @State var renamingRoomId: String?
+    @State var renameText = ""
     @State private var showRenameProject = false
     @State private var showAddRooms = false
     @State private var pendingAddition: PendingAddition?
@@ -70,7 +79,7 @@ struct ProjectDetailView: View {
     @State private var undoStack: [PlanSnapshot] = []
     @State private var showMoveInput = false
     @State private var moveInput = ""
-    @State private var toast: ToastMessage?
+    @State var toast: ToastMessage?
     /// The open wall tool, and the plan before its first change (one Undo for the whole series of steps)
     @State private var wallTool: WallTool?
     @State private var wallSession: PlanSnapshot?
@@ -78,6 +87,7 @@ struct ProjectDetailView: View {
 
     init(project: Project) {
         _project = State(initialValue: project)
+        _hiddenLayers = State(initialValue: SurveyLayerChoice.load(project.id))
         if DemoMode.screen != nil { _showOverview = State(initialValue: false) }
         switch DemoMode.screen {
         case "model": _selectedRoomId = State(initialValue: project.plan.rooms.first?.id)
@@ -86,13 +96,30 @@ struct ProjectDetailView: View {
         }
     }
 
-    private var plan: FloorPlanData { project.plan }
+    var plan: FloorPlanData { project.plan }
 
     private var viewOptions: ViewOptions {
-        ViewOptions(showCeiling: showCeiling, showDimensions: showDimensions,
-                    selectedRoomId: selectedRoomId, selectedWallId: movingWallId ?? selectedWallId, pendingPoint: measureStart,
-                    showPhotos: showPhotos, selectedColumnId: editingColumn?.id,
-                    items: showItems ? project.design.items : [], routes: showItems ? project.design.routes : [])
+        var options = ViewOptions(showCeiling: !hiddenLayers.contains(PlanLayers.ceiling),
+                                  showDimensions: !hiddenLayers.contains(PlanLayers.dimension),
+                                  selectedRoomId: selectedRoomId, selectedWallId: movingWallId ?? selectedWallId, pendingPoint: measureStart,
+                                  showPhotos: !hiddenLayers.contains(PlanLayers.photo), selectedColumnId: editingColumn?.id,
+                                  items: project.design.items, routes: project.design.routes)
+        options.showObjects = true
+        options.hiddenLayers = hiddenLayers
+        options.picked = shownPick
+        return options
+    }
+
+    /// The element drawn as selected: the one picked, or the one whose form is open
+    private var shownPick: SurveyPick? {
+        if let o = editingOpening { return .opening(o.id) }
+        if let r = editingRoute { return .route(r.id) }
+        return picked
+    }
+
+    /// While a column is placed, only walls and floors take taps
+    private var planShow: PlanShow {
+        PlanShow(hidden: hiddenLayers, design: project.design, elements: !addingColumn, picked: shownPick)
     }
 
     var body: some View {
@@ -105,6 +132,7 @@ struct ProjectDetailView: View {
         }
         .background(addRoomsLayer)
         .background(wallLayer)
+        .background(elementsLayer)
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -186,7 +214,7 @@ struct ProjectDetailView: View {
         }
         .sheet(item: $editingOpening) { o in
             OpeningEditor(plan: plan, opening: o, isNew: plan.opening(o.id) == nil,
-                          onSave: saveOpening, onDelete: { deleteOpening(o.id) })
+                          onSave: saveOpening, onDelete: { deleteOpening(o.id) }, onApplyGlass: applyGlass)
         }
         .sheet(item: $editingColumn) { c in
             ColumnEditor(column: c, isNew: !plan.columns.contains { $0.id == c.id },
@@ -243,6 +271,7 @@ struct ProjectDetailView: View {
         .onChange(of: tool) { _, _ in
             measureStart = nil
             selectedWallId = nil
+            picked = nil
         }
     }
 
@@ -262,17 +291,21 @@ struct ProjectDetailView: View {
                 case .model:
                     ModelViewer(plan: plan, options: viewOptions, onTap: handleHit)
                 case .plan:
-                    FloorPlanView(plan: plan, highlightRoomId: selectedRoomId, selectedOpeningId: editingOpening?.id,
+                    FloorPlanView(plan: plan, highlightRoomId: selectedRoomId ?? picked?.roomId, selectedOpeningId: editingOpening?.id,
                                   selectedWallId: movingWallId ?? selectedWallId, selectedColumnId: editingColumn?.id,
                                   onTap: handlePlanHit, guide: wallGuide,
-                                  onDrag: wallDragHandler, onTapPoint: wallTapHandler)
+                                  onDrag: wallDragHandler, onTapPoint: planTapHandler, show: planShow)
                 }
                 VStack(spacing: 8) {
                     if let hint { hintBubble(hint) }
                     if let id = movingWallId, let wall = plan.wall(id) {
                         moveCard(wall)
+                    } else if let placing {
+                        placingCard(placing)
                     } else if let wall = selectedWall {
                         wallCard(wall)
+                    } else {
+                        pickedCard
                     }
                 }
                 .padding()
@@ -597,40 +630,91 @@ struct ProjectDetailView: View {
             toolButton("Dimensions", "ruler", .inspect)
             toolButton("Measure", "ruler.fill", .measure)
             toolButton("Note", "mappin.and.ellipse", .note)
-            Menu {
-                Toggle("Dimension labels", isOn: $showDimensions)
-                Toggle("Ceiling", isOn: $showCeiling)
-                Toggle("Photo positions (\(plan.sitePhotos.count))", isOn: $showPhotos)
-                Toggle(tr("Trade elements (\(project.design.items.count))", "عناصر التخصصات (\(project.design.items.count))"), isOn: $showItems)
-            } label: {
-                toolLabel("Layers", "square.3.layers.3d", active: false)
+            displayMenu
+            layersButton
+            if !undoStack.isEmpty {
+                Button { undoPlan() } label: {
+                    toolLabel(LocalizedStringKey(tr("Undo", "تراجع")), "arrow.uturn.backward", active: false)
+                }
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
         }
         .padding(.top, 8)
         .padding(.bottom, 4)
         .background(.bar)
     }
 
-    /// Bottom of the floor plan: add a column or a wall, undo
+    /// General display: what is written over the model, the ceiling, photo positions and all trade elements
+    private var displayMenu: some View {
+        Menu {
+            Section(tr("General display", "العرض العام")) {
+                Toggle("Dimension labels", isOn: layerBinding(PlanLayers.dimension))
+                Toggle(tr("Room names", "أسماء الغرف"), isOn: layerBinding(PlanLayers.roomText))
+                if mode == .model { Toggle("Ceiling", isOn: layerBinding(PlanLayers.ceiling)) }
+                Toggle("Photo positions (\(plan.sitePhotos.count))", isOn: layerBinding(PlanLayers.photo))
+                Toggle(tr("Trade elements (\(project.design.items.count))", "عناصر التخصصات (\(project.design.items.count))"), isOn: tradesBinding)
+            }
+            Button(tr("Show everything", "إظهار الكل"), systemImage: "eye") { hiddenLayers = SurveyLayerChoice.usual }
+        } label: {
+            toolLabel(LocalizedStringKey(tr("Display", "العرض العام")), "eye", active: false)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// The project's real layers
+    private var layersButton: some View {
+        Button { showLayers = true } label: {
+            toolLabel("Layers", "square.3.layers.3d", active: !hiddenLayers.subtracting(SurveyLayerChoice.usual).isEmpty)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var isAdding: Bool { addingColumn || addingWall || placing == .newStair }
+
+    private func stopAdding() {
+        addingColumn = false
+        addingWall = false
+        wallStart = nil
+        placing = nil
+    }
+
+    /// Adds a wall, a column, stairs, elements or rooms
+    @ViewBuilder
+    private var addMenu: some View {
+        if isAdding {
+            Button { stopAdding() } label: {
+                toolLabel(LocalizedStringKey(tr("Cancel", "إلغاء")), "xmark.circle", active: true)
+            }
+            .frame(maxWidth: .infinity)
+        } else {
+            Menu {
+                Button(tr("Wall", "حائط"), systemImage: "line.diagonal") { toggleAddWall() }
+                Button(tr("Column", "عمود"), systemImage: "square.dashed.inset.filled") { startAddColumn() }
+                Button(tr("Stairs", "درج"), systemImage: "figure.stairs") { startPlacing(.newStair) }
+                Button(tr("Find stairs in the scan", "التعرف على الدرج تلقائيًا"), systemImage: "wand.and.stars") { findStairs(announce: true) }
+                Divider()
+                Button(tr("Trade elements", "عناصر التخصصات"), systemImage: "square.stack.3d.up") { editingTrade = .electrical }
+                Button(tr("Rooms by scanning", "غرف بالمسح"), systemImage: "plus.viewfinder") { startAddRooms() }
+            } label: {
+                toolLabel(LocalizedStringKey(tr("Add", "إضافة")), "plus.circle", active: false)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func startAddColumn() {
+        addingColumn = true
+        selectedWallId = nil
+        picked = nil
+    }
+
+    /// Bottom of the floor plan: add, general display, layers, undo
     private var planBar: some View {
         HStack {
-            Button {
-                addingColumn.toggle()
-                addingWall = false
-                wallStart = nil
-                selectedWallId = nil
-            } label: {
-                toolLabel("Add column", "square.dashed.inset.filled", active: addingColumn)
-            }
-            .frame(maxWidth: .infinity)
-            Button {
-                toggleAddWall()
-            } label: {
-                toolLabel(LocalizedStringKey(tr("Add wall", "إضافة حائط")), "line.diagonal", active: addingWall)
-            }
-            .frame(maxWidth: .infinity)
-            .disabled(movingWallId != nil)
+            addMenu
+                .disabled(movingWallId != nil)
+            displayMenu
+            layersButton
             Button {
                 undoPlan()
             } label: {
@@ -659,6 +743,7 @@ struct ProjectDetailView: View {
     }
 
     private var hint: String? {
+        if placing != nil || picked != nil { return nil }
         if mode == .plan {
             if movingWallId != nil { return nil }
             if addingWall {
@@ -668,15 +753,15 @@ struct ProjectDetailView: View {
             }
             if addingColumn { return String(localized: "Tap to place a column; near a wall it snaps to the wall") }
             return selectedWallId == nil
-                ? tr("Tap a wall to move, lengthen, thicken, raise or rotate it, or add a door or window; tap a door, window or column to edit it",
-                     "اضغط على حائط لتحريكه أو تغيير طوله أو سُمكه أو ارتفاعه أو تدويره أو إضافة باب أو شباك، أو على باب أو شباك أو عمود لتعديله")
+                ? tr("Tap anything to control it: a wall, door, window, column, stairs, room or element",
+                     "اضغط على أي شيء للتحكم فيه: حائط أو باب أو شباك أو عمود أو درج أو غرفة أو عنصر")
                 : nil
         }
         switch tool {
         case .inspect:
             return selectedWallId == nil
-                ? tr("Tap a wall to edit it: move, length, thickness, height, rotate. Tap a blue pin to see a note. Units: mm",
-                     "اضغط على حائط لتعديله: تحريك، طول، سُمك، ارتفاع، تدوير. اضغط على الدبوس الأزرق لعرض الملاحظة. الوحدة: مم")
+                ? tr("Tap anything to control it: a wall, window, stairs, room or element. Units: mm",
+                     "اضغط على أي شيء للتحكم فيه: حائط أو شباك أو درج أو غرفة أو عنصر. الوحدة: مم")
                 : nil
         case .measure: return measureStart == nil ? String(localized: "Measure: tap the first point") : String(localized: "Measure: tap the second point")
         case .note: return String(localized: "Tap the model to add a note (photos optional)")
@@ -806,17 +891,20 @@ struct ProjectDetailView: View {
             viewingPhoto = plan.sitePhotos.first { $0.id == id }
             return
         }
-        if case .column(let id, _) = hit {
-            editingColumn = plan.columns.first { $0.id == id }
-            return
-        }
         switch tool {
         case .inspect:
-            if case .wall(let id, let p) = hit {
+            switch hit {
+            case .wall(let id, let p):
                 selectedWallPoint = p.xy
+                picked = nil
                 selectedWallId = selectedWallId == id ? nil : id
-            } else {
+            case .column(let id, _):
+                editingColumn = plan.columns.first { $0.id == id }
+            case .element(let p, _):
+                choose(p)
+            default:
                 selectedWallId = nil
+                picked = nil
             }
         case .measure:
             guard let p = point(of: hit) else { return }
@@ -855,15 +943,23 @@ struct ProjectDetailView: View {
         switch hit {
         case .column(let id):
             editingColumn = plan.columns.first { $0.id == id }
-        case .floor:
-            selectedWallId = nil
+        case .floor(let p):
+            chooseRoom(at: p)
         case .opening(let id):
             editingOpening = plan.opening(id)
         case .wall(let id, let p):
             selectedWallPoint = p
+            picked = nil
             selectedWallId = selectedWallId == id ? nil : id
+        case .element(let p):
+            choose(p)
+        case .note(let id):
+            editingAnnotation = plan.annotations.first { $0.id == id }
+        case .photo(let id):
+            viewingPhoto = plan.sitePhotos.first { $0.id == id }
         case .nothing:
             selectedWallId = nil
+            picked = nil
         }
     }
 
@@ -960,14 +1056,14 @@ struct ProjectDetailView: View {
 
     private func point(of hit: ViewerHit) -> Vec3? {
         switch hit {
-        case .wall(_, let p), .surface(let p): return p
+        case .wall(_, let p), .surface(let p), .column(_, let p), .element(_, let p): return p
         default: return nil
         }
     }
 
     // MARK: - Saving
 
-    private func persist() {
+    func persist() {
         project.updatedAt = Date()
         store.save(project)
     }
@@ -1037,9 +1133,9 @@ struct ProjectDetailView: View {
             .onAppear { followBuilding() }
     }
 
-    private var snapshot: PlanSnapshot { PlanSnapshot(plan: project.plan, design: project.design) }
+    var snapshot: PlanSnapshot { PlanSnapshot(plan: project.plan, design: project.design) }
 
-    private func pushUndo(_ s: PlanSnapshot) {
+    func pushUndo(_ s: PlanSnapshot) {
         undoStack.append(s)
         if undoStack.count > 30 { undoStack.removeFirst() }
     }
@@ -1049,6 +1145,7 @@ struct ProjectDetailView: View {
         project.plan = last.plan
         project.design = last.design
         selectedWallId = nil
+        picked = nil
         persist()
         toast = ToastMessage(text: tr("Undone", "تم التراجع"))
     }
@@ -1105,10 +1202,11 @@ struct ProjectDetailView: View {
         return { (a: Vec2, b: Vec2, ended: Bool) in dragWall(a, b, ended) }
     }
 
-    /// While a wall is drawn, taps give its start and end
-    private var wallTapHandler: ((Vec2) -> Void)? {
-        guard addingWall else { return nil }
-        return { (p: Vec2) in tapNewWall(p) }
+    /// While a wall is drawn, taps give its start and end; while something is placed or moved, where it goes
+    private var planTapHandler: ((Vec2) -> Void)? {
+        if addingWall { return { (p: Vec2) in tapNewWall(p) } }
+        if placing != nil { return { (p: Vec2) in place(at: p) } }
+        return nil
     }
 
     /// The wall being moved (orange, dashed) or the start of a wall being drawn
@@ -1235,7 +1333,9 @@ struct ProjectDetailView: View {
         addingWall.toggle()
         wallStart = nil
         addingColumn = false
+        placing = nil
         selectedWallId = nil
+        picked = nil
     }
 
     private func tapNewWall(_ p: Vec2) {
@@ -1367,7 +1467,7 @@ struct ProjectDetailView: View {
 }
 
 /// The plan and elements before an edit, for Undo
-private struct PlanSnapshot: Equatable {
+struct PlanSnapshot: Equatable {
     var plan: FloorPlanData
     var design: TradeDesign
 }

@@ -108,7 +108,7 @@ struct CameraTargetSheet: View {
             if let o = plan.opening(id), let wall = plan.wall(o.wallId) { target = target.picking(wall: wall) }
         case .floor(let p):
             target = PlacementTarget.picking(point: p, plan: plan)
-        case .column, .nothing:
+        default:
             break
         }
     }

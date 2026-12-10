@@ -90,7 +90,7 @@ extension Model3D {
 
     // MARK: Doors and windows
 
-    private static func addOpenings(_ model: inout Model3D, plan: FloorPlanData) {
+    static func addOpenings(_ model: inout Model3D, plan: FloorPlanData) {
         let doorMat = model.material("Door", DrawingColor(0.62, 0.43, 0.26))
         let frameMat = model.material("Window frame", DrawingColor(0.36, 0.39, 0.43))
         for o in plan.openings {
@@ -139,7 +139,7 @@ extension Model3D {
 
     // MARK: Stairs
 
-    private static func addStairs(_ model: inout Model3D, plan: FloorPlanData) {
+    static func addStairs(_ model: inout Model3D, plan: FloorPlanData) {
         guard !plan.stairs.isEmpty else { return }
         let mat = model.material("Stairs", Layer3D.Role.stairs.color)
         let arrow = model.material("Stairs arrow", DrawingColor(0.85, 0.30, 0.10))
@@ -148,7 +148,7 @@ extension Model3D {
 
     // MARK: Scanned fixtures
 
-    private static func addFixtures(_ model: inout Model3D, plan: FloorPlanData) {
+    static func addFixtures(_ model: inout Model3D, plan: FloorPlanData) {
         let mat = model.material("Fixture", DrawingColor(0.86, 0.85, 0.80))
         for f in plan.fixtures {
             var info: [(String, String)] = [("type", "scanned object"), ("id", f.id), ("layer", PlanLayers.object), ("category", f.category), ("name", f.name),

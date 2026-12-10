@@ -51,7 +51,7 @@ struct DrawingEditorScreen: View {
             }
             .background(Color.white)
             .overlay(alignment: .top) { hintBar }
-            .overlay(alignment: .bottomLeading) { undoRedo }
+            .overlay(alignment: .bottom) { bottomOverlay }
             .background(shortcuts)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 0) {
@@ -100,6 +100,20 @@ struct DrawingEditorScreen: View {
     private func rightClicked(_ point: CGPoint, _ area: CGSize) {
         guard viewport.scale > 0 else { return }
         editor.secondaryClick(at: viewport.drawing(point, in: area), upp: 1 / viewport.scale)
+    }
+
+    /// The details of what is selected, and undo and redo
+    private var bottomOverlay: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            undoRedo
+            if editor.tool == .select, !editor.selection.isEmpty, editor.moveDelta == nil {
+                DrawingDetailsPanel(rows: editor.details)
+                    .frame(maxWidth: 560)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     /// Big undo and redo arrows over the drawing
@@ -194,7 +208,7 @@ struct DrawingEditorScreen: View {
                         layerInput = ""
                         askLayer = true
                     }
-                    Button(tr("Show and hide layers", "إظهار وإخفاء الطبقات"), systemImage: "square.3.layers.3d") { showLayers = true }
+                    Button(tr("All layers: show, hide, move…", "كل الطبقات: إظهار وإخفاء ونقل…"), systemImage: "square.3.layers.3d") { showLayers = true }
                 }
                 if underlay != nil {
                     Section(tr("Picture under the lines", "الصورة تحت الخطوط")) {
@@ -313,6 +327,7 @@ struct DrawingEditorScreen: View {
             if editor.clipboardCount > 0 {
                 action(tr("Paste", "لصق"), icon: "doc.on.clipboard") { editor.paste(at: screenCentre) }
             }
+            action(tr("Layers", "الطبقات"), icon: "square.3.layers.3d") { showLayers = true }
             action(tr("Clean up all lines", "تنظيف كل الخطوط"), icon: "wand.and.stars") { editor.cleanUp() }
         } else {
             Text(tr("\(editor.selection.count) selected", "\(editor.selection.count) محدد"))
@@ -343,6 +358,7 @@ struct DrawingEditorScreen: View {
             } label: {
                 actionLabel(tr("To layer", "إلى طبقة"), icon: "square.3.layers.3d")
             }
+            action(tr("Make stairs", "درج"), icon: "figure.stairs") { editor.makeStairs() }
             action(tr("Delete", "حذف"), icon: "trash", role: .destructive) { editor.deleteSelection() }
             action(tr("Deselect", "إلغاء التحديد"), icon: "xmark.circle") { editor.selection = [] }
         }
@@ -450,26 +466,10 @@ struct DrawingEditorScreen: View {
     }
 
     private var layersSheet: some View {
-        NavigationStack {
-            List {
-                ForEach(editor.drawing.layers) { layer in
-                    Toggle(isOn: Binding(get: { editor.drawing.layer(layer.id)?.visible ?? true },
-                                         set: { editor.setLayerVisible(layer.id, $0) })) {
-                        HStack(spacing: 10) {
-                            let c = CADDrawing.color(aci: layer.aci)
-                            Circle().fill(Color(red: c.r, green: c.g, blue: c.b)).frame(width: 14, height: 14)
-                            Text(layer.id).lineLimit(1)
-                        }
-                    }
-                }
-            }
-            .navigationTitle(tr("Layers", "الطبقات"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button(tr("Done", "تم")) { showLayers = false } }
-            }
+        DrawingLayersSheet(drawing: editor.drawing, change: { edit in editor.changeLayers(edit) }, current: editor.currentLayer,
+                           onCurrent: { editor.currentLayer = $0 }, onSelect: { editor.selectLayer($0) }) {
+            EmptyView()
         }
-        .presentationDetents([.medium, .large])
     }
 
     private static func number(_ text: String) -> Double? {
