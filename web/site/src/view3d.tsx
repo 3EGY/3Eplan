@@ -426,9 +426,9 @@ export async function snapshot(width: number, height: number): Promise<string> {
 }
 
 /** The model as a USDZ file */
-export async function usdz(): Promise<Uint8Array> {
+export async function usdz(glb = callBytes('export.glb')): Promise<Uint8Array> {
   const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js')
-  const g = await parse(callBytes('export.glb'))
+  const g = await parse(glb)
   const out = await new USDZExporter().parseAsync(g)
   disposeAll(g)
   return out as Uint8Array
@@ -497,7 +497,14 @@ export function modelViewer(canvas: HTMLCanvasElement) {
   const stage = new Stage(canvas)
   let model: THREE.Group | null = null
   let alive = true, framed = false
-  return {
+  const viewer = {
+    /** The name of the part that was tapped */
+    onTap: undefined as ((name: string | null) => void) | undefined,
+    frame() {
+      if (!model) return
+      const box = new THREE.Box3().setFromObject(model)
+      if (!box.isEmpty()) stage.frameBox(box.min, box.max)
+    },
     show(glb: Uint8Array) {
       void parse(glb).then((g) => {
         if (!alive) return disposeAll(g)
@@ -513,6 +520,7 @@ export function modelViewer(canvas: HTMLCanvasElement) {
           const c = box.getCenter(new THREE.Vector3()), r = Math.max(0.03, box.getSize(new THREE.Vector3()).length() / 2)
           stage.controls.target.copy(c)
           stage.camera.near = r / 50
+          stage.camera.far = Math.max(200, r * 20)
           stage.camera.position.copy(c).add(new THREE.Vector3(0.55, 0.45, 1).normalize().multiplyScalar(r * 3))
           stage.camera.updateProjectionMatrix()
         }
@@ -524,4 +532,12 @@ export function modelViewer(canvas: HTMLCanvasElement) {
       stage.dispose()
     },
   }
+  stage.onTap = (hits) => {
+    let name: string | null = null
+    for (let o: THREE.Object3D | null = hits[0]?.object ?? null; o && o !== model; o = o.parent) {
+      if (o.userData.collection) name = String(o.userData.name ?? o.name)
+    }
+    viewer.onTap?.(name)
+  }
+  return viewer
 }

@@ -312,6 +312,24 @@ input[type=color]::-webkit-color-swatch { border: 2px solid var(--line); border-
 .sidepane .dock .actions .btn { flex: 1 0 30%; padding-inline: 6px; }
 .roomlist > .row + .row { border-top: .5px solid var(--line); }
 .sidepane .toolbar { flex-wrap: wrap; }
+/* Drawings */
+.importpage { display: flex; flex-direction: column; gap: 14px; height: 100%; min-height: 0; }
+.importpage .stage { flex: 1; min-height: 200px; border-radius: 12px; background: #fff; color: #333; }
+.importside { flex: none; }
+.importside .group { margin-bottom: 14px; }
+.importside input[type=range] { display: block; margin-top: 6px; }
+@media (max-width: 759px) { .importpage { height: auto; } .importpage .stage { flex: none; height: 44vh; } }
+@media (min-width: 760px) {
+  .importpage { flex-direction: row; }
+  .importside { width: 320px; overflow: auto; }
+}
+.stage .boot { font-size: 16px; }
+.stage .btn .spinner { width: 16px; height: 16px; }
+.actionbar { min-height: 50px; }
+.actionbar .btn, .actionbar .count { flex: none; white-space: nowrap; }
+.actionbar .count { font-size: 14px; padding-inline: 4px; }
+.dot { flex: none; width: var(--d); height: var(--d); border-radius: 50%; background: var(--text2); }
+.floating.tl { flex-wrap: wrap; max-width: calc(100% - 70px); }
 @media (prefers-color-scheme: dark) {
   .sheet, .alert, .menu { --bg: #1c1c1e; --card: #2c2c2e; --card2: #3a3a3c; }
 }

@@ -1,6 +1,6 @@
 // The app's own translations (ThreeEPlan/Localizable.xcstrings) and version (project.yml), as files the site imports
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -21,6 +21,13 @@ for (const lang of ['en', 'ar']) writeFileSync(join(out, `strings.${lang}.json`)
 
 // Files that go in the full package
 for (const f of ['AI_README_ar.md', 'AI_README_en.md', 'build_whitebox.py']) copyFileSync(join(root, 'ThreeEPlan/Resources', f), join(out, f))
+
+// What reading PDF pages needs: picture decoders and the fonts of pages read as pictures
+const pdfjs = join(here, '../node_modules/pdfjs-dist')
+for (const f of ['wasm', 'cmaps', 'standard_fonts']) {
+  const to = join(here, '../public/pdfjs', f)
+  if (!existsSync(to) && existsSync(join(pdfjs, f))) cpSync(join(pdfjs, f), to, { recursive: true, filter: (x) => !/quickjs|fallback/.test(x) })
+}
 
 const version = /MARKETING_VERSION:\s*"([^"]+)"/.exec(readFileSync(join(root, 'project.yml'), 'utf8'))?.[1] ?? '0'
 // The core's fingerprint goes in its address, so a browser never mixes a new page with an old core

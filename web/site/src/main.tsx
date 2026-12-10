@@ -86,4 +86,7 @@ async function start() {
   }
 }
 
+// For trying things from the console while developing
+if (import.meta.env.DEV) void Promise.all([import('./core'), import('./store'), import('./pdf'), import('./exports')]).then(([core, store, pdf, exports]) => Object.assign(window, { e3: { core, store, pdf, exports, openFile, session } }))
+
 void start()

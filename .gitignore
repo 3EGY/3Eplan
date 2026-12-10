@@ -13,6 +13,7 @@ web/core/Package.resolved
 web/site/node_modules/
 web/site/dist/
 web/site/public/core.bin
+web/site/public/pdfjs/
 web/site/src/generated/
 
 # Personal data: phone backups, local notes

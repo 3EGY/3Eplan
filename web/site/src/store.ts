@@ -5,7 +5,7 @@ const NAME = '3eplan'
 let db: IDBDatabase
 
 export interface StoredFile { key: string; project: string; path: string; blob: Blob }
-export interface StoredDrawing { id: string; name: string; createdAt: string; updatedAt: string; drawing: any; kind: string }
+export interface StoredDrawing { id: string; name: string; createdAt: string; updatedAt: string; drawing: any; kind: string; underlay?: Blob; original?: Blob }
 
 export function openStore(): Promise<void> {
   return new Promise((resolve, reject) => {
