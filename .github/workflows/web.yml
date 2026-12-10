@@ -1,0 +1,47 @@
+name: Web site
+
+# The web site runs the app's own Swift core as WebAssembly, so a change in ThreeEPlan/Core reaches the site too.
+on:
+  push:
+    branches: [ "main", "phase-*/**" ]
+    paths:
+      - "web/**"
+      - "ThreeEPlan/Core/**"
+      - "ThreeEPlan/Export/**"
+      - "ThreeEPlan/Localizable.xcstrings"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Swift core as WebAssembly
+    runs-on: ubuntu-latest
+    container: swift:6.4.3-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the Swift SDK for WebAssembly
+        run: |
+          swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
+            --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+          swift sdk list
+
+      - name: Build
+        run: |
+          bash web/core/prepare.sh
+          cd web/core
+          SDK=$(swift sdk list | grep -E '_wasm$' | head -1)
+          swift build -c release --swift-sdk "$SDK" -Xswiftc -Osize
+          ls -l .build/release/*.wasm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core-raw
+          path: web/core/.build/release/E3Core.wasm

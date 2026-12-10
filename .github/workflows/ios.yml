@@ -3,6 +3,10 @@ name: Build and test
 on:
   push:
     branches: [ "main", "phase-*/**" ]
+    # The web site has its own workflow
+    paths-ignore:
+      - "web/**"
+      - ".github/workflows/web.yml"
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
