@@ -1,0 +1,27 @@
+{
+  "name": "3eplan-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "strings": "node scripts/strings.mjs",
+    "dev": "node scripts/strings.mjs && vite",
+    "check": "tsc --noEmit",
+    "build": "node scripts/strings.mjs && tsc --noEmit && vite build"
+  },
+  "dependencies": {
+    "@bjorn3/browser_wasi_shim": "^0.4.2",
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@preact/signals": "^2.11.4",
+    "bidi-js": "^1.1.0",
+    "lucide": "^1.89.0",
+    "pdfjs-dist": "^6.5.438",
+    "preact": "^11.3.0",
+    "three": "^0.187.0",
+    "vazirmatn": "^33.0.3"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2"
+  }
+}

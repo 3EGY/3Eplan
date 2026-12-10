@@ -12,7 +12,7 @@ web/core/.build/
 web/core/Package.resolved
 web/site/node_modules/
 web/site/dist/
-web/site/public/core.wasm
+web/site/public/core.bin
 web/site/src/generated/
 
 # Personal data: phone backups, local notes

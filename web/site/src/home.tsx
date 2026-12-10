@@ -1,0 +1,220 @@
+import { signal } from '@preact/signals'
+import { useEffect, useState } from 'preact/hooks'
+import { call } from './core'
+import { area, dateText, isArabic, L, setLanguage, tr } from './i18n'
+import { pickDrawing, pickProjectFile, removeProject, shareProjectFile } from './importing'
+import type { Project } from './model'
+import { totalArea } from './model'
+import { Onboarding } from './onboarding'
+import { RoomSheet } from './rooms'
+import { SettingsSheet } from './settings'
+import { addProject, drawings, go, projects, refresh, route, session } from './state'
+import * as store from './store'
+import { confirmDelete, Empty, Icon, IconButton, message, NavBar, openMenu, openSheet, Section, Sheet } from './ui'
+
+/** Pictures of the projects' models */
+export const thumbs = signal<Record<string, string>>({})
+let making = false
+
+async function makeThumbs(list: Project[]) {
+  if (making) return
+  making = true
+  try {
+    for (const p of list) {
+      if (route.value[0]) return
+      const saved = await store.getValue<{ at: string; url: string }>(`thumb/${p.id}`)
+      if (saved?.at === p.updatedAt) {
+        if (thumbs.value[p.id] !== saved.url) thumbs.value = { ...thumbs.value, [p.id]: saved.url }
+        continue
+      }
+      if (!p.plan.walls.length || session.value) continue
+      const { snapshot } = await import('./view3d')
+      if (route.value[0] || session.value) return
+      call('project.open', { project: p })
+      const url = await snapshot(480, 360)
+      thumbs.value = { ...thumbs.value, [p.id]: url }
+      await store.putValue(`thumb/${p.id}`, { at: p.updatedAt, url })
+    }
+  } catch (e) {
+    console.warn('thumbnails', e)
+  } finally {
+    making = false
+  }
+}
+
+/** Scanning needs a phone or a scanner; on the web the choice is there and says so */
+export const scanMessage = () =>
+  message(tr('Connect a phone or a scanner', 'قم بتوصيل الهاتف أو جهاز المسح'),
+    tr('Scanning with the camera is done by the phone app. Scan there, share the project file (.3EQTO), and open it here. Connecting a phone or a scanner directly comes in a later version.',
+      'المسح بالكاميرا يتم من تطبيق الهاتف. امسح المكان هناك ثم شارك ملف المشروع ‎(.3EQTO) وافتحه هنا. ربط الهاتف أو جهاز المسح مباشرة سيتوفر في إصدار لاحق.'))
+
+export async function newBlank(name: string) {
+  const p = call<Project>('project.blank', { name })
+  await addProject(p)
+  return p
+}
+
+export async function openSample() {
+  const p = call<Project>('project.sample', { name: L('Sample floor plan') })
+  await addProject(p)
+  go(`/p/${p.id}`)
+}
+
+function NewProject({ close }: { close: () => void }) {
+  const [name, setName] = useState('')
+  const ok = name.trim().length > 0
+  const withRoom = async () => {
+    close()
+    const p = await newBlank(name.trim())
+    go(`/p/${p.id}`)
+    openSheet((done) => <RoomSheet first project={p.id} close={done} />)
+  }
+  return (
+    <Sheet title={L('Workspace.new.project')} close={close} left={<button class="textbtn" onClick={close}>{L('Cancel')}</button>}>
+      <Section title={L('Workspace.project.name')} footer={L('Workspace.project.name.help')}>
+        <div class="row"><input class="field wide" dir="auto" autofocus value={name} placeholder={L('Workspace.project.name')} onInput={(e) => setName(e.currentTarget.value)} /></div>
+      </Section>
+      <Section title={tr('How to start', 'كيف تبدأ')}>
+        <button class="row" disabled={!ok} onClick={() => void scanMessage()}>
+          <span class="rowicon"><Icon name="scan" /></span>
+          <span class="rowlabel">{L('Workspace.start.scan')}<small>{tr('With a phone or a scanner', 'بالهاتف أو جهاز المسح')}</small></span>
+        </button>
+        <button class="row" disabled={!ok} onClick={() => void withRoom()}>
+          <span class="rowicon"><Icon name="ruler" /></span>
+          <span class="rowlabel">{tr('Draw by sizes', 'رسم بالمقاسات')}<small>{tr('Type each room’s length and width', 'اكتب طول وعرض كل غرفة')}</small></span>
+        </button>
+      </Section>
+      <Section title={tr('Or', 'أو')}>
+        <button class="row" onClick={() => { close(); void pickProjectFile() }}>
+          <span class="rowicon"><Icon name="package" /></span>
+          <span class="rowlabel">{tr('Open a project file (.3EQTO)', 'فتح ملف مشروع (‎.3EQTO)')}<small>{tr('Shared from the phone app', 'تمت مشاركته من تطبيق الهاتف')}</small></span>
+        </button>
+        <button class="row" onClick={() => { close(); void openSample() }}>
+          <span class="rowicon"><Icon name="layers" /></span><span class="rowlabel">{L('Workspace.sample')}</span>
+        </button>
+      </Section>
+    </Sheet>
+  )
+}
+
+export const openSettings = () => openSheet((close) => <SettingsSheet close={close} />)
+
+async function deleteProject(p: Project) {
+  if (await confirmDelete(L('Delete this floor plan?'), L('The model, notes and photos of “%@” will be deleted. This can’t be undone.', p.name))) await removeProject(p)
+}
+
+async function copyProject(p: Project) {
+  const { uuid } = await import('./model')
+  const id = uuid()
+  for (const f of await store.projectFiles(p.id)) await store.putFile(id, f.path, f.blob)
+  await addProject({ ...structuredClone(p), id, name: p.name + tr(' (copy)', ' (نسخة)'), updatedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z') })
+}
+
+const projectMenu = (e: MouseEvent, p: Project) => openMenu(e, [
+  { label: tr('Share project file (.3EQTO)', 'مشاركة ملف المشروع (‎.3EQTO)'), icon: 'package', action: () => void shareProjectFile(p) },
+  { label: tr('Make a copy', 'عمل نسخة'), icon: 'duplicate', action: () => void copyProject(p) },
+  { label: L('Delete'), icon: 'trash', danger: true, action: () => void deleteProject(p) },
+])
+
+const summary = (p: Project) => `${p.plan.rooms.length} ${L('Workspace.rooms')} · ${area(totalArea(p.plan))} ${tr('m²', 'م²')} · ${dateText(p.updatedAt)}`
+
+function Thumb({ id, big }: { id: string; big?: boolean }) {
+  const url = thumbs.value[id]
+  if (url) return <img class={big ? '' : 'thumb'} src={url} alt="" />
+  return <div class={big ? 'ph' : 'thumb'} style={big ? { display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6c8fbd' } : undefined}><Icon name="cube" size={big ? 46 : 28} stroke={1.5} /></div>
+}
+
+export function Home() {
+  const [search, setSearch] = useState('')
+  const list = projects.value
+  useEffect(() => { void refresh() }, [])
+  useEffect(() => {
+    const t = setTimeout(() => void makeThumbs(list), 250)
+    return () => clearTimeout(t)
+  }, [list])
+  const term = search.trim().toLowerCase()
+  const shown = term ? list.filter((p) => p.name.toLowerCase().includes(term)) : list
+  const latest = list[0]
+  return (
+    <div class="page">
+      <NavBar title="3Eplan"
+        left={<IconButton icon="download" label={tr('Open a file', 'فتح ملف')} onClick={(e) => openMenu(e, [
+          { label: tr('Open a project file (.3EQTO)', 'فتح ملف مشروع (‎.3EQTO)'), icon: 'package', action: () => void pickProjectFile() },
+          { label: tr('Open a drawing (DXF, PDF, picture)', 'فتح مخطط (DXF أو PDF أو صورة)'), icon: 'fileImage', action: () => void pickDrawing() },
+        ])} />}
+        right={<IconButton icon="more" label={L('Workspace.more')} onClick={(e) => openMenu(e, [
+          { label: L('Load sample floor plan'), icon: 'layers', action: () => void openSample() },
+          { label: tr('Settings', 'الإعدادات'), icon: 'sliders', action: openSettings },
+          { label: isArabic ? 'English' : 'العربية', icon: 'language', action: () => setLanguage(isArabic ? 'en' : 'ar') },
+          { label: L('How to use'), icon: 'help', action: () => openSheet((c) => <Onboarding close={c} />) },
+          { label: L('Send feedback'), icon: 'feedback', action: () => window.open('https://github.com/3EGY/3Eplan/issues', '_blank', 'noopener') },
+          { label: L('Source code (open source)'), icon: 'code', action: () => window.open('https://github.com/3EGY/3Eplan', '_blank', 'noopener') },
+        ])} />} />
+      <div class="scroll">
+        <div class="column">
+          <div class="card" style={{ marginBottom: '20px' }}>
+            <div class="hero">
+              <img src="./icon.png" alt="" />
+              <div>
+                <b>3Eplan</b>
+                <span class="secondary">{L('Workspace.home.subtitle')}</span>
+                <div class="secondary" style={{ fontSize: '13px', marginTop: '4px' }}>{tr('Projects are saved in this browser', 'المشاريع محفوظة في هذا المتصفح')} · {list.length} {L('Workspace.projects')}</div>
+              </div>
+            </div>
+          </div>
+          {latest && !term && (
+            <Section title={tr('Latest project', 'آخر مشروع')}>
+              <button class="latest" onClick={() => go(`/p/${latest.id}`)}>
+                <Thumb id={latest.id} big />
+                <div class="cap"><div style={{ flex: 1, minWidth: 0 }}><b>{latest.name}</b><div class="secondary" style={{ fontSize: '13px' }}>{summary(latest)}</div></div><span class="btn primary small">{tr('Open', 'فتح')}</span></div>
+              </button>
+            </Section>
+          )}
+          {list.length > 1 && <div class="searchbar"><Icon name="search" size={18} /><input type="search" placeholder={L('Workspace.search')} value={search} onInput={(e) => setSearch(e.currentTarget.value)} /></div>}
+          <Section title={L('Workspace.projects')}>
+            {list.length === 0 && (
+              <div>
+                <Empty icon="folderPlus" title={L('Workspace.empty')} text={L('Workspace.empty.help')} />
+                <div class="pad" style={{ display: 'flex', justifyContent: 'center', paddingTop: 0, paddingBottom: '22px' }}><button class="btn" onClick={() => void openSample()}><Icon name="layers" size={18} />{L('Workspace.sample')}</button></div>
+              </div>
+            )}
+            {list.length > 0 && shown.length === 0 && <Empty icon="search" title={tr('No results', 'لا توجد نتائج')} />}
+            {shown.map((p) => (
+              <div class="prow" key={p.id} onContextMenu={(e) => { e.preventDefault(); projectMenu(e as unknown as MouseEvent, p) }}>
+                <button onClick={() => go(`/p/${p.id}`)}>
+                  <Thumb id={p.id} />
+                  <div class="txt"><b>{p.name}</b><small>{summary(p)}</small></div>
+                </button>
+                <IconButton icon="more" label={L('Workspace.more')} onClick={(e) => projectMenu(e, p)} />
+              </div>
+            ))}
+          </Section>
+          <Section title={tr('Drawings', 'المخططات')} footer={drawings.value.length ? undefined : tr('Open a DXF, PDF or a picture of a plan to edit it and turn it into 3D.', 'افتح ملف DXF أو PDF أو صورة مخطط لتعديله وتحويله إلى ثلاثي الأبعاد.')}>
+            {drawings.value.map((d) => (
+              <div class="prow" key={d.id}>
+                <button onClick={() => go(`/d/${d.id}`)}>
+                  <span class="thumb" style={{ width: '48px', height: '48px' }}><Icon name="fileImage" size={24} stroke={1.6} /></span>
+                  <div class="txt"><b>{d.name}</b><small>{d.kind.toUpperCase()} · {dateText(d.updatedAt)}</small></div>
+                </button>
+                <IconButton icon="trash" label={L('Delete')} onClick={async () => {
+                  if (await confirmDelete(tr('Delete this drawing?', 'حذف هذا المخطط؟'), d.name)) {
+                    await store.deleteDrawing(d.id)
+                    await refresh()
+                  }
+                }} />
+              </div>
+            ))}
+            <button class="row" onClick={() => void pickDrawing()}><span class="rowicon"><Icon name="plusCircle" /></span><span class="rowlabel">{tr('Open a drawing (DXF, PDF, picture)', 'فتح مخطط (DXF أو PDF أو صورة)')}</span></button>
+          </Section>
+        </div>
+      </div>
+      <div class="scanbar">
+        <div class="inner">
+          <button class="btn primary" onClick={() => openSheet((close) => <NewProject close={close} />)}><Icon name="scan" />{L('Workspace.new.project')}</button>
+          <button class="btn" onClick={() => void scanMessage()}><Icon name="camera" />{L('Workspace.start.scan')}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
