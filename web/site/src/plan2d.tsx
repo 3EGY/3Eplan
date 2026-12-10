@@ -2,8 +2,8 @@
 import { useEffect, useRef } from 'preact/hooks'
 import { call, catalog, itemType, layerTrade, tradeInfo } from './core'
 import { area, columnTitle, isArabic, L, mm, openingTitle } from './i18n'
-import type { Column, Design, Item, Plan, Shape, Vec2, Wall } from './model'
-import { add, centroid, dot, leftDirection, mul, norm, planBounds, pointInPolygon, segmentDistance, sub, totalArea, v2, wallDirection } from './model'
+import type { Column, Design, Fixture, Item, Plan, Shape, Vec2, Wall } from './model'
+import { add, centroid, dot, leftDirection, mul, norm, openingLayer, perp, planBounds, planLayer, pointInPolygon, segmentDistance, sub, totalArea, v2, wallDirection } from './model'
 import { renderShapes, shapeBounds, uiFont } from './shapes'
 import type { Session } from './state'
 
@@ -31,7 +31,7 @@ export function fitLayout(plan: Plan, width: number, height: number, k: number, 
 
 const selectColor = '#f08a00'
 
-export interface Selection { wall?: string; opening?: string; column?: string; item?: string; route?: string }
+export interface Selection { wall?: string; opening?: string; column?: string; item?: string; route?: string; stair?: string; object?: string }
 export interface PlanOptions {
   highlightRoom?: string | null
   selection?: Selection
@@ -39,6 +39,9 @@ export interface PlanOptions {
   trades?: boolean
   focus?: string | null
   layers?: Set<string>
+  /** Layers of the project not shown, and the elements and runs on them */
+  hidden?: Set<string>
+  hiddenIds?: Set<string>
   finishes?: boolean
   draft?: Vec2[]
   draftColor?: string
@@ -82,9 +85,18 @@ export function columnCorners(c: Column, grow = 0): Vec2[] {
   return [at(-w, -d), at(w, -d), at(w, d), at(-w, d)]
 }
 
-export function drawPlan(ctx: CanvasRenderingContext2D, plan: Plan, layout: Layout, width: number, height: number, o: PlanOptions) {
+export interface StairShapes { id: string; shapes: Shape[] }
+
+export function fixtureCorners(f: Fixture): Vec2[] {
+  const u = v2(Math.cos(f.yaw), Math.sin(f.yaw)), v = perp(u), w = f.size.x / 2, d = f.size.y / 2
+  const at = (a: number, b: number) => add(f.center, add(mul(u, a), mul(v, b)))
+  return [at(-w, -d), at(w, -d), at(w, d), at(-w, d)]
+}
+
+export function drawPlan(ctx: CanvasRenderingContext2D, plan: Plan, layout: Layout, width: number, height: number, o: PlanOptions, stairs: StairShapes[] = []) {
   const { k, s, pt } = layout
   const sel = o.selection ?? {}
+  const shown = (layer: string) => !o.hidden?.has(layer)
   const walls = new Map(plan.walls.map((w) => [w.id, w]))
   const line = (a: Vec2, b: Vec2, color: string, w: number) => {
     ctx.strokeStyle = color
@@ -102,21 +114,34 @@ export function drawPlan(ctx: CanvasRenderingContext2D, plan: Plan, layout: Layo
   ctx.save()
   // Rooms
   for (const r of plan.rooms) {
-    if (r.floorPolygon.length < 3) continue
+    if (r.floorPolygon.length < 3 || (!shown(planLayer.floor) && r.id !== o.highlightRoom)) continue
     trace(r.floorPolygon.map(pt))
     ctx.fillStyle = r.id === o.highlightRoom ? '#e0f0ff' : '#f6f6f6'
     ctx.fill()
   }
   if (o.grid) drawGrid(ctx, plan, layout, o.grid)
+  // Stairs, under the walls
+  if (shown(planLayer.stair)) for (const st of stairs) renderShapes(ctx, st.shapes, (x, y) => pt({ x, y }), { color: st.id === sel.stair ? selectColor : '#7a6a52', width: (st.id === sel.stair ? 2 : 1) * k, scale: s })
+  // Objects the scanner saw
+  if (shown(planLayer.object)) for (const f of plan.fixtures) {
+    trace(fixtureCorners(f).map(pt))
+    ctx.setLineDash([4 * k, 3 * k])
+    ctx.strokeStyle = f.id === sel.object ? selectColor : '#8f8a78'
+    ctx.lineWidth = (f.id === sel.object ? 2 : 1) * k
+    ctx.stroke()
+    ctx.setLineDash([])
+    const c = pt(f.center)
+    text(ctx, f.name, c.x, c.y, { size: 8.5 * k, color: '#6f6a5a' })
+  }
   // Walls
   ctx.lineCap = 'square'
-  for (const w of plan.walls) {
+  if (shown(planLayer.wall)) for (const w of plan.walls) {
     const off = mul(w.outward, w.thickness / 2)
     line(pt(add(w.start, off)), pt(add(w.end, off)), w.id === sel.wall ? selectColor : '#262626', Math.max(w.thickness * s, 3 * k))
   }
   // Columns
   const inside = plan.rooms[0] ? centroid(plan.rooms[0].floorPolygon) : null
-  for (const c of plan.columns) {
+  if (shown(planLayer.column)) for (const c of plan.columns) {
     const chosen = c.id === sel.column
     const pts = columnCorners(c).map(pt)
     trace(pts)
@@ -145,7 +170,7 @@ export function drawPlan(ctx: CanvasRenderingContext2D, plan: Plan, layout: Layo
   // Doors and windows
   for (const op of plan.openings) {
     const w = walls.get(op.wallId)
-    if (!w) continue
+    if (!w || !shown(openingLayer(op.kind))) continue
     const dir = wallDirection(w), t = w.thickness
     const p0 = add(w.start, mul(dir, op.centerOffset - op.width / 2)), p1 = add(w.start, mul(dir, op.centerOffset + op.width / 2))
     const chosen = op.id === sel.opening
@@ -210,7 +235,7 @@ export function drawPlan(ctx: CanvasRenderingContext2D, plan: Plan, layout: Layo
   }
   // Wall lengths, outside
   const dim = '#1a59bf'
-  for (const w of plan.walls) {
+  if (shown(planLayer.dimension)) for (const w of plan.walls) {
     const ox = w.outward.x, oy = -w.outward.y, gap = Math.max(w.thickness * s, 3 * k) + 16 * k
     const a = pt(w.start), c = pt(w.end), la = v2(a.x + ox * gap, a.y + oy * gap), lc = v2(c.x + ox * gap, c.y + oy * gap)
     line(la, lc, dim, 0.8 * k)
@@ -228,14 +253,27 @@ export function drawPlan(ctx: CanvasRenderingContext2D, plan: Plan, layout: Layo
     if (fits) text(ctx, fits[0], (la.x + lc.x) / 2, (la.y + lc.y) / 2, { size: fits[1] * k, weight: 500, color: dim, angle: readable(la, lc), back: '#fff' })
   }
   // Rooms' names and areas
-  for (const r of plan.rooms) {
+  if (shown(planLayer.roomText)) for (const r of plan.rooms) {
     if (r.floorPolygon.length < 3) continue
     const c = pt(centroid(r.floorPolygon))
     text(ctx, r.name, c.x, c.y - 9 * k, { size: 16 * k, weight: 600, color: '#000' })
     text(ctx, L('%@ m² · Height %@', area(r.area), mm(r.height)), c.x, c.y + 11 * k, { size: 10 * k, color: '#555' })
   }
+  // Where photos were taken from
+  if (o.hidden && shown(planLayer.photo)) for (const p of plan.sitePhotos) {
+    const a = pt(p.cameraPosition), way = Math.atan2(-p.cameraDirection.y, p.cameraDirection.x)
+    ctx.fillStyle = 'rgba(137,68,171,.25)'
+    ctx.beginPath()
+    ctx.moveTo(a.x, a.y)
+    ctx.arc(a.x, a.y, 18 * k, way - 0.45, way + 0.45)
+    ctx.fill()
+    ctx.fillStyle = '#8944ab'
+    ctx.beginPath()
+    ctx.arc(a.x, a.y, 5 * k, 0, Math.PI * 2)
+    ctx.fill()
+  }
   // Notes and measurements
-  for (const n of plan.annotations) {
+  if (shown(planLayer.note)) for (const n of plan.annotations) {
     const a = pt(n.position)
     if (n.kind === 'note') {
       ctx.fillStyle = '#0a7aff'
@@ -305,7 +343,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, plan: Plan, design: D
   const map = (x: number, y: number) => pt({ x, y })
   const shown = (layer: string) => layer === 'none' || !o.layers || o.layers.has(layer)
   for (const r of data.runs) {
-    if (!shown(r.layer)) continue
+    if (!shown(r.layer) || o.hiddenIds?.has(r.id)) continue
     const strong = !o.focus || layerTrade(r.layer) === o.focus
     ctx.globalAlpha = strong ? 1 : 0.25
     renderShapes(ctx, strong ? r.shapes : r.shapes.filter((x) => x[0] !== 't'), map, { color: r.color, width: (r.id === o.selection?.route ? 3.2 : 1.7) * k, scale: s })
@@ -337,7 +375,7 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, plan: Plan, design: D
   const rank = (i: Item) => (itemType(i.typeId).mount === 'floor' ? 0 : 1)
   for (const item of [...design.items].sort((a, b) => rank(a) - rank(b))) {
     const symbol = data.symbols.get(item.id)
-    if (!symbol || !shown(item.layer)) continue
+    if (!symbol || !shown(item.layer) || o.hiddenIds?.has(item.id)) continue
     const t = itemType(item.typeId), strong = !o.focus || t.trade === o.focus, chosen = item.id === o.selection?.item
     const b = shapeBounds(symbol.shapes)
     if (b) {
@@ -393,16 +431,17 @@ export function drawOverlay(ctx: CanvasRenderingContext2D, plan: Plan, design: D
 
 // MARK: - Hits
 
-export type Hit = { kind: 'column' | 'opening' | 'wall'; id: string } | { kind: 'floor'; room?: string }
+export type Hit = { kind: 'column' | 'opening' | 'wall'; id: string } | { kind: 'floor'; id?: string }
 
-export function hitPlan(plan: Plan, p: Vec2, scale: number): Hit {
+export function hitPlan(plan: Plan, p: Vec2, scale: number, hidden?: Set<string>): Hit {
   const tol = Math.max(16 / scale, 0.1)
-  const column = plan.columns.find((c) => pointInPolygon(p, columnCorners(c, tol / 2)))
+  const shown = (layer: string) => !hidden?.has(layer)
+  const column = shown(planLayer.column) && plan.columns.find((c) => pointInPolygon(p, columnCorners(c, tol / 2)))
   if (column) return { kind: 'column', id: column.id }
   let best = Infinity, opening = '', wall = ''
   for (const o of plan.openings) {
     const w = plan.walls.find((x) => x.id === o.wallId)
-    if (!w) continue
+    if (!w || !shown(openingLayer(o.kind))) continue
     const d0 = wallDirection(w), base = add(w.start, mul(w.outward, w.thickness / 2))
     const d = segmentDistance(p, add(base, mul(d0, o.centerOffset - o.width / 2)), add(base, mul(d0, o.centerOffset + o.width / 2)))
     if (d < tol + w.thickness / 2 && d < best) {
@@ -411,7 +450,7 @@ export function hitPlan(plan: Plan, p: Vec2, scale: number): Hit {
     }
   }
   if (opening) return { kind: 'opening', id: opening }
-  for (const w of plan.walls) {
+  if (shown(planLayer.wall)) for (const w of plan.walls) {
     const off = mul(w.outward, w.thickness / 2)
     const d = segmentDistance(p, add(w.start, off), add(w.end, off))
     if (d < tol + w.thickness / 2 && d < best) {
@@ -420,7 +459,7 @@ export function hitPlan(plan: Plan, p: Vec2, scale: number): Hit {
     }
   }
   if (wall) return { kind: 'wall', id: wall }
-  return { kind: 'floor', room: plan.rooms.find((r) => pointInPolygon(p, r.floorPolygon))?.id }
+  return { kind: 'floor', id: plan.rooms.find((r) => pointInPolygon(p, r.floorPolygon))?.id }
 }
 
 /** How far a point is from a wall's left corner, seen from its room */
@@ -445,6 +484,7 @@ export function PlanView({ session, rev, options, events, resetKey }: { session:
   latest.current = { session, rev, options, events }
   const view = useRef({ z: 1, x: 0, y: 0, w: 0, h: 0 })
   const cache = useRef<OverlayData | null>(null)
+  const stairs = useRef<{ key: string; list: StairShapes[] }>({ key: '', list: [] })
   const frame = useRef(0)
 
   const layout = (): Layout => {
@@ -473,7 +513,9 @@ export function PlanView({ session, rev, options, events, resetKey }: { session:
     ctx.fillStyle = '#fff'
     ctx.fillRect(0, 0, w, h)
     const l = layout()
-    drawPlan(ctx, s.plan, l, w, h, o)
+    const stairKey = `${s.project.id}|${r}`
+    if (stairs.current.key !== stairKey) stairs.current = { key: stairKey, list: s.plan.stairs?.length ? call<StairShapes[]>('stairs.shapes') : [] }
+    drawPlan(ctx, s.plan, l, w, h, o, stairs.current.list)
     if (o.trades || o.draft || o.points) {
       const key = `${s.project.id}|${r}|${Math.round(Math.log2(l.s) * 5)}`
       if (cache.current?.key !== key) {

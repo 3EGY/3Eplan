@@ -2,12 +2,12 @@
 import { useState } from 'preact/hooks'
 import { call } from './core'
 import { columnTitle, isArabic, L, mm, openingTitle, styleKinds, styleTitle, tr, unit } from './i18n'
-import type { Annotation, Column, Opening, Wall } from './model'
-import { cornerGaps, dot, leftDirection, wallDirection } from './model'
+import type { Annotation, Column, Opening, OpeningFill, Wall } from './model'
+import { cornerGaps, dot, leftDirection, usualGlass, wallDirection } from './model'
 import { savePhoto, showPhoto, StoredImage } from './photos'
 import type { Session } from './state'
 import { settings } from './state'
-import { attempt, cls, confirmDelete, Icon, MmRow, NumberField, pickFiles, RepeatButton, Row, Section, Segmented, Select, Sheet, Toggle, usePref } from './ui'
+import { attempt, cls, confirmDelete, Icon, MmRow, NumberField, pickFiles, RepeatButton, Row, Section, Segmented, Select, Sheet, toast, Toggle, usePref } from './ui'
 
 const cancelButton = (close: () => void) => <button class="textbtn" onClick={close}>{L('Cancel')}</button>
 const saveButton = (save: () => void, disabled = false) => <button class="textbtn bold" disabled={disabled} onClick={save}>{L('Save')}</button>
@@ -54,6 +54,11 @@ export function OpeningSheet({ session, opening, close }: { session: Session; op
     }))
     close()
   }
+  const applyToAll = () => {
+    const { opacity, above, below } = o
+    session.edit((d) => { for (const x of d.plan.openings) if (x.kind === 'window') Object.assign(x, { opacity, above, below }) })
+    toast(tr('Applied to every window', 'تم التطبيق على كل الشبابيك'))
+  }
   const remove = async () => {
     if (!(await confirmDelete(L('Delete this door or window?')))) return
     session.edit((d) => { d.plan.openings = d.plan.openings.filter((x) => x.id !== o.id) })
@@ -86,10 +91,40 @@ export function OpeningSheet({ session, opening, close }: { session: Session; op
         <MmRow label={L('Height')} value={o.height} onChange={(height) => change({ height })} />
         {o.kind === 'window' && <MmRow label={L('Sill height')} value={o.sillHeight} onChange={(sillHeight) => change({ sillHeight })} />}
       </Section>
+      {o.kind === 'window' && (
+        <Section title={tr('Glass and masonry in 3D', 'الزجاج والمباني في 3D')} footer={tr('What closes the wall over the window and under it.', 'ما يسد الحائط فوق الشباك وتحته.')}>
+          <TransparencyRow value={o.opacity ?? usualGlass} onChange={(opacity) => change({ opacity })} />
+          <FillRow label={tr('Above the window', 'فوق الشباك')} value={o.above ?? 'wall'} onChange={(above) => change({ above })} />
+          <FillRow label={tr('Below the window', 'تحت الشباك')} value={o.below ?? 'wall'} onChange={(below) => change({ below })} />
+          {plan.openings.filter((x) => x.kind === 'window').length > (isNew ? 0 : 1) && <Row icon="window" label={tr('Apply to every window', 'تطبيق على كل الشبابيك')} onClick={applyToAll} />}
+        </Section>
+      )}
+      {o.kind !== 'window' && (
+        <Section>
+          <FillRow label={o.kind === 'door' ? tr('Above the door', 'فوق الباب') : tr('Above the opening', 'فوق الفتحة')} value={o.above ?? 'wall'} onChange={(above) => change({ above })} />
+        </Section>
+      )}
       {wall && <Section><Row label={L('Wall')} detail={<span dir="ltr">{`${wall.id} · ${mm(wall.length)} × ${mm(wall.height)} ${unit.mm}`}</span>} /></Section>}
       {!isNew && <Section><Row label={L('Delete this door or window')} danger onClick={() => void remove()} /></Section>}
     </Sheet>
   )
+}
+
+/** How see-through: 0% is solid */
+export function TransparencyRow({ value, onChange }: { value: number; onChange: (opacity: number) => void }) {
+  const clear = Math.round((1 - value) * 100)
+  return (
+    <label class="row">
+      <span class="rowlabel">{tr('Transparency', 'الشفافية')}</span>
+      <input type="range" min={0} max={95} step={5} value={clear} style={{ width: '42%' }} aria-label={tr('Transparency', 'الشفافية')} onInput={(e) => onChange(1 - Number(e.currentTarget.value) / 100)} />
+      <b class="num" dir="ltr" style={{ minWidth: '44px', textAlign: 'center' }}>{clear}%</b>
+    </label>
+  )
+}
+
+export const fillTitles: [OpeningFill, string][] = [['wall', tr('Masonry', 'مباني')], ['glass', tr('Glass', 'زجاج')], ['open', tr('Nothing', 'بدون')]]
+export function FillRow({ label, value, onChange }: { label: string; value: OpeningFill; onChange: (v: OpeningFill) => void }) {
+  return <div class="row"><span class="rowlabel">{label}</span><Segmented small value={value} onChange={onChange} options={fillTitles} /></div>
 }
 
 // MARK: - Columns

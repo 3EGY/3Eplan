@@ -5,7 +5,7 @@ import {
   Flame, Folder, FolderPlus, Grid3x3, Hammer, Hand, Image, Info, Languages, Layers, LayoutGrid, Lightbulb, Link, List, ListChecks, Magnet, Maximize,
   MessageSquareWarning, Minus, MousePointer2, Move, Move3d, Network, Package, PaintRoller, PanelsTopLeft, Pencil, PencilRuler, Plug, Plus, Printer, Redo2, RotateCcw, RotateCw, Route,
   Ruler, Save, Scan, ScanLine, Search, Settings2, Share, SlidersHorizontal, Smartphone, Sofa, Sparkles, SquareDashedMousePointer, StickyNote, Table2, ToggleLeft, Trash2, TriangleAlert, Type, Undo2, Upload,
-  WandSparkles, Waypoints, Wifi, Wrench, X, Zap, ZoomIn, ZoomOut, Spline, Grid2x2, Pipette, Unlink, ScanSearch, Scissors, Clipboard, SquareCheck, CornerDownRight, RectangleHorizontal, Circle, Crosshair,
+  WandSparkles, Waypoints, Wifi, Wrench, X, Zap, ZoomIn, ZoomOut, Spline, Grid2x2, Pipette, Unlink, ScanSearch, Scissors, Clipboard, SquareCheck, CornerDownRight, RectangleHorizontal, Circle, Crosshair, ScanEye, Merge, FlipVertical2, ArrowUp,
 } from 'lucide'
 
 type IconNode = [string, Record<string, string | number>][]
@@ -23,6 +23,7 @@ const table = {
   sparkles: Sparkles, selectBox: SquareDashedMousePointer, note: StickyNote, table: Table2, toggle: ToggleLeft, trash: Trash2, warning: TriangleAlert, text: Type, undo: Undo2, upload: Upload,
   wand: WandSparkles, waypoints: Waypoints, wifi: Wifi, wrench: Wrench, close: X, zap: Zap, zoomIn: ZoomIn, zoomOut: ZoomOut, spline: Spline, window: Grid2x2, color: Pipette, unlink: Unlink,
   find: ScanSearch, cut: Scissors, paste: Clipboard, square: SquareCheck, corner: CornerDownRight, rect: RectangleHorizontal, circle: Circle, target: Crosshair,
+  only: ScanEye, merge: Merge, flip: FlipVertical2, climb: ArrowUp, stairs: [['path', { d: 'M3 20h18V4h-4.5v4H12v4H7.5v4H3z' }]],
 } as unknown as Record<string, IconNode>
 
 export type IconName = keyof typeof table

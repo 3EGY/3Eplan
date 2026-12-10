@@ -12,7 +12,21 @@ export type OpeningKind = 'door' | 'window' | 'opening'
 export interface Opening {
   id: string; kind: OpeningKind; wallId: string; centerOffset: number; width: number; height: number; sillHeight: number
   isOpen?: boolean; style?: string; hinge?: 'left' | 'right'; opensOutward?: boolean
+  /** What closes the wall above and below it (missing: masonry) */
+  above?: OpeningFill; below?: OpeningFill
+  /** How solid the glass looks in 3D (missing: see-through) */
+  opacity?: number
 }
+export type OpeningFill = 'wall' | 'glass' | 'open'
+export const usualGlass = 0.35
+/** `start` is the middle of the lowest edge and `yaw` the way up (radians); `base` below 0 leads down from this floor */
+export interface Stair {
+  id: string; start: Vec2; yaw: number; width: number; tread: number; steps: number; rise: number; base: number
+  shape: 'straight' | 'lShape' | 'uShape'; turnsRight: boolean; firstSteps?: number; gap?: number; landing?: number; source: string
+}
+/** A real layer of the project with what is on it */
+export interface SurveyMember { kind: 'wall' | 'opening' | 'column' | 'stair' | 'room' | 'note' | 'photo' | 'item' | 'route' | 'object'; id: string; title: string; detail: string }
+export interface SurveyLayer { id: string; title: string; section: string; color: string; count: number; members: SurveyMember[] }
 export interface Column {
   id: string; kind: 'pilaster' | 'freestanding'; center: Vec2; width: number; depth: number; yaw: number; height: number
   wallIds: string[]; source: string
@@ -30,7 +44,7 @@ export interface Plan {
   schemaVersion: number
   meta: { projectName: string; createdAt: string; device: string; appVersion: string; units: string; coordinateSystem: string; notes: string[] }
   rooms: Room[]; walls: Wall[]; openings: Opening[]; fixtures: Fixture[]; annotations: Annotation[]
-  sitePhotos: SitePhoto[]; columns: Column[]; north?: unknown
+  sitePhotos: SitePhoto[]; columns: Column[]; stairs?: Stair[]; north?: unknown
 }
 
 export type Trade = 'electrical' | 'plumbing' | 'finishes' | 'carpentry' | 'furniture'
@@ -88,6 +102,13 @@ export interface CatalogData {
 
 /** ["l",x,y,x,y] ["p",closed,filled,x,y…] ["c",x,y,r,filled] ["a",x,y,r,start,end] ["t",text,x,y,height,angle,align] */
 export type Shape = (string | number)[]
+
+/** The project's layers the page knows by name (the core's ids) */
+export const planLayer = {
+  floor: 'A-FLOOR', wall: 'A-WALL', column: 'A-COLUMN', stair: 'A-STAIR', door: 'A-DOOR', window: 'A-WINDOW', opening: 'A-OPENING', ceiling: 'A-CEILING', photo: 'A-PHOTO',
+  dimension: 'A-DIM', roomText: 'A-ROOM-TEXT', note: 'A-NOTE', object: 'A-OBJECT',
+}
+export const openingLayer = (kind: OpeningKind) => planLayer[kind]
 
 // Geometry helpers
 export const v2 = (x: number, y: number): Vec2 => ({ x, y })

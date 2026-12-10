@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
-import { useEffect, useState } from 'preact/hooks'
-import { call } from './core'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { call, callBytes } from './core'
 import { area, dateText, isArabic, L, setLanguage, tr } from './i18n'
 import { pickDrawing, pickProjectFile, removeProject, shareProjectFile } from './importing'
 import type { Project } from './model'
@@ -14,12 +14,20 @@ import { confirmDelete, Empty, Icon, IconButton, message, NavBar, openMenu, open
 
 /** Pictures of the projects' models */
 export const thumbs = signal<Record<string, string>>({})
+/** The latest project's model, shown turning */
+const latestModel = signal<{ id: string; at: string; glb: Uint8Array } | null>(null)
 let making = false
 
 async function makeThumbs(list: Project[]) {
   if (making) return
   making = true
   try {
+    const first = list[0]
+    const m = latestModel.value
+    if (first?.plan.walls.length && !session.value && !route.value[0] && !(m?.id === first.id && m.at === first.updatedAt)) {
+      call('project.open', { project: first })
+      latestModel.value = { id: first.id, at: first.updatedAt, glb: callBytes('export.glb:view') }
+    }
     for (const p of list) {
       if (route.value[0]) return
       const saved = await store.getValue<{ at: string; url: string }>(`thumb/${p.id}`)
@@ -132,6 +140,41 @@ function Thumb({ id, big }: { id: string; big?: boolean }) {
   return <div class={big ? 'ph' : 'thumb'} style={big ? { display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6c8fbd' } : undefined}><Icon name="cube" size={big ? 46 : 28} stroke={1.5} /></div>
 }
 
+/** The latest project: its model turns slowly, and follows a sideways drag; a tap opens the project */
+function Latest({ p }: { p: Project }) {
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const [live, setLive] = useState(false)
+  const model = latestModel.value
+  const glb = model?.id === p.id ? model.glb : null
+  const open = () => go(`/p/${p.id}`)
+  useEffect(() => {
+    if (!glb || !canvas.current) return
+    const el = canvas.current
+    let stop: (() => void) | null = null, gone = false
+    void import('./view3d').then((m) => m.turntable(el, glb)).then((end) => {
+      if (gone) return end()
+      stop = end
+      setLive(true)
+    }).catch((e) => console.warn('turning model', e))
+    return () => {
+      gone = true
+      stop?.()
+      setLive(false)
+    }
+  }, [glb])
+  const down = useRef<{ x: number; y: number } | null>(null)
+  return (
+    <div class="latest">
+      <div class={live ? 'view live' : 'view'} onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY } }}
+        onClick={(e) => { if (!down.current || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) < 6) open() }}>
+        <Thumb id={p.id} big />
+        {glb && <canvas key={model!.at} ref={canvas} aria-label={tr('3D model', 'نموذج ثلاثي الأبعاد')} />}
+      </div>
+      <button class="cap" onClick={open}><div style={{ flex: 1, minWidth: 0 }}><b>{p.name}</b><div class="secondary" style={{ fontSize: '13px' }}>{summary(p)}</div></div><span class="btn primary small">{tr('Open', 'فتح')}</span></button>
+    </div>
+  )
+}
+
 export function Home() {
   const [search, setSearch] = useState('')
   const list = projects.value
@@ -172,10 +215,7 @@ export function Home() {
           </div>
           {latest && !term && (
             <Section title={tr('Latest project', 'آخر مشروع')}>
-              <button class="latest" onClick={() => go(`/p/${latest.id}`)}>
-                <Thumb id={latest.id} big />
-                <div class="cap"><div style={{ flex: 1, minWidth: 0 }}><b>{latest.name}</b><div class="secondary" style={{ fontSize: '13px' }}>{summary(latest)}</div></div><span class="btn primary small">{tr('Open', 'فتح')}</span></div>
-              </button>
+              <Latest key={latest.id} p={latest} />
             </Section>
           )}
           {list.length > 1 && <div class="searchbar"><Icon name="search" size={18} /><input type="search" placeholder={L('Workspace.search')} value={search} onInput={(e) => setSearch(e.currentTarget.value)} /></div>}

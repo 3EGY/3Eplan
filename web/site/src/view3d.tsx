@@ -6,26 +6,23 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { callBytes } from './core'
 import { area, L, mm, openingTitle, tr } from './i18n'
 import type { Plan, SitePhoto, Vec3 } from './model'
-import { add, centroid, maxHeight, mul, norm, planBounds, sub, wallDirection } from './model'
+import { add, centroid, maxHeight, mul, norm, planBounds, planLayer, sub, wallDirection } from './model'
 import { uiFont } from './shapes'
 import type { Session } from './state'
 
 export interface ModelOptions {
-  ceiling: boolean
-  dimensions: boolean
-  photos: boolean
-  items: boolean
+  /** Layers that are not shown (the core's layer ids) */
+  hidden: string[]
   room?: string | null
   wall?: string
-  item?: string
+  /** The element in hand: its kind and id, as "stair:ST1" */
+  selected?: string
   pending?: Vec3 | null
 }
 
 export interface ModelHit {
-  kind: 'wall' | 'opening' | 'column' | 'item' | 'route' | 'floor' | 'annotation' | 'photo' | 'other' | 'none'
+  kind: 'wall' | 'opening' | 'column' | 'stair' | 'item' | 'route' | 'object' | 'floor' | 'annotation' | 'photo' | 'other' | 'none'
   id?: string
-  /** The trade element's code */
-  code?: string
   /** Where, in plan coordinates */
   point?: Vec3
 }
@@ -191,6 +188,12 @@ function owner(o: THREE.Object3D | null): Record<string, string> | null {
   return null
 }
 
+/** What each part of the model is to the page */
+const partKinds: Record<string, ModelHit['kind']> = {
+  wall: 'wall', door: 'opening', window: 'opening', opening: 'opening', column: 'column', stairs: 'stair', 'trade element': 'item', route: 'route',
+  'scanned object': 'object', floor: 'floor', ceiling: 'floor',
+}
+
 const unlit = (color: string | number, opacity = 1) => new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity })
 
 function stickBetween(a: THREE.Vector3, b: THREE.Vector3, radius: number, color: string): THREE.Mesh {
@@ -204,18 +207,24 @@ function stickBetween(a: THREE.Vector3, b: THREE.Vector3, radius: number, color:
 /** Labels, notes, measurements and photo positions */
 function buildMarks(plan: Plan, o: ModelOptions): THREE.Group {
   const g = new THREE.Group()
+  const shown = (id: string) => !o.hidden.includes(id)
   const dim = '#0a66c2', orange = '#d97700'
   const put = (t: string, at: Vec3, color: string, size: number) => {
     const s = label(t, { color, size })
     s.position.copy(toScene(at))
     g.add(s)
   }
-  if (o.dimensions) {
+  if (shown(planLayer.roomText)) {
     for (const r of plan.rooms) {
       if (r.floorPolygon.length < 3) continue
       const c = centroid(r.floorPolygon)
       put(L('%@ %@ m² · Height %@', r.name, area(r.area), mm(r.height)), { x: c.x, y: c.y, z: 0.15 }, '#1c1c1e', 13)
-      if (o.room && o.room !== r.id) continue
+    }
+  }
+  if (shown(planLayer.dimension)) {
+    for (const r of plan.rooms) {
+      if (r.floorPolygon.length < 3 || (o.room && o.room !== r.id)) continue
+      const c = centroid(r.floorPolygon)
       const corner = r.floorPolygon[0], p = add(corner, mul(norm(sub(c, corner)), 0.25))
       g.add(stickBetween(toScene({ ...p, z: 0 }), toScene({ ...p, z: r.height }), 0.008, dim))
       for (const z of [0, r.height]) {
@@ -252,7 +261,7 @@ function buildMarks(plan: Plan, o: ModelOptions): THREE.Group {
     if (id) m.userData = { kind: 'annotation', id }
     g.add(m)
   }
-  for (const n of plan.annotations) {
+  for (const n of shown(planLayer.note) ? plan.annotations : []) {
     if (n.kind === 'note') {
       dot(n.position, 0.07, '#0a7aff', n.id)
       put(`${n.number}${n.photos.length ? ' 📷' : ''}`, { ...n.position, z: n.position.z + 0.16 }, '#0a7aff', 11)
@@ -269,7 +278,7 @@ function buildMarks(plan: Plan, o: ModelOptions): THREE.Group {
     }
   }
   if (o.pending) dot(o.pending, 0.04, '#f08a00')
-  if (o.photos) for (const p of plan.sitePhotos) if (!o.room || !p.roomId || p.roomId === o.room) g.add(photoMark(p))
+  if (shown(planLayer.photo)) for (const p of plan.sitePhotos) if (!o.room || !p.roomId || p.roomId === o.room) g.add(photoMark(p))
   return g
 }
 
@@ -303,14 +312,20 @@ export function ModelView({ session, rev, options, onTap }: { session: Session; 
     const plan = s.plan
     const roomName = o.room ? plan.rooms.find((r) => r.id === o.room)?.name : null
     const chosen = new THREE.Color('#f08a00')
+    const hidden = new Set(o.hidden)
     g?.traverse((node) => {
       const d = node.userData as Record<string, string>
       if (!d.type) return
-      if (d.type === 'ceiling') node.visible = o.ceiling && (!roomName || d.room === roomName)
-      else if (d.type === 'trade element' || d.type === 'route') node.visible = o.items && (!roomName || !d.room || d.room === roomName)
+      let visible = !hidden.has(d.layer)
+      if (d.type === 'ceiling') visible &&= !roomName || d.room === roomName
+      else if (d.type === 'trade element' || d.type === 'route') visible &&= (!roomName || !d.room || d.room === roomName)
+      node.visible = visible
       const mesh = node as THREE.Mesh
       if (!mesh.isMesh) return
-      const on = (d.type === 'wall' && d.id === o.wall) || (d.type === 'trade element' && !!o.item && d.code === o.item) || (d.type === 'floor' && !!roomName && d.room === roomName)
+      const kind = partKinds[d.type]
+      const on = kind === 'floor'
+        ? d.type === 'floor' && (d.id === o.room || o.selected === `room:${d.id}`)
+        : d.id !== undefined && (kind === 'wall' ? d.id === o.wall : o.selected === `${kind}:${d.id}`)
       const mine = mesh.userData.plain as THREE.Material | undefined
       if (on && !mine) {
         mesh.userData.plain = mesh.material
@@ -347,18 +362,11 @@ export function ModelView({ session, rev, options, onTap }: { session: Session; 
       for (const h of hits) {
         const d = owner(h.object)
         const point = toPlan(h.point)
-        if (!d) continue
+        // A ceiling is seen through, so a tap goes through it too
+        if (!d || d.type === 'ceiling') continue
         const tap = latest.current.onTap
         if (d.kind) return tap({ kind: d.kind as ModelHit['kind'], id: d.id, point })
-        switch (d.type) {
-          case 'wall': return tap({ kind: 'wall', id: d.id, point })
-          case 'door': case 'window': return tap({ kind: 'opening', id: d.id, point })
-          case 'column': return tap({ kind: 'column', id: d.id, point })
-          case 'trade element': return tap({ kind: 'item', code: d.code, point })
-          case 'route': return tap({ kind: 'route', code: d.code, point })
-          case 'floor': return tap({ kind: 'floor', id: latest.current.session.plan.rooms.find((r) => r.name === d.room)?.id, point })
-          default: return tap({ kind: 'other', point })
-        }
+        return tap({ kind: partKinds[d.type] ?? 'other', id: d.id, point })
       }
       latest.current.onTap({ kind: 'none' })
     }
@@ -433,6 +441,87 @@ export async function snapshot(width: number, height: number): Promise<string> {
   renderer.dispose()
   renderer.forceContextLoss()
   return url
+}
+
+/** A model that turns slowly by itself, and by dragging; it rests while it is out of sight */
+export async function turntable(canvas: HTMLCanvasElement, glb: Uint8Array): Promise<() => void> {
+  const g = await parse(glb)
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2))
+  const scene = new THREE.Scene()
+  scene.background = background
+  light(scene)
+  g.traverse((n) => {
+    if (['ceiling', 'route'].includes(n.userData.type)) n.visible = false
+    const m = (n as THREE.Mesh).material as THREE.Material | undefined
+    if (m?.transparent) m.depthWrite = false
+  })
+  scene.add(g)
+  const box = new THREE.Box3().setFromObject(g), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3())
+  const reach = Math.max(Math.hypot(size.x, size.z) / 2, 1)
+  const camera = new THREE.PerspectiveCamera(30, 1, 0.1, reach * 40 + 100)
+  const controls = new OrbitControls(camera, canvas)
+  // Sideways drags turn the model; up and down still scrolls the page
+  canvas.style.touchAction = 'pan-y'
+  controls.enableZoom = controls.enablePan = false
+  controls.enableDamping = true
+  controls.minPolarAngle = 0.5
+  controls.maxPolarAngle = 1.35
+  controls.autoRotate = !matchMedia('(prefers-reduced-motion: reduce)').matches
+  controls.autoRotateSpeed = 1.5
+  controls.target.copy(c)
+
+  const place = () => {
+    const w = Math.max(1, canvas.clientWidth), h = Math.max(1, canvas.clientHeight)
+    renderer.setSize(w, h, false)
+    camera.aspect = w / h
+    camera.updateProjectionMatrix()
+    const half = Math.tan((camera.fov * Math.PI) / 360), tilt = (38 * Math.PI) / 180
+    const up = reach * Math.sin(tilt) + (size.y / 2) * Math.cos(tilt)
+    const d = Math.max(up / half, reach / (half * camera.aspect)) + reach * 0.35
+    const from = camera.position.clone().sub(c)
+    if (from.lengthSq() < 1e-9) from.set(0.62, 0.72, 0.86)
+    camera.position.copy(c).addScaledVector(from.normalize(), d)
+    renderer.render(scene, camera)
+  }
+  camera.position.copy(c)
+  place()
+
+  let frame = 0, onScreen = true, last = 0
+  const step = (t: number) => {
+    frame = requestAnimationFrame(step)
+    controls.update(last ? Math.min(0.1, (t - last) / 1000) : 0.016)
+    last = t
+    renderer.render(scene, camera)
+  }
+  const run = () => {
+    const go = onScreen && !document.hidden
+    if (go && !frame) {
+      last = 0
+      frame = requestAnimationFrame(step)
+    } else if (!go && frame) {
+      cancelAnimationFrame(frame)
+      frame = 0
+    }
+  }
+  const sizes = new ResizeObserver(place), sight = new IntersectionObserver((e) => {
+    onScreen = e[e.length - 1].isIntersecting
+    run()
+  })
+  sizes.observe(canvas)
+  sight.observe(canvas)
+  document.addEventListener('visibilitychange', run)
+  run()
+  return () => {
+    cancelAnimationFrame(frame)
+    sizes.disconnect()
+    sight.disconnect()
+    document.removeEventListener('visibilitychange', run)
+    controls.dispose()
+    disposeAll(g)
+    renderer.dispose()
+    renderer.forceContextLoss()
+  }
 }
 
 /** The model as a USDZ file */
@@ -524,7 +613,7 @@ export function modelViewer(canvas: HTMLCanvasElement) {
   let alive = true, framed = false
   const viewer = {
     /** The name of the part that was tapped */
-    onTap: undefined as ((name: string | null) => void) | undefined,
+    onTap: undefined as ((name: string | null, info?: Record<string, string>) => void) | undefined,
     frame() {
       if (!model) return
       const box = new THREE.Box3().setFromObject(model)
@@ -538,6 +627,10 @@ export function modelViewer(canvas: HTMLCanvasElement) {
           disposeAll(model)
         }
         model = g
+        g.traverse((n) => {
+          const m = (n as THREE.Mesh).material as THREE.Material | undefined
+          if (m?.transparent) m.depthWrite = false
+        })
         stage.scene.add(g)
         const box = new THREE.Box3().setFromObject(g)
         if (!box.isEmpty() && !framed) {
@@ -558,11 +651,14 @@ export function modelViewer(canvas: HTMLCanvasElement) {
     },
   }
   stage.onTap = (hits) => {
-    let name: string | null = null
+    let name: string | null = null, info: Record<string, string> | undefined
     for (let o: THREE.Object3D | null = hits[0]?.object ?? null; o && o !== model; o = o.parent) {
-      if (o.userData.collection) name = String(o.userData.name ?? o.name)
+      if (o.userData.collection) {
+        info = o.userData as Record<string, string>
+        name = String(info.name ?? o.name)
+      }
     }
-    viewer.onTap?.(name)
+    viewer.onTap?.(name, info)
   }
   return viewer
 }

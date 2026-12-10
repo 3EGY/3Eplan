@@ -11,7 +11,7 @@ import type { Vec2 } from './model'
 import { len, now, sub } from './model'
 import { go, refresh } from './state'
 import * as store from './store'
-import { askText, attempt, busy, cls, Empty, errorText, Icon, IconButton, message, NavBar, openMenu, openSheet, Row, saveFile, Section, Sheet, StepRow, TextRow, toast, Toggle } from './ui'
+import { ask, askText, attempt, busy, cls, confirmDelete, Empty, errorText, Icon, IconButton, message, NavBar, openMenu, openSheet, Row, saveFile, Section, Sheet, StepRow, TextRow, toast, Toggle } from './ui'
 
 const DrawingEditor = lazy(() => import('./cadedit').then((m) => ({ default: m.DrawingEditor })))
 const Drawing3D = lazy(() => import('./cad3d').then((m) => ({ default: m.Drawing3D })))
@@ -376,15 +376,80 @@ export function openLayers(doc: DrawingDoc, o: { picture?: boolean; onPicture?: 
   openSheet((close) => <LayersSheet doc={doc} close={close} {...o} />)
 }
 
-function LayersSheet({ doc, close, picture, onPicture, record }: { doc: DrawingDoc; close: () => void; picture?: boolean; onPicture?: (v: boolean) => void; record?: boolean }) {
+/** Asks which layer takes a layer's elements, and moves them */
+export function moveLayer(doc: DrawingDoc, id: string, e: MouseEvent, done?: (to: string) => void) {
+  const count = doc.d.entities.filter((x) => x.layer === id).length
+  const others = doc.d.layers.filter((l) => l.id !== id)
+  if (!others.length) return toast(tr('There is no other layer', 'لا توجد طبقة أخرى'), true)
+  openMenu(e, others.map((l) => ({
+    label: l.id,
+    action: async () => {
+      const i = await ask(tr(`Move “${id}” into “${l.id}”?`, `نقل «${id}» إلى «${l.id}»؟`), tr(`Elements: ${count}`, `عدد العناصر: ${count}`), [
+        { label: tr('Move and remove the empty layer', 'نقل وحذف الطبقة الفارغة') }, { label: tr('Move and keep it empty', 'نقل مع إبقائها فارغة') }, { label: tr('Cancel', 'إلغاء'), cancel: true }])
+      if (i !== 0 && i !== 1) return
+      if (attempt(() => doc.edit('mergeLayer', { layer: id, to: l.id, remove: i === 0 }))) {
+        toast(tr(`“${id}” moved into “${l.id}”`, `تم نقل «${id}» إلى «${l.id}»`))
+        done?.(l.id)
+      }
+    },
+  })))
+}
+
+export const showOnlyLayer = (doc: DrawingDoc, id: string) => doc.set({ ...doc.d, layers: doc.d.layers.map((l) => ({ ...l, visible: l.id === id })) }, true)
+/** Everything but this layer */
+export const hideOnlyLayer = (doc: DrawingDoc, id: string) => doc.set({ ...doc.d, layers: doc.d.layers.map((l) => ({ ...l, visible: l.id !== id })) }, true)
+
+export async function renameLayer(doc: DrawingDoc, id: string): Promise<string | null> {
+  const name = await askText(tr('Rename layer', 'إعادة تسمية الطبقة'), id, tr('Layer name', 'اسم الطبقة'))
+  if (!name || name === id) return null
+  return attempt(() => { doc.edit('renameLayer', { layer: id, to: name }); return name })
+}
+
+export async function deleteLayer(doc: DrawingDoc, id: string): Promise<boolean> {
+  const count = doc.d.entities.filter((x) => x.layer === id).length
+  if (doc.d.layers.length < 2) {
+    toast(tr('A drawing keeps at least one layer', 'يجب أن تبقى طبقة واحدة على الأقل'), true)
+    return false
+  }
+  if (count && !(await confirmDelete(tr(`Delete layer “${id}”?`, `حذف الطبقة «${id}»؟`), tr(`Its ${count} elements are deleted with it.`, `سيتم حذف عناصرها (${count}) معها.`)))) return false
+  return !!attempt(() => { doc.edit('deleteLayer', { layer: id }); return true })
+}
+
+/** Every layer: show or hide it, show it alone, and more in its menu. `current` is the one new lines are drawn on */
+export function LayerRows({ doc, record, current, onCurrent }: { doc: DrawingDoc; record?: boolean; current?: string; onCurrent?: (id: string) => void }) {
   void doc.rev.value
+  const counts = new Map<string, number>()
+  for (const e of doc.d.entities) counts.set(e.layer, (counts.get(e.layer) ?? 0) + 1)
+  const alone = (id: string) => doc.d.layers.every((l) => l.visible === (l.id === id))
+  const menu = (e: MouseEvent, id: string) => {
+    const anchor = e
+    openMenu(e, [
+      onCurrent && { label: tr('Draw on it', 'الرسم عليها'), icon: 'draw', selected: id === current, action: () => onCurrent(id) },
+      { label: tr('Show this one only', 'إظهار هذه فقط'), icon: 'only', action: () => showOnlyLayer(doc, id) },
+      { label: tr('Hide this one only', 'إخفاء هذه فقط'), icon: 'eyeOff', action: () => hideOnlyLayer(doc, id) },
+      { label: tr('Move into another layer…', 'نقل إلى طبقة أخرى…'), icon: 'merge', action: () => moveLayer(doc, id, anchor, (to) => { if (id === current) onCurrent?.(to) }) },
+      { label: tr('Rename', 'إعادة تسمية'), icon: 'pencil', action: () => void renameLayer(doc, id).then((name) => { if (name && id === current) onCurrent?.(name) }) },
+      { label: tr('Delete', 'حذف'), icon: 'trash', danger: true, action: () => void deleteLayer(doc, id) },
+    ])
+  }
+  return <>{doc.d.layers.map((l) => (
+    <div class={cls('layerrow', !l.visible && 'off', l.id === current && 'current')} key={l.id}>
+      <IconButton icon={l.visible ? 'eye' : 'eyeOff'} label={l.visible ? tr('Hide', 'إخفاء') : tr('Show', 'إظهار')} onClick={() => setLayerVisible(doc, l.id, !l.visible, record)} size={19} />
+      <button class="name" onClick={() => (onCurrent ? onCurrent(l.id) : setLayerVisible(doc, l.id, !l.visible, record))}><span class="swatch" style={{ background: doc.color(l.id) }} /><span class="grow"><bdi>{l.id}</bdi></span><small class="num">{counts.get(l.id) ?? 0}</small></button>
+      <button class={cls('chip', 'small', alone(l.id) && 'on')} onClick={() => (alone(l.id) ? setLayerVisible(doc, null, true, record) : showOnlyLayer(doc, l.id))}>{tr('Only', 'فقط')}</button>
+      <IconButton icon="more" label={tr('More', 'المزيد')} onClick={(e) => menu(e, l.id)} size={19} />
+    </div>
+  ))}</>
+}
+
+function LayersSheet({ doc, close, picture, onPicture, record }: { doc: DrawingDoc; close: () => void; picture?: boolean; onPicture?: (v: boolean) => void; record?: boolean }) {
   const [shown, setShown] = useState(picture ?? true)
   return (
     <Sheet title={tr('Layers', 'الطبقات')} close={close} left={<button class="textbtn" onClick={() => setLayerVisible(doc, null, true, record)}>{tr('Show all', 'إظهار الكل')}</button>}
       right={<button class="textbtn bold" onClick={close}>{tr('Done', 'تم')}</button>}>
       {doc.underlay && onPicture && <Section><Toggle label={tr('Picture under the lines', 'الصورة تحت الخطوط')} value={shown} onChange={(v) => { setShown(v); onPicture(v) }} /></Section>}
       <Section title={tr('Layers', 'الطبقات')} footer={tr('Hidden layers are left out of measuring and of the PDF and image exports.', 'الطبقات المخفية لا تُستخدم في القياس ولا تظهر في تصدير PDF والصورة.')}>
-        {doc.d.layers.map((l) => <Toggle key={l.id} label={<><span class="swatch" style={{ background: doc.color(l.id) }} /><bdi>{l.id}</bdi></>} value={l.visible} onChange={(v) => setLayerVisible(doc, l.id, v, record)} />)}
+        <LayerRows doc={doc} record={record} />
       </Section>
     </Sheet>
   )

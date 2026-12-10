@@ -283,7 +283,8 @@ function nearestWall(walls: Wall[], p: Vec2, tolerance: number): Wall | undefine
   return found
 }
 
-function hitItem(p: Vec2, tolerance: number, items: Item[]): Item | undefined {
+/** The element at a point: signs near it, or furniture it is inside */
+export function hitItem(p: Vec2, tolerance: number, items: Item[]): Item | undefined {
   const far = (i: Item) => Math.hypot(i.position.x - p.x, i.position.y - p.y)
   const points = items.filter((i) => itemType(i.typeId).mount !== 'floor' && far(i) <= tolerance).sort((a, b) => far(a) - far(b))
   if (points.length) return points[0]
@@ -297,7 +298,7 @@ function hitItem(p: Vec2, tolerance: number, items: Item[]): Item | undefined {
 }
 
 /** The selected element, what can be done with it, and its runs */
-function ItemCard({ s, item, close, move, copy, wall }: { s: Session; item: Item; close: () => void; move: () => void; copy: () => void; wall: () => void }) {
+export function ItemCard({ s, item, close, move, copy, wall }: { s: Session; item: Item; close: () => void; move: () => void; copy: () => void; wall: () => void }) {
   const type = itemType(item.typeId), color = itemColor(item)
   const size = item.size ?? type.size!
   const detail = [

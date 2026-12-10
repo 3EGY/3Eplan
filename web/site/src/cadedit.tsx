@@ -9,8 +9,9 @@ import { DrawingCanvas } from './cadview'
 import { isArabic, parseNumber, tr } from './i18n'
 import type { Vec2 } from './model'
 import { add, len, mul, sub, v2 } from './model'
-import { openLayers } from './drawings'
-import { askText, attempt, cls, Icon, IconButton, message, NavBar, openMenu, openSheet, Segmented, Sheet, TextRow, toast, usePref } from './ui'
+import { hideOnlyLayer, LayerRows, moveLayer, openLayers, setLayerVisible, showOnlyLayer } from './drawings'
+import { renderShapes } from './shapes'
+import { askText, attempt, cls, Icon, IconButton, message, NavBar, openMenu, openSheet, Segmented, Select, Sheet, TextRow, toast, usePref, useWide } from './ui'
 
 type Tool = 'select' | 'line' | 'rectangle' | 'circle' | 'text' | 'erase'
 const tools: [Tool, string, string][] = [
@@ -367,6 +368,19 @@ class Editor {
   rotate(value: number) { if (this.selection.size) this.edit('rotate', { chosen: [...this.selection], value }) }
   toLayer(layer: string) { this.edit('layer', { chosen: [...this.selection], layer }) }
 
+  /** The chosen lines are the steps of stairs */
+  makeStairs() {
+    const before = this.doc.d.stairs?.length ?? 0
+    if (!this.edit('makeStairs', { chosen: [...this.selection] })) return
+    const now = this.doc.d.stairs ?? []
+    toast(now.length > before ? tr(`Stairs ${now.at(-1)!.id} made. Their way up and sizes are in “3D”.`, `تم إنشاء الدرج ${now.at(-1)!.id}. اتجاه صعوده ومقاساته في «3D».`) : tr('These stairs are there already', 'هذا الدرج موجود بالفعل'))
+  }
+
+  async changeText() {
+    const text = await askText(tr('Text', 'نص'), this.chosen()[0]?.text ?? '', tr('Text', 'النص'))
+    if (text) this.edit('text', { chosen: [...this.selection], text })
+  }
+
   /** Exactly two lines are chosen: they can be joined at a corner */
   get corner() { return this.selection.size === 2 && this.chosen().every((e) => e.kind === 'line') }
 
@@ -396,6 +410,10 @@ class Editor {
 
   draw = (ctx: CanvasRenderingContext2D, dpr: number, w: number, h: number, v: View) => {
     const { doc } = this, at = (p: Vec2) => toScreen(v, w, h, p)
+    // The stairs the user made or changed
+    if (doc.d.stairs?.length) {
+      for (const x of doc.stairs().symbols) renderShapes(ctx, x.shapes, (px, py) => at(v2(px, py)), { color: '#a0622d', width: 1.4, scale: v.s })
+    }
     if (this.selection.size) {
       const size = [...this.selection].join()
       if (this.highlight?.key !== doc.open || this.highlight.size !== size) this.highlight = { key: doc.open, size, path: chosenPath(doc.open, doc.paths, this.selection) }
@@ -494,6 +512,7 @@ export function DrawingEditor({ doc, port, close }: { doc: DrawingDoc; port: Vie
   const ed = useMemo(() => new Editor(doc, port), [])
   const rev = `${ed.rev.value}/${doc.rev.value}`
   const [opacity, setOpacity] = usePref('drawingEditor.pictureOpacity', 0.35)
+  const wide = useWide()
   const done = () => {
     void doc.saveNow()
     close()
@@ -530,8 +549,20 @@ export function DrawingEditor({ doc, port, close }: { doc: DrawingDoc; port: Vie
   const layerMenu = (e: MouseEvent) => openMenu(e, [
     ...doc.d.layers.map((l) => ({ label: l.id, selected: l.id === ed.layer, action: () => { ed.layer = l.id; ed.bump() } })),
     { label: tr('New layer…', 'طبقة جديدة…'), icon: 'plus', action: () => void ed.newLayer() },
-    { label: tr('Show and hide layers', 'إظهار وإخفاء الطبقات'), icon: 'eye', action: () => openLayers(doc, { record: true }) },
+    { label: tr('All the layers…', 'كل الطبقات…'), icon: 'layers', action: () => openLayers(doc, { record: true }) },
   ])
+  /** What can be done with one layer as a whole */
+  const oneLayerMenu = (e: MouseEvent, id: string) => {
+    const anchor = e
+    openMenu(e, [
+      { label: tr(`Show “${id}” only`, `إظهار «${id}» فقط`), icon: 'only', action: () => showOnlyLayer(doc, id) },
+      { label: tr(`Hide “${id}” only`, `إخفاء «${id}» فقط`), icon: 'eyeOff', action: () => { ed.selection.clear(); hideOnlyLayer(doc, id); ed.bump() } },
+      { label: tr('Show all the layers', 'إظهار كل الطبقات'), icon: 'eye', action: () => setLayerVisible(doc, null, true, true) },
+      { label: tr('Move it into another layer…', 'نقلها إلى طبقة أخرى…'), icon: 'merge', action: () => moveLayer(doc, id, anchor, (to) => { if (ed.layer === id) ed.layer = to; ed.bump() }) },
+    ])
+  }
+  const setCurrent = (id: string) => { ed.layer = id; ed.bump() }
+  const chosenLayers = [...new Set(ed.chosen().map((x) => x.layer))]
   const pictureMenu = (e: MouseEvent) => openMenu(e, [0, 0.2, 0.35, 0.6, 1].map((v) => ({
     label: v === 0 ? tr('Hidden', 'مخفية') : `${Math.round(v * 100)}%`, selected: Math.abs(opacity - v) < 0.01, action: () => setOpacity(v),
   })))
@@ -559,7 +590,8 @@ export function DrawingEditor({ doc, port, close }: { doc: DrawingDoc; port: Vie
           <IconButton icon="undo" label={tr('Undo', 'تراجع')} disabled={!doc.canUndo} onClick={() => ed.undo()} />
           <IconButton icon="redo" label={tr('Redo', 'إعادة')} disabled={!doc.canRedo} onClick={() => ed.redo()} />
         </>} />
-      <div class="work">
+      <div class="work split">
+       <div class="main">
         <div class="hintbar">
           <span class="grow">{hints[ed.tool]}</span>
         </div>
@@ -576,8 +608,10 @@ export function DrawingEditor({ doc, port, close }: { doc: DrawingDoc; port: Vie
             <IconButton icon="fit" label={tr('Fit to screen', 'ملء الشاشة')} onClick={() => port.fit()} />
             <IconButton icon="zoomIn" label={tr('Zoom in', 'تكبير')} onClick={() => port.zoom(1.4)} />
             <IconButton icon="zoomOut" label={tr('Zoom out', 'تصغير')} onClick={() => port.zoom(1 / 1.4)} />
+            {!wide && <IconButton icon="layers" label={tr('Layers', 'الطبقات')} onClick={() => openLayers(doc, { record: true })} />}
             {doc.underlay && <IconButton icon="image" label={tr('Picture under the lines', 'الصورة تحت الخطوط')} onClick={pictureMenu} />}
           </div>
+          {!wide && ed.selection.size > 0 && <div class="detailcard"><Details ed={ed} doc={doc} rev={rev} brief /></div>}
         </div>
         <div class="toolbar actionbar">
           {ed.tool === 'select' && (ed.selection.size === 0 ? (
@@ -599,6 +633,8 @@ export function DrawingEditor({ doc, port, close }: { doc: DrawingDoc; port: Vie
               {ed.corner && action(tr('Join corner', 'وصل الركن'), 'corner', () => ed.edit('corner', { chosen: [...ed.selection] }))}
               {action(tr('Clean up', 'تنظيف'), 'wand', () => void ed.cleanUp())}
               {action(tr('To layer', 'إلى طبقة'), 'layers', (e) => openMenu(e, doc.d.layers.map((l) => ({ label: l.id, action: () => ed.toLayer(l.id) }))))}
+              {chosenLayers.length === 1 && action(tr('Its layer', 'طبقته'), 'eye', (e) => oneLayerMenu(e, chosenLayers[0]))}
+              {ed.selection.size > 2 && action(tr('Stairs', 'درج'), 'stairs', () => ed.makeStairs())}
               {action(tr('Delete', 'حذف'), 'trash', () => ed.remove(), true)}
               {action(tr('Deselect', 'إلغاء التحديد'), 'close', () => { ed.selection.clear(); ed.bump() })}
             </>
@@ -626,7 +662,56 @@ export function DrawingEditor({ doc, port, close }: { doc: DrawingDoc; port: Vie
         <div class="toolbar bottom tools">
           {tools.map(([t, icon, title]) => <button key={t} class={cls('toolbtn', ed.tool === t && 'on')} onClick={() => ed.setTool(t)}><Icon name={icon} size={21} /><span>{title}</span></button>)}
         </div>
+       </div>
+       {wide && (
+         <div class="dock editside">
+           {ed.selection.size > 0 && <Details ed={ed} doc={doc} rev={rev} />}
+           <div>
+             <div class="head">
+               <span style={{ color: 'var(--tint)' }}><Icon name="layers" /></span>
+               <div class="t"><b>{tr('Layers', 'الطبقات')}</b></div>
+               <IconButton icon="plus" label={tr('New layer…', 'طبقة جديدة…')} onClick={() => void ed.newLayer()} />
+               <button class="textbtn" onClick={() => setLayerVisible(doc, null, true, true)}>{tr('Show all', 'إظهار الكل')}</button>
+             </div>
+             <span class="note">{tr('New lines go on the marked one', 'الخطوط الجديدة تُرسم على الطبقة المميزة')}</span>
+             <LayerRows doc={doc} record current={ed.layer} onCurrent={setCurrent} />
+           </div>
+         </div>
+       )}
       </div>
+    </div>
+  )
+}
+
+/** Everything known about what is chosen, and its layer */
+function Details({ ed, doc, rev, brief }: { ed: Editor; doc: DrawingDoc; rev: string; brief?: boolean }) {
+  const [open, setOpen] = useState(!brief)
+  const chosen = ed.chosen()
+  const rows = useMemo(() => attempt(() => doc.details([...ed.selection])) ?? [], [rev])
+  const layers = [...new Set(chosen.map((e) => e.layer))]
+  const one = chosen.length === 1 ? chosen[0] : undefined
+  const titles = [tr('Type', 'النوع'), tr('Layer', 'الطبقة')]
+  const rest = rows.filter((r) => !titles.includes(r.title))
+  const title = one ? rows[0]?.value ?? '' : tr(`${chosen.length} selected`, `${chosen.length} محدد`)
+  const visible = open ? rest : rest.slice(0, 2)
+  return (
+    <div class="details">
+      <button class="head" onClick={() => brief && setOpen(!open)} aria-expanded={brief ? open : undefined}>
+        <span class="t"><b>{title}</b><small><bdi>{layers.join('، ')}</bdi></small></span>
+        {brief && <Icon name={open ? 'down' : 'up'} size={18} />}
+      </button>
+      <dl>{visible.map((r) => <div key={r.title}><dt>{r.title}</dt><dd><bdi>{r.value}</bdi></dd></div>)}</dl>
+      {open && <>
+        <Select label={tr('Layer', 'الطبقة')} value={layers.length === 1 ? layers[0] : ''} options={[...(layers.length === 1 ? [] : [['', tr('Several', 'عدة طبقات')] as [string, string]]), ...doc.d.layers.map((l): [string, string] => [l.id, l.id])]} onChange={(l) => { if (l) ed.toLayer(l) }} />
+        {one?.kind === 'text' && <button class="btn small" onClick={() => void ed.changeText()}><Icon name="text" size={17} />{tr('Change the text', 'تعديل النص')}</button>}
+        {layers.length === 1 && (
+          <div class="hrow">
+            <button class="btn small" onClick={() => showOnlyLayer(doc, layers[0])}><Icon name="only" size={16} />{tr('Its layer only', 'طبقته فقط')}</button>
+            <button class="btn small" onClick={() => { ed.selection.clear(); setLayerVisible(doc, layers[0], false, true); ed.bump() }}><Icon name="eyeOff" size={16} />{tr('Hide its layer', 'إخفاء طبقته')}</button>
+            <button class="btn small" onClick={() => setLayerVisible(doc, null, true, true)}><Icon name="eye" size={16} />{tr('Show all', 'إظهار الكل')}</button>
+          </div>
+        )}
+      </>}
     </div>
   )
 }

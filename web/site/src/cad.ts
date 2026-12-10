@@ -2,7 +2,7 @@
 import { signal } from '@preact/signals'
 import { call } from './core'
 import { appVersion, dateTimeText, tr } from './i18n'
-import type { Shape, Vec2 } from './model'
+import type { OpeningFill, Shape, Stair, Vec2 } from './model'
 import { add, len, mul, now, sub, v2 } from './model'
 import type { Stamp } from './pdf'
 import { uiFont } from './shapes'
@@ -12,16 +12,26 @@ import type { StoredDrawing } from './store'
 export type EntityKind = 'line' | 'polyline' | 'arc' | 'circle' | 'text'
 export interface Entity { kind: EntityKind; layer: string; points: number[]; closed?: boolean; arc?: number[]; text?: string; size?: number[] }
 export interface CADLayer { id: string; aci: number; visible: boolean }
-export type Role = 'hidden' | 'lines' | 'walls' | 'columns' | 'doors' | 'windows' | 'furniture' | 'slab'
-export interface Layer3D { role: Role; height: number; thickness: number; base: number; color?: number[]; solid: boolean; pairGap: number }
+export type Role = 'hidden' | 'lines' | 'walls' | 'columns' | 'doors' | 'windows' | 'stairs' | 'furniture' | 'slab'
+export interface Layer3D { role: Role; height: number; thickness: number; base: number; color?: number[]; solid: boolean; pairGap: number
+  /** How solid it looks (missing: windows see-through, the rest solid) */
+  opacity?: number
+  /** Windows: what closes the wall over and under them, and the wall layer it is like (missing: the nearest wall's) */
+  above?: OpeningFill; below?: OpeningFill; aboveLayer?: string; belowLayer?: string
+}
 export interface Drawing {
   id: string; name: string; source: 'dxf' | 'pdf' | 'scan' | 'image'; originalFile?: string; createdAt: string; updatedAt: string
   metresPerUnit?: number; scaleSource?: 'fileUnits' | 'guessed' | 'paperScale' | 'calibrated'; paperScale?: number
   layers: CADLayer[]; entities: Entity[]; detail?: string; underlayFile?: string; underlayRect?: number[]; layers3D?: Record<string, Layer3D>
+  /** Missing: found in the lines each time */
+  stairs?: Stair[]
 }
 export interface Look { id: string; color: string; settings: Layer3D }
 export interface Opened { drawing: Drawing; scaleText: string; bounds?: number[]; looks: Look[] }
 export interface Answer { drawing: Opened; chosen: number[] }
+/** The drawing's stairs (lengths in drawing units), how each is drawn, and the wall layers it has */
+export interface Stairs { metresPerUnit: number; found: boolean; stairs: Stair[]; symbols: { id: string; shapes: Shape[] }[]; walls: string[] }
+export interface Detail { title: string; value: string }
 
 // MARK: - Geometry
 
@@ -118,16 +128,18 @@ export const standard3D = (role: Role): Layer3D => ({
   columns: { role, height: 3, thickness: 0.3, base: 0, solid: true, pairGap: 0 },
   doors: { role, height: 2.1, thickness: 0.05, base: 0, solid: false, pairGap: 0 },
   windows: { role, height: 1.2, thickness: 0.05, base: 0.9, solid: false, pairGap: 0 },
+  stairs: { role, height: 0, thickness: 0.02, base: 0, solid: false, pairGap: 0 },
   furniture: { role, height: 0.8, thickness: 0.05, base: 0, solid: true, pairGap: 0 },
   slab: { role, height: 0, thickness: 0.15, base: 0, solid: true, pairGap: 0 },
 } as Record<Role, Layer3D>)[role]
 
 export const roleIcon: Record<Role, string> = {
-  hidden: 'eyeOff', lines: 'draw', walls: 'panel', columns: 'building', doors: 'door', windows: 'window', furniture: 'sofa', slab: 'layers',
+  hidden: 'eyeOff', lines: 'draw', walls: 'panel', columns: 'building', doors: 'door', windows: 'window', stairs: 'stairs', furniture: 'sofa', slab: 'layers',
 }
 const roleColors: Record<Role, string> = {
-  hidden: '#404040', lines: '#404040', walls: '#ebebe6', columns: '#c2c2cc', doors: '#9e6e42', windows: '#8cbfeb', furniture: '#599980', slab: '#ccc7bd',
+  hidden: '#404040', lines: '#404040', walls: '#ebebe6', columns: '#c2c2cc', doors: '#9e6e42', windows: '#8cbfeb', stairs: '#ccbda3', furniture: '#599980', slab: '#ccc7bd',
 }
+export const shownOpacity = (l: Layer3D) => l.opacity ?? (l.role === 'windows' ? 0.35 : 1)
 export const hexOf = (c: number[]) => '#' + c.slice(0, 3).map((v) => Math.round(Math.min(1, Math.max(0, v)) * 255).toString(16).padStart(2, '0')).join('')
 export const rgbOf = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
 export const lookColor = (l: Look) => (l.settings.color ? hexOf(l.settings.color) : l.settings.role === 'lines' ? l.color : roleColors[l.settings.role])
@@ -275,7 +287,7 @@ export function drawDrawing(ctx: CanvasRenderingContext2D, dpr: number, w: numbe
 
 export interface EditArgs {
   chosen?: number[]; x?: number; y?: number; x2?: number; y2?: number; value?: number; layer?: string; crossing?: boolean
-  points?: Vec2[]; entity?: Entity; entities?: Entity[]
+  points?: Vec2[]; entity?: Entity; entities?: Entity[]; stairs?: Stair[]; to?: string; remove?: boolean; text?: string
 }
 
 /** The drawing the core is working on: one at a time, so a file being opened can take its place */
@@ -292,6 +304,7 @@ export class DrawingDoc {
   private redoList: Drawing[] = []
   private timer = 0
   private snapCache = new Map<string, Vec2[]>()
+  private stairCache: Stairs | null = null
 
   constructor(public stored: StoredDrawing, public underlay: ImageBitmap | null) {
     this.show(call<Answer>('drawing.open', { drawing: stored.drawing }).drawing)
@@ -313,6 +326,7 @@ export class DrawingDoc {
     inCore = o.drawing
     this.paths = buildPaths(o)
     this.snapCache.clear()
+    this.stairCache = null
     this.rev.value++
   }
 
@@ -332,17 +346,27 @@ export class DrawingDoc {
     return out.chosen
   }
 
-  private ask<T>(question: { op: string } & EditArgs): T {
+  private ask<T>(question: { op?: string } & EditArgs, name = 'drawing.edit'): T {
     if (inCore !== this.d) {
       call('drawing.open', { drawing: this.d })
       inCore = this.d
     }
     try {
-      return call<T>('drawing.edit', question)
+      return call<T>(name, question)
     } catch (e) {
       inCore = null
       throw e
     }
+  }
+
+  /** The drawing's stairs: the ones found in its lines until the user changes them */
+  stairs(): Stairs {
+    return (this.stairCache ??= this.ask<Stairs>({}, 'drawing.stairs'))
+  }
+
+  /** Everything known about the chosen parts */
+  details(chosen: number[]): Detail[] {
+    return this.ask<Detail[]>({ chosen }, 'drawing.details')
   }
 
   pick(p: Vec2, radius: number): number | null {

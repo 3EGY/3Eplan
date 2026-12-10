@@ -38,7 +38,7 @@ function planImage(session: Session, width = 3000): Promise<Blob> {
   ctx.fillRect(0, 0, width, height + band)
   ctx.direction = isArabic ? 'rtl' : 'ltr'
   const l = fitLayout(plan, width, height, k, margin, top)
-  drawPlan(ctx, plan, l, width, height, {})
+  drawPlan(ctx, plan, l, width, height, {}, plan.stairs?.length ? call('stairs.shapes') : [])
   drawOverlay(ctx, plan, design, overlayData('image', l.s, l.k), l, { finishes: design.finishes.length > 0 })
   drawTitle(ctx, plan, session.project.name, k, 34 * k, width)
   ctx.fillStyle = '#1c5cb8'
