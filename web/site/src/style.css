@@ -91,6 +91,8 @@ textarea.field { width: 100%; text-align: start; min-height: 88px; resize: verti
 .segmented { display: flex; background: var(--fill); border-radius: 10px; padding: 2px; gap: 2px; }
 .segmented button { flex: 1; min-width: 0; text-align: center; padding: 7px 10px; border-radius: 8px; font-size: 14px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .segmented.small button { padding: 4px 8px; font-size: 13px; }
+.row > .segmented { flex: none; }
+.row > .segmented button { min-width: 56px; }
 .segmented button.on { background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,.16); }
 @media (prefers-color-scheme: dark) { .segmented button.on { background: #636366; } }
 input[type=range] { accent-color: var(--tint); width: 100%; }
@@ -332,4 +334,14 @@ input[type=color]::-webkit-color-swatch { border: 2px solid var(--line); border-
 .floating.tl { flex-wrap: wrap; max-width: calc(100% - 70px); }
 @media (prefers-color-scheme: dark) {
   .sheet, .alert, .menu { --bg: #1c1c1e; --card: #2c2c2e; --card2: #3a3a3c; }
+}
+.symbol { overflow: visible; flex: none; }
+/* Phones */
+@media (max-width: 560px) {
+  .toolbar.tools { gap: 0; padding-inline: 4px; }
+  .toolbtn { min-width: 52px; padding-inline: 1px; font-size: 11px; }
+  .palette .items { scrollbar-width: none; padding-bottom: 0; }
+  .palette .items .ptile { height: 78px; }
+  .floating { gap: 6px; }
+  .stage > .floating.tr .iconbtn { width: 38px; height: 38px; }
 }

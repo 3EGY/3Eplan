@@ -190,7 +190,7 @@ export function RepeatButton({ icon, label, onPress, disabled, class: c }: { ico
     timer.current = window.setTimeout(again, 450)
   }
   return (
-    <button class={cls('rep', c)} aria-label={label} disabled={disabled} onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
+    <button class={cls('rep', c)} dir="ltr" aria-label={label} disabled={disabled} onPointerDown={start} onPointerUp={stop} onPointerLeave={stop} onPointerCancel={stop}
       onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); press.current() } }}>
       {icon ? <Icon name={icon} size={17} stroke={2.6} /> : label}
     </button>

@@ -99,6 +99,8 @@ export class Stage {
   private frame = 0
   private observer: ResizeObserver
   private size = { w: 1, h: 1 }
+  /** What was framed, until the person moves the view */
+  private framed: { min: THREE.Vector3; max: THREE.Vector3 } | null = null
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
@@ -111,14 +113,12 @@ export class Stage {
     this.controls.maxPolarAngle = Math.PI * 0.98
     this.controls.screenSpacePanning = true
     this.controls.addEventListener('change', this.draw)
+    this.controls.addEventListener('start', () => { this.framed = null })
     this.observer = new ResizeObserver(() => {
-      this.size = { w: Math.max(1, canvas.clientWidth), h: Math.max(1, canvas.clientHeight) }
-      this.renderer.setSize(this.size.w, this.size.h, false)
-      this.camera.aspect = this.size.w / this.size.h
-      this.camera.updateProjectionMatrix()
-      this.sizeLabels()
-      this.draw()
+      this.fit()
+      if (this.framed) this.frameBox(this.framed.min, this.framed.max)
     })
+    this.fit()
     this.observer.observe(canvas)
     let down: { x: number; y: number; t: number } | null = null
     canvas.addEventListener('pointerdown', (e) => { down = e.isPrimary ? { x: e.clientX, y: e.clientY, t: performance.now() } : null })
@@ -143,6 +143,15 @@ export class Stage {
     })
   }
 
+  private fit() {
+    this.size = { w: Math.max(1, this.canvas.clientWidth), h: Math.max(1, this.canvas.clientHeight) }
+    this.renderer.setSize(this.size.w, this.size.h, false)
+    this.camera.aspect = this.size.w / this.size.h
+    this.camera.updateProjectionMatrix()
+    this.sizeLabels()
+    this.draw()
+  }
+
   /** Labels keep their size on the screen */
   sizeLabels() {
     const k = (2 * Math.tan((this.camera.fov * Math.PI) / 360)) / this.size.h
@@ -151,6 +160,7 @@ export class Stage {
 
   /** Looks at a box from a corner above */
   frameBox(min: THREE.Vector3, max: THREE.Vector3) {
+    this.framed = { min, max }
     const c = min.clone().add(max).multiplyScalar(0.5), r = Math.max(1, min.distanceTo(max) / 2)
     const d = (r / Math.sin((this.camera.fov * Math.PI) / 360)) * (this.camera.aspect < 1 ? 1.15 / Math.max(0.45, this.camera.aspect) : 1.02)
     this.controls.target.copy(c)

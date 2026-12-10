@@ -158,7 +158,7 @@ export function Home() {
               <div>
                 <b>3Eplan</b>
                 <span class="secondary">{L('Workspace.home.subtitle')}</span>
-                <div class="secondary" style={{ fontSize: '13px', marginTop: '4px' }}>{tr('Projects are saved in this browser', 'المشاريع محفوظة في هذا المتصفح')} · {list.length} {L('Workspace.projects')}</div>
+                <div class="secondary" style={{ fontSize: '13px', marginTop: '4px' }}>{tr('Projects are saved in this browser', 'المشاريع محفوظة في هذا المتصفح')} · {isArabic ? `عدد المشاريع: ${list.length}` : `${list.length} project${list.length === 1 ? '' : 's'}`}</div>
               </div>
             </div>
           </div>
@@ -210,7 +210,7 @@ export function Home() {
       </div>
       <div class="scanbar">
         <div class="inner">
-          <button class="btn primary" onClick={() => openSheet((close) => <NewProject close={close} />)}><Icon name="scan" />{L('Workspace.new.project')}</button>
+          <button class="btn primary" onClick={() => openSheet((close) => <NewProject close={close} />)}><Icon name="plus" />{L('Workspace.new.project')}</button>
           <button class="btn" onClick={() => void scanMessage()}><Icon name="camera" />{L('Workspace.start.scan')}</button>
         </div>
       </div>

@@ -113,7 +113,7 @@ export function SymbolIcon({ type, size = 30, color = 'currentColor' }: { type: 
   const k = 88 / span, mx = (b.x0 + b.x1) / 2, my = (b.y0 + b.y1) / 2
   const X = (x: number) => +(50 + (x - mx) * k).toFixed(2), Y = (y: number) => +(50 - (y - my) * k).toFixed(2)
   return (
-    <svg width={size} height={size} viewBox="0 0 100 100" fill="none" stroke={color} stroke-width={110 / size} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <svg class="symbol" width={size} height={size} viewBox="0 0 100 100" fill="none" stroke={color} stroke-width={110 / size} stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       {shapes.map((s) => {
         const n = s as number[]
         switch (s[0]) {

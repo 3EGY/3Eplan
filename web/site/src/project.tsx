@@ -337,8 +337,10 @@ function Survey({ s }: { s: Session }) {
                   onDragEnd: () => { if (move && drag) applyMove(move.distance + drag); setDrag(0) },
                 }} />}
             <div class="floating tr">
-              <IconButton icon="undo" label={L('Undo change')} disabled={!s.canUndo || !!move} onClick={() => { s.undo(); chooseWall(null); toast(tr('Undone', 'تم التراجع')) }} />
-              <IconButton icon="redo" label={L('Redo change')} disabled={!s.canRedo || !!move} onClick={() => { s.redo(); chooseWall(null) }} />
+              {mode === 'model' && <>
+                <IconButton icon="undo" label={L('Undo change')} disabled={!s.canUndo || !!move} onClick={() => { s.undo(); chooseWall(null); toast(tr('Undone', 'تم التراجع')) }} />
+                <IconButton icon="redo" label={L('Redo change')} disabled={!s.canRedo || !!move} onClick={() => { s.redo(); chooseWall(null) }} />
+              </>}
               {mode === 'plan' && <>
                 <IconButton icon="zoomIn" label={L('Zoom in')} onClick={() => zoomPlan(1.35)} />
                 <IconButton icon="zoomOut" label={L('Zoom out')} onClick={() => zoomPlan(1 / 1.35)} />
@@ -366,6 +368,7 @@ function Survey({ s }: { s: Session }) {
               {toolButton(tr('Add wall', 'إضافة حائط'), 'spline', placing === 'wall', () => { setPlacing(placing === 'wall' ? null : 'wall'); setWallStart(null); chooseWall(null) }, !!move)}
               {toolButton(tr('Elements', 'العناصر'), layers.items ? 'eye' : 'eyeOff', false, () => setLayers({ ...layers, items: !layers.items }))}
               {toolButton(tr('Undo', 'تراجع'), 'undo', false, () => { s.undo(); chooseWall(null) }, !s.canUndo || !!move)}
+              {toolButton(tr('Redo', 'إعادة'), 'redo', false, () => { s.redo(); chooseWall(null) }, !s.canRedo || !!move)}
             </div>
           )}
         </div>

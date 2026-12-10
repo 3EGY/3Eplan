@@ -61,7 +61,7 @@ enum Takeoff {
         case .electrical, .plumbing:
             var result = itemSections(trade: trade, items: items)
             if roomId == nil, let pipes = pipeSection(trade: trade, design: design) { result.append(pipes) }
-            if roomId == nil, let wires = wireSection(design: design, slack: settings.wiring.slack) { result.append(wires) }
+            if trade == .electrical, roomId == nil, let wires = wireSection(design: design, slack: settings.wiring.slack) { result.append(wires) }
             return result
         case .carpentry:
             return openingSections(plan: plan, roomId: roomId) + [skirtingSection(plan: plan, settings: settings, roomId: roomId)]
