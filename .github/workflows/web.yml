@@ -30,11 +30,17 @@ jobs:
       - uses: actions/checkout@v4
 
       # The core takes minutes to build and rarely changes: it is kept until its sources change
+      - name: Fingerprint of the core's sources
+        id: sources
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "key=core-2-$(git rev-parse HEAD:ThreeEPlan/Core HEAD:ThreeEPlan/Export HEAD:web/core | sha256sum | cut -c1-24)" >> "$GITHUB_OUTPUT"
+
       - uses: actions/cache@v4
         id: kept
         with:
           path: core/core.bin
-          key: core-1-${{ hashFiles('ThreeEPlan/Core/**', 'ThreeEPlan/Export/**', 'web/core/**') }}
+          key: ${{ steps.sources.outputs.key }}
 
       - name: Install the Swift SDK for WebAssembly
         if: steps.kept.outputs.cache-hit != 'true'
