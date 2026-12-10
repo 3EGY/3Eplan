@@ -4,13 +4,41 @@ import Foundation
 /// In a project the lengths are metres; in a drawing the plan lengths are drawing units (`rise` and `base` stay metres).
 struct Stair: Codable, Identifiable, Hashable {
     enum Shape: String, Codable, CaseIterable, Identifiable {
-        case straight, lShape, uShape
+        case straight, lShape, uShape, threeFlights
         var id: String { rawValue }
         var title: String {
             switch self {
             case .straight: return tr("Straight", "مستقيم")
-            case .lShape: return tr("L-shaped", "حرف L")
-            case .uShape: return tr("Two flights (U)", "قلبتان (U)")
+            case .lShape: return tr("L: two flights", "حرف L (قلبتان)")
+            case .uShape: return tr("U: two flights", "حرف U (قلبتان)")
+            case .threeFlights: return tr("U: three flights", "حرف U (ثلاث قلبات)")
+            }
+        }
+    }
+
+    /// What carries the steps
+    enum Underside: String, Codable, CaseIterable, Identifiable {
+        case slab, solid, treads
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .slab: return tr("Sloping slab", "بلاطة مائلة")
+            case .solid: return tr("Solid to the floor", "مصمت حتى الأرض")
+            case .treads: return tr("Treads only", "نوائم معلّقة")
+            }
+        }
+    }
+
+    /// The sides that have a rail, as seen while climbing
+    enum Rail: String, Codable, CaseIterable, Identifiable {
+        case off, right, left, both
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .off: return tr("None", "بدون")
+            case .right: return tr("Right", "يمين")
+            case .left: return tr("Left", "يسار")
+            case .both: return tr("Both sides", "الجانبان")
             }
         }
     }
@@ -23,23 +51,41 @@ struct Stair: Codable, Identifiable, Hashable {
     var width: Double
     /// Depth of one step
     var tread: Double
-    /// Number of steps, the landing counted as one
+    /// Number of steps; a landing counts as one
     var steps: Int
     /// Height climbed, metres
     var rise: Double
     /// Level of the bottom above the floor, metres: 0 for a stair going up, −rise for one going down to the floor below
     var base: Double = 0
     var shape: Shape = .straight
-    /// L and U stairs: which way they turn while climbing
+    /// Turning stairs: which way they turn while climbing
     var turnsRight: Bool = true
-    /// L and U stairs: steps before the landing (nil = half)
+    /// Turning stairs: steps of the first flight (nil = shared out evenly)
     var firstSteps: Int?
-    /// U stairs: space between the two flights
+    /// Three flights: steps of the middle one (nil = a quarter of them)
+    var middleSteps: Int?
+    /// U stairs: space between the flight going up and the one coming back
     var gap: Double?
-    /// L and U stairs: depth of the landing (nil = the width)
+    /// Turning stairs: depth of the landing (nil = the width)
     var landing: Double?
+    /// L and three-flight stairs: steps that wind around each corner in place of its landing (nil = a landing)
+    var winders: Int?
+    /// Changing the number of steps keeps its length on the plan (nil = yes for a stair found in a drawing or a scan)
+    var keepLength: Bool?
     /// detected = found automatically, manual = added by the user
     var source: String = "manual"
+
+    // How it is built, for the 3D model: metres always
+    var under: Underside?
+    /// Thickness of the slab under the steps (nil = 15 cm)
+    var waist: Double?
+    /// How far each step stands out over the one below (nil = not at all)
+    var nosing: Double?
+    var rail: Rail?
+    /// Height of the rail above the steps (nil = 90 cm)
+    var railHeight: Double?
+    /// r, g, b (0…1); nil = the usual colour
+    var color: [Double]?
 
     init(id: String, start: Vec2, yaw: Double, width: Double, tread: Double, steps: Int, rise: Double, base: Double = 0,
          shape: Shape = .straight, turnsRight: Bool = true, firstSteps: Int? = nil, gap: Double? = nil, landing: Double? = nil,
@@ -61,7 +107,8 @@ struct Stair: Codable, Identifiable, Hashable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, start, yaw, width, tread, steps, rise, base, shape, turnsRight, firstSteps, gap, landing, source
+        case id, start, yaw, width, tread, steps, rise, base, shape, turnsRight, firstSteps, middleSteps, gap, landing, winders
+        case keepLength, source, under, waist, nosing, rail, railHeight, color
     }
 
     init(from decoder: Decoder) throws {
@@ -80,41 +127,82 @@ struct Stair: Codable, Identifiable, Hashable {
         gap = try? c.decode(Double.self, forKey: .gap)
         landing = try? c.decode(Double.self, forKey: .landing)
         source = (try? c.decode(String.self, forKey: .source)) ?? "manual"
+        middleSteps = try? c.decode(Int.self, forKey: .middleSteps)
+        winders = try? c.decode(Int.self, forKey: .winders)
+        keepLength = try? c.decode(Bool.self, forKey: .keepLength)
+        under = try? c.decode(Underside.self, forKey: .under)
+        waist = try? c.decode(Double.self, forKey: .waist)
+        nosing = try? c.decode(Double.self, forKey: .nosing)
+        rail = try? c.decode(Rail.self, forKey: .rail)
+        railHeight = try? c.decode(Double.self, forKey: .railHeight)
+        color = try? c.decode([Double].self, forKey: .color)
     }
 
     static let usualTread = 0.28
-    static let usualRiser = 0.165
+    static let usualRiser = 0.16
+    /// Step heights that are comfortable to climb, metres
+    static let usualRisers = 0.12...0.17
 
-    var count: Int { max(2, min(steps, 200)) }
+    /// Turns between its flights
+    var turns: Int {
+        switch shape {
+        case .straight: return 0
+        case .lShape, .uShape: return 1
+        case .threeFlights: return 2
+        }
+    }
+    /// Steps a turn takes: a landing is one
+    var turnSteps: Int {
+        guard shape == .lShape || shape == .threeFlights, let w = winders, w >= 2 else { return 1 }
+        return min(w, 4)
+    }
+    /// The fewest steps its shape can have
+    var fewestSteps: Int { shape == .straight ? 2 : turns + 1 + turns * turnSteps }
+    var count: Int { min(max(steps, fewestSteps), 200) }
     var riser: Double { rise / Double(count) }
     /// The way up
     var direction: Vec2 { Vec2(cos(yaw), sin(yaw)) }
     /// To the right hand of someone climbing
     var right: Vec2 { Vec2(sin(yaw), -cos(yaw)) }
     var landingDepth: Double { max(landing ?? width, 0.01) }
-    var flightGap: Double { max(gap ?? 0, 0) }
     /// It leads down from this floor rather than up
     var leadsDown: Bool { base < -0.01 }
+    /// Changing the number of steps keeps its length on the plan
+    var keepsLength: Bool { keepLength ?? (source == "detected") }
 
-    /// Steps in the first and second flights (a straight stair has one flight)
+    /// Steps of each flight from the bottom up; landings and winding steps are not counted
+    var flightSteps: [Int] {
+        let free = count - turns * turnSteps
+        switch shape {
+        case .straight:
+            return [count]
+        case .lShape, .uShape:
+            let first = min(max(firstSteps ?? free / 2, 1), free - 1)
+            return [first, free - first]
+        case .threeFlights:
+            let middle = min(max(middleSteps ?? free / 4, 1), free - 2)
+            let rest = free - middle
+            let first = min(max(firstSteps ?? (rest + 1) / 2, 1), rest - 1)
+            return [first, middle, rest - first]
+        }
+    }
+
+    /// Steps in the first and last flights (a straight stair has one flight)
     var flights: (first: Int, second: Int) {
-        guard shape != .straight else { return (count, 0) }
-        let most = max(1, count - 2)
-        let first = min(max(firstSteps ?? (count - 1) / 2, 1), most)
-        return (first, max(1, count - 1 - first))
+        let all = flightSteps
+        return (all[0], all.count > 1 ? all[all.count - 1] : 0)
     }
 
-    private var side: Double { turnsRight ? 1 : -1 }
-
-    /// A point `u` to the right and `v` forward of the start
-    private func at(_ u: Double, _ v: Double) -> Vec2 {
-        let across: Vec2 = right * u
-        let ahead: Vec2 = direction * v
-        return start + across + ahead
+    /// Depth of the middle flight's steps: they fill the space between the other two
+    private var middleTread: Double {
+        guard shape == .threeFlights, let space = gap else { return tread }
+        let n = Double(flightSteps[1])
+        return space > tread * n * 0.5 ? space / n : tread
     }
 
-    private func quad(_ u0: Double, _ u1: Double, _ v0: Double, _ v1: Double) -> [Vec2] {
-        Geo.ensureCCW([at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)])
+    /// U stairs: space between the flight going up and the one coming back
+    var flightGap: Double {
+        shape == .threeFlights ? middleTread * Double(flightSteps[1]) : max(gap ?? 0, 0)
     }
 
     /// One step: its outline on the plan and the level of its top above the floor
@@ -122,57 +210,135 @@ struct Stair: Codable, Identifiable, Hashable {
         var polygon: [Vec2]
         var top: Double
         var isLanding: Bool
+        var isWinder = false
+        /// The first winding step: the whole corner it starts
+        var corner: [Vec2]?
     }
 
-    /// Every step from the bottom up
-    var stepList: [Step] {
-        let half = width / 2
-        let (first, second) = flights
-        var out: [Step] = []
-        func top(_ n: Int) -> Double { base + riser * Double(n) }
-        for i in 0..<first {
-            let v = Double(i) * tread
-            out.append(Step(polygon: quad(-half, half, v, v + tread), top: top(i + 1), isLanding: false))
+    /// One flight: its steps climb along `way` from the middle of their first edge, starting at `level`
+    struct Run: Equatable {
+        var start: Vec2
+        var way: Vec2
+        var width: Double
+        var tread: Double
+        var steps: Int
+        var level: Double
+
+        /// To the right hand of someone climbing
+        var right: Vec2 { Vec2(way.y, -way.x) }
+        var length: Double { tread * Double(steps) }
+        var end: Vec2 { start + way * length }
+        /// The part between two distances from the start, counter-clockwise from its near left corner
+        func outline(_ from: Double, _ to: Double) -> [Vec2] {
+            let side: Vec2 = right * (width / 2)
+            let near: Vec2 = start + way * from
+            let far: Vec2 = start + way * to
+            return [near - side, near + side, far + side, far - side]
         }
-        guard shape != .straight else { return out }
-        let v0 = Double(first) * tread
-        let v1 = v0 + landingDepth
-        if shape == .lShape {
-            out.append(Step(polygon: quad(-half, half, v0, v1), top: top(first + 1), isLanding: true))
-            for j in 0..<second {
-                let u0 = side * (half + Double(j) * tread)
-                let u1 = side * (half + Double(j + 1) * tread)
-                out.append(Step(polygon: quad(u0, u1, v0, v1), top: top(first + 2 + j), isLanding: false))
+    }
+
+    struct Layout {
+        var runs: [Run] = []
+        var steps: [Step] = []
+        /// The line walked from the bottom to the top
+        var path: [Vec2] = []
+    }
+
+    /// The whole stair walked from the bottom up
+    var layout: Layout {
+        var out = Layout()
+        let flights = flightSteps
+        let side: Double = turnsRight ? 1 : -1
+        let high = riser
+        func level(_ n: Int) -> Double { base + high * Double(n) }
+        var p = start
+        var way = direction
+        var across = width
+        var n = 0
+        out.path.append(p)
+        for (i, k) in flights.enumerated() {
+            let deep = i == 1 ? middleTread : tread
+            let run = Run(start: p, way: way, width: across, tread: deep, steps: k, level: level(n))
+            out.runs.append(run)
+            for j in 0..<k {
+                let ring = run.outline(Double(j) * deep, Double(j + 1) * deep)
+                out.steps.append(Step(polygon: ring, top: level(n + j + 1), isLanding: false))
             }
-        } else {
-            let inner = side * (half + flightGap)
-            let outer = side * (half + flightGap + width)
-            out.append(Step(polygon: quad(-side * half, outer, v0, v1), top: top(first + 1), isLanding: true))
-            for j in 0..<second {
-                let hi = v0 - Double(j) * tread
-                out.append(Step(polygon: quad(inner, outer, hi - tread, hi), top: top(first + 2 + j), isLanding: false))
+            n += k
+            p = run.end
+            guard i + 1 < flights.count else { break }
+            let right = run.right
+            if shape == .uShape {
+                // A landing in front of both flights; the second comes back beside the first
+                let reach = side * (across + flightGap)
+                let ahead: Vec2 = way * landingDepth
+                let near: Vec2 = p - right * (side * across / 2)
+                let far: Vec2 = p + right * (reach + side * across / 2)
+                out.steps.append(Step(polygon: Geo.ensureCCW([near, far, far + ahead, near + ahead]), top: level(n + 1), isLanding: true))
+                n += 1
+                let half: Vec2 = p + way * (landingDepth / 2)
+                out.path.append(half)
+                out.path.append(half + right * reach)
+                p = p + right * reach
+                way = way * -1
+            } else {
+                // A quarter turn; the next flight is as wide as this corner is deep
+                let next = i == 0 ? landingDepth : width
+                let pieces = quarter(at: p, way: way, across: across, depth: next, side: side)
+                let whole = quarter(at: p, way: way, across: across, depth: next, side: side, pieces: 1)[0]
+                for (j, ring) in pieces.enumerated() {
+                    out.steps.append(Step(polygon: ring, top: level(n + j + 1), isLanding: pieces.count == 1, isWinder: pieces.count > 1,
+                                          corner: pieces.count > 1 && j == 0 ? whole : nil))
+                }
+                n += pieces.count
+                let middle: Vec2 = p + way * (next / 2)
+                out.path.append(middle)
+                p = middle + right * (side * across / 2)
+                way = right * side
+                across = next
             }
+        }
+        out.path.append(p)
+        return out
+    }
+
+    /// The corner of a quarter turn, whole or cut into winding steps around its inner corner
+    private func quarter(at p: Vec2, way: Vec2, across w: Double, depth: Double, side: Double, pieces: Int? = nil) -> [[Vec2]] {
+        let right = Vec2(way.y, -way.x)
+        // u from the inner corner towards the outer side, v ahead
+        func at(_ u: Double, _ v: Double) -> Vec2 {
+            let sideways: Vec2 = right * (side * (w / 2 - u))
+            let ahead: Vec2 = way * v
+            return p + sideways + ahead
+        }
+        let parts = pieces ?? turnSteps
+        guard parts >= 2 else { return [Geo.ensureCCW([at(0, 0), at(w, 0), at(w, depth), at(0, depth)])] }
+        func edge(_ angle: Double) -> Vec2 {
+            let c = cos(angle), n = sin(angle)
+            let toSide = c > 1e-9 ? w / c : Double.infinity
+            let toFront = n > 1e-9 ? depth / n : Double.infinity
+            let reach = min(toSide, toFront)
+            return Vec2(c * reach, n * reach)
+        }
+        let outer = atan2(depth, w)
+        let part = Double.pi / 2 / Double(parts)
+        var out: [[Vec2]] = []
+        for j in 0..<parts {
+            let from = Double(j) * part
+            let to = from + part
+            var ring: [Vec2] = [Vec2(0, 0), edge(from)]
+            if outer > from + 1e-6 && outer < to - 1e-6 { ring.append(Vec2(w, depth)) }
+            ring.append(edge(to))
+            out.append(Geo.ensureCCW(ring.map { at($0.x, $0.y) }))
         }
         return out
     }
 
+    /// Every step from the bottom up
+    var stepList: [Step] { layout.steps }
+
     /// The line walked from the bottom to the top
-    var path: [Vec2] {
-        let (first, second) = flights
-        let v0 = Double(first) * tread
-        switch shape {
-        case .straight:
-            return [at(0, 0), at(0, v0)]
-        case .lShape:
-            let mid = v0 + landingDepth / 2
-            let end = side * (width / 2 + Double(second) * tread)
-            return [at(0, 0), at(0, mid), at(end, mid)]
-        case .uShape:
-            let mid = v0 + landingDepth / 2
-            let across = side * (width + flightGap)
-            return [at(0, 0), at(0, mid), at(across, mid), at(across, v0 - Double(second) * tread)]
-        }
-    }
+    var path: [Vec2] { layout.path }
 
     var corners: [Vec2] { stepList.flatMap(\.polygon) }
 
@@ -214,11 +380,83 @@ struct Stair: Codable, Identifiable, Hashable {
         s.start = end
         s.yaw = atan2(back.y, back.x)
         if shape != .straight {
-            let f = flights
-            s.firstSteps = f.second
+            let f = flightSteps
+            s.firstSteps = f[f.count - 1]
+            if f.count == 3 { s.middleSteps = f[1] }
             s.turnsRight.toggle()
         }
+        // The last flight of an L is as wide as its landing is deep
+        if shape == .lShape {
+            s.width = landingDepth
+            s.landing = width
+        }
         return s
+    }
+
+    /// Another shape, its steps shared out again
+    func reshaped(_ shape: Shape) -> Stair {
+        var s = self
+        s.shape = shape
+        s.firstSteps = nil
+        s.middleSteps = nil
+        s.gap = nil
+        s.landing = nil
+        s.steps = s.count
+        return s
+    }
+
+    /// Another height to climb, with the same steps. A stair going down hangs below the floor by the whole of it.
+    func withRise(_ value: Double) -> Stair {
+        var s = self
+        s.rise = min(max(value, 0.05), 50)
+        if leadsDown { s.base = -s.rise }
+        return s
+    }
+
+    /// Steps of another height, as many as before
+    func withRiser(_ value: Double) -> Stair { withRise(min(max(value, 0.02), 1) * Double(count)) }
+
+    /// Another number of steps for the same height
+    func withSteps(_ value: Int) -> Stair {
+        var s = self
+        s.steps = value
+        s.steps = s.count
+        s.firstSteps = nil
+        s.middleSteps = nil
+        guard keepsLength else { return s }
+        // The flights keep their length: each step grows or shrinks
+        let before = flightSteps, after = s.flightSteps
+        func longest(_ f: [Int]) -> Double { Double(f.count == 3 ? max(f[0], f[2]) : (f.max() ?? 1)) }
+        s.tread = tread * min(max(longest(before) / longest(after), 0.25), 4)
+        return s
+    }
+
+    /// As many steps as bring each close to this height
+    func fitted(riser value: Double) -> Stair {
+        guard value > 0.02 else { return self }
+        return withSteps(Int((rise / value).rounded()))
+    }
+
+    /// What is worth saying about its steps (metres): whether they are comfortable, and what to change
+    var comfort: (good: Bool, text: String) {
+        func cm(_ v: Double) -> String {
+            let mm = Int((v * 1000).rounded())
+            return mm % 10 == 0 ? "\(mm / 10)" : "\(mm / 10).\(mm % 10)"
+        }
+        let r = riser
+        let sizes = tr("Riser \(cm(r)) cm, tread \(cm(tread)) cm", "القائم \(cm(r)) سم، والنائم \(cm(tread)) سم")
+        if r > Stair.usualRisers.upperBound + 0.0005 {
+            return (false, sizes + tr(": steeper than usual (12–17 cm). Add steps or lower the total height.",
+                                      ": أعلى من المعتاد (12–17 سم). زِد عدد الدرجات أو قلِّل الارتفاع الكلي."))
+        }
+        if r < Stair.usualRisers.lowerBound - 0.0005 {
+            return (false, sizes + tr(": lower than usual (12–17 cm). Use fewer steps or raise the total height.",
+                                      ": أقل من المعتاد (12–17 سم). قلِّل عدد الدرجات أو زِد الارتفاع الكلي."))
+        }
+        if tread < 0.245 {
+            return (false, sizes + tr(": the tread is shallow (25–32 cm is usual).", ": النائم ضيق (المعتاد 25–32 سم)."))
+        }
+        return (true, sizes + tr(": comfortable.", ": مقاس مريح."))
     }
 
     func moved(by d: Vec2) -> Stair {
@@ -263,7 +501,7 @@ struct Stair: Codable, Identifiable, Hashable {
         s.tread = min(max(tread, 0.1), 2)
         s.steps = min(max(steps, 2), 200)
         s.rise = min(max(rise, 0.05), 50)
-        if shape != .straight { s.steps = max(s.steps, 3) }
+        s.steps = s.count
         return s
     }
 
@@ -284,11 +522,21 @@ struct Stair: Codable, Identifiable, Hashable {
         let length = max(alongX ? size.x : size.y, 0.3)
         let width = max(alongX ? size.y : size.x, 0.3)
         let way = alongX ? yaw : yaw + Double.pi / 2
-        let n = max(2, Int((length / usualTread).rounded()))
         let d = Vec2(cos(way), sin(way))
-        let rise = size.z > 0.3 ? size.z : Double(n) * usualRiser
-        return Stair(id: id, start: center - d * (length / 2), yaw: way, width: width, tread: length / Double(n), steps: n,
-                     rise: rise, source: "detected")
+        let from: Vec2 = center - d * (length / 2)
+        let high: Double? = size.z > 0.3 ? size.z : nil
+        // Wide enough for two flights side by side: it goes up and comes back
+        if width >= 1.8 {
+            let flight = (width - 0.1) / 2
+            let run = max(length - flight, 0.6)
+            let k = max(2, Int((run / usualTread).rounded()))
+            let left: Vec2 = Vec2(-d.y, d.x) * ((flight + 0.1) / 2)
+            return Stair(id: id, start: from + left, yaw: way, width: flight, tread: run / Double(k), steps: 2 * k + 1,
+                         rise: high ?? Double(2 * k + 1) * usualRiser, shape: .uShape, firstSteps: k, gap: 0.1, source: "detected")
+        }
+        let n = max(2, Int((length / usualTread).rounded()))
+        return Stair(id: id, start: from, yaw: way, width: width, tread: length / Double(n), steps: n,
+                     rise: high ?? Double(n) * usualRiser, source: "detected")
     }
 
     /// Stairs the scanner found among the objects (and old projects' "stairs" elements) become stairs of the plan.
@@ -339,335 +587,18 @@ struct Stair: Codable, Identifiable, Hashable {
         return out
     }
 
-    /// Thickness under each step in 3D
-    static let slab = 0.15
+    /// Thickness of the slab under the steps in 3D
+    var slab: Double { min(max(waist ?? 0.15, 0.02), 1) }
 
-    /// Boxes of the 3D model: outline and heights of every step
+    /// Upright blocks standing for the steps in the simple models: a corner of winding steps is one block
     var blocks: [(polygon: [Vec2], z0: Double, z1: Double)] {
-        stepList.map { s in
-            let drop = s.isLanding ? Stair.slab : riser + Stair.slab
-            return (s.polygon, max(base, s.top - drop), s.top)
-        }
-    }
-
-    /// An arrow lying on the steps, pointing up the stair
-    func addArrow(to part: inout Model3D.Part) {
-        let width = min(0.06, max(self.width * 0.06, 0.02))
-        let list = stepList
-        let line = path
-        guard line.count >= 2 else { return }
-        // The walking line cut at every step, each piece lying on its step
-        for s in list {
-            for (a, b) in zip(line, line.dropFirst()) {
-                if let piece = Stair.clip(a, b, to: s.polygon) {
-                    part.addBeam(piece.0, piece.1, thickness: width, z0: s.top, z1: s.top + 0.012)
-                }
-            }
-        }
-        let tip = line[line.count - 1]
-        let u = (tip - line[line.count - 2]).normalized
-        let side: Vec2 = u.perpendicular * (width * 2.2)
-        let tail: Vec2 = tip - u * min(tread * 0.9, width * 4)
-        let top = base + rise
-        part.addPrism(Geo.ensureCCW([tip, tail + side, tail - side]), z0: top, z1: top + 0.014)
-    }
-
-    /// The part of a segment inside a convex outline
-    static func clip(_ a: Vec2, _ b: Vec2, to polygon: [Vec2]) -> (Vec2, Vec2)? {
-        let ring = Geo.ensureCCW(polygon)
-        let d = b - a
-        var t0 = 0.0
-        var t1 = 1.0
-        for i in ring.indices {
-            let p = ring[i]
-            let e = ring[(i + 1) % ring.count] - p
-            let inward = e.perpendicular
-            let start = (a - p).dot(inward)
-            let slope = d.dot(inward)
-            if abs(slope) < 1e-12 {
-                if start < -1e-9 { return nil }
-                continue
-            }
-            let t = -start / slope
-            if slope > 0 { t0 = max(t0, t) } else { t1 = min(t1, t) }
-        }
-        guard t1 - t0 > 1e-6 else { return nil }
-        return (a + d * t0, a + d * t1)
-    }
-}
-
-// MARK: - Finding stairs
-
-/// Finds staircases in the lines of a drawing: rows of equal, evenly spaced parallel lines (the edges of the steps)
-enum StairFinder {
-    typealias Segment = (Vec2, Vec2)
-
-    /// One row of step edges: they run along `u` from `t0` to `t1`, the first at `s0` and then every `pitch` along `n`
-    struct Flight {
-        var u: Vec2
-        var n: Vec2
-        var t0: Double
-        var t1: Double
-        var s0: Double
-        var s1: Double
-        var pitch: Double
-        /// Step edges, so there are `edges - 1` steps between them
-        var edges: Int
-
-        var width: Double { t1 - t0 }
-        var steps: Int { max(1, edges - 1) }
-        func point(_ t: Double, _ s: Double) -> Vec2 {
-            let across: Vec2 = u * t
-            let ahead: Vec2 = n * s
-            return across + ahead
-        }
-        /// Middle of the edge at either end
-        func end(_ s: Double) -> Vec2 { point((t0 + t1) / 2, s) }
-        func contains(_ p: Vec2, margin: Double) -> Bool {
-            let t = p.dot(u), s = p.dot(n)
-            return t >= t0 - margin && t <= t1 + margin && s >= s0 - margin && s <= s1 + margin
-        }
-    }
-
-    /// Stairs among lines in metres. `sure`: the lines are known to be a stair (its own layer, or chosen by the user),
-    /// so fewer steps are enough.
-    static func find(_ segments: [Segment], sure: Bool = false, words: [(text: String, at: Vec2)] = []) -> [Stair] {
-        var rows = flights(segments, sure: sure)
-        var out: [Stair] = []
-        var used = Set<Int>()
-
-        // Two rows side by side with the same steps: a stair of two flights with a landing
-        for i in rows.indices where !used.contains(i) {
-            for j in rows.indices where j > i && !used.contains(j) && !used.contains(i) {
-                guard let s = uShape(rows[i], rows[j], segments) else { continue }
-                out.append(s)
-                used.insert(i)
-                used.insert(j)
-            }
-        }
-        // Two rows at right angles meeting at a square landing
-        for i in rows.indices where !used.contains(i) {
-            for j in rows.indices where j > i && !used.contains(j) && !used.contains(i) {
-                guard let s = lShape(rows[i], rows[j]) else { continue }
-                out.append(s)
-                used.insert(i)
-                used.insert(j)
-            }
-        }
-        rows = rows.indices.filter { !used.contains($0) }.map { rows[$0] }
-        for f in rows {
-            out.append(Stair(id: "", start: f.end(f.s0), yaw: atan2(f.n.y, f.n.x), width: f.width, tread: f.pitch, steps: f.steps,
-                             rise: Double(f.steps) * Stair.usualRiser, source: "detected"))
-        }
-        // "UP" is written where the stair starts; "DN" where it is entered from above
-        for i in out.indices {
-            let line = out[i].path
-            guard let a = line.first, let b = line.last else { continue }
-            for w in words {
-                guard let goesUp = meaning(w.text) else { continue }
-                let toBottom = (w.at - a).length, toTop = (w.at - b).length
-                guard min(toBottom, toTop) < max(1.5, out[i].width * 1.2) else { continue }
-                let nearBottom = toBottom <= toTop
-                if goesUp != nearBottom { out[i] = out[i].flipped() }
-                break
-            }
-        }
-        for i in out.indices { out[i].id = "ST\(i + 1)" }
-        return out
-    }
-
-    /// true for "up", false for "down", nil for any other text
-    static func meaning(_ text: String) -> Bool? {
-        let word = text.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        guard word.count <= 12 else { return nil }
-        if ["UP", "UP.", "صعود", "طالع", "أعلى", "اعلى"].contains(word) { return true }
-        if ["DN", "DN.", "DOWN", "نزول", "نازل", "أسفل", "اسفل"].contains(word) { return false }
-        return nil
-    }
-
-    /// A stair over lines chosen by the user: what can be recognised in them, or their rectangle filled with usual steps
-    static func make(from segments: [Segment]) -> [Stair] {
-        let found = find(segments, sure: true)
-        if !found.isEmpty { return found }
-        let lines = segments.filter { ($0.1 - $0.0).length > 0.05 }
-        guard let longest = lines.max(by: { ($0.1 - $0.0).length < ($1.1 - $1.0).length }) else { return [] }
-        // Several lines the same way are step edges; a few lines are the outline, climbed along its longest side
-        let way = (longest.1 - longest.0).normalized
-        let parallel = lines.filter { abs(($0.1 - $0.0).normalized.dot(way)) > 0.995 }.count
-        let u: Vec2 = parallel >= 3 ? way : way.perpendicular
-        let n = u.perpendicular
-        let pts = lines.flatMap { [$0.0, $0.1] }
-        let ts = pts.map { $0.dot(u) }, ss = pts.map { $0.dot(n) }
-        guard let t0 = ts.min(), let t1 = ts.max(), let s0 = ss.min(), let s1 = ss.max(), t1 - t0 > 0.2, s1 - s0 > 0.2 else { return [] }
-        let count = max(2, Int(((s1 - s0) / Stair.usualTread).rounded()))
-        let across: Vec2 = u * ((t0 + t1) / 2)
-        let first: Vec2 = n * s0
-        return [Stair(id: "ST1", start: across + first, yaw: atan2(n.y, n.x), width: t1 - t0, tread: (s1 - s0) / Double(count),
-                      steps: count, rise: Double(count) * Stair.usualRiser)]
-    }
-
-    // MARK: Rows of step edges
-
-    private struct Edge { var t0: Double; var t1: Double; var s: Double }
-
-    static func flights(_ segments: [Segment], sure: Bool) -> [Flight] {
-        let shortest = sure ? 0.4 : 0.6, longest = sure ? 8.0 : 4.0
-        let fewest = sure ? 3 : 4
-        var byAngle: [Int: [Int]] = [:]
-        for (i, s) in segments.enumerated() {
-            let d = s.1 - s.0
-            let length = d.length
-            guard length >= shortest, length <= longest else { continue }
-            var degrees = atan2(d.y, d.x) * 180 / Double.pi
-            if degrees < -0.5 { degrees += 180 }
-            if degrees >= 179.5 { degrees -= 180 }
-            byAngle[Int(degrees.rounded()), default: []].append(i)
-        }
-        var out: [Flight] = []
-        for key in byAngle.keys.sorted() {
-            guard let members = byAngle[key], members.count >= fewest else { continue }
-            let first = segments[members[0]]
-            let u = (first.1 - first.0).normalized
-            let n = u.perpendicular
-            // Edges with the same two ends (across) belong to one row
-            var lanes: [[Edge]] = []
-            var index: [Int: [Int]] = [:]
-            for i in members {
-                let a = segments[i].0, b = segments[i].1
-                let ta = a.dot(u), tb = b.dot(u)
-                let e = Edge(t0: min(ta, tb), t1: max(ta, tb), s: (a.dot(n) + b.dot(n)) / 2)
-                let slot = Int((e.t0 / 0.2).rounded())
-                var home: Int?
-                for k in (slot - 1)...(slot + 1) {
-                    for lane in index[k] ?? [] {
-                        let f = lanes[lane][0]
-                        if abs(f.t0 - e.t0) < 0.1 && abs(f.t1 - e.t1) < 0.1 { home = lane; break }
-                    }
-                    if home != nil { break }
-                }
-                if let home {
-                    lanes[home].append(e)
-                } else {
-                    lanes.append([e])
-                    index[slot, default: []].append(lanes.count - 1)
-                }
-            }
-            for lane in lanes where lane.count >= fewest {
-                for f in rows(lane, u, n, fewest: fewest) where sure || !isGrid(f, segments) { out.append(f) }
-            }
+        var out: [(polygon: [Vec2], z0: Double, z1: Double)] = []
+        let high = riser
+        for s in stepList where !s.isWinder || s.corner != nil {
+            let drop = s.isLanding ? slab : high + slab
+            let floor = under == .solid ? base : max(base, s.top - drop)
+            out.append((polygon: s.corner ?? s.polygon, z0: floor, z1: s.top))
         }
         return out
-    }
-
-    /// Runs of evenly spaced edges, 20–45 cm apart
-    private static func rows(_ lane: [Edge], _ u: Vec2, _ n: Vec2, fewest: Int) -> [Flight] {
-        var edges: [Edge] = []
-        for e in lane.sorted(by: { $0.s < $1.s }) {
-            if let last = edges.last, e.s - last.s < 0.03 { continue }
-            edges.append(e)
-        }
-        var out: [Flight] = []
-        var i = 0
-        while i + 1 < edges.count {
-            let pitch = edges[i + 1].s - edges[i].s
-            guard pitch >= 0.2, pitch <= 0.45 else { i += 1; continue }
-            var j = i + 1
-            while j + 1 < edges.count {
-                let next = edges[j + 1].s - edges[j].s
-                if abs(next - pitch) > 0.035 { break }
-                j += 1
-            }
-            let count = j - i + 1
-            if count >= fewest && count <= 40 {
-                let row = edges[i...j]
-                let t0 = row.map(\.t0).reduce(0, +) / Double(count)
-                let t1 = row.map(\.t1).reduce(0, +) / Double(count)
-                out.append(Flight(u: u, n: n, t0: t0, t1: t1, s0: edges[i].s, s1: edges[j].s,
-                                  pitch: (edges[j].s - edges[i].s) / Double(count - 1), edges: count))
-            }
-            i = max(j, i + 1)
-        }
-        return out
-    }
-
-    /// Floor tiles: several lines cross the whole row
-    private static func isGrid(_ f: Flight, _ segments: [Segment]) -> Bool {
-        var crossing = 0
-        for s in segments {
-            let d = s.1 - s.0
-            let along = abs(d.dot(f.n))
-            guard along > (f.s1 - f.s0) * 0.6, abs(d.dot(f.u)) < along * 0.05 else { continue }
-            let t = s.0.dot(f.u)
-            guard t > f.t0 + 0.1, t < f.t1 - 0.1 else { continue }
-            let lo = min(s.0.dot(f.n), s.1.dot(f.n)), hi = max(s.0.dot(f.n), s.1.dot(f.n))
-            if min(hi, f.s1) - max(lo, f.s0) > (f.s1 - f.s0) * 0.6 { crossing += 1 }
-            if crossing >= 3 { return true }
-        }
-        return false
-    }
-
-    // MARK: Two flights
-
-    private static func uShape(_ a: Flight, _ b: Flight, _ segments: [Segment]) -> Stair? {
-        guard abs(a.u.dot(b.u)) > 0.999, abs(a.pitch - b.pitch) < 0.04, abs(a.width - b.width) < 0.15 else { return nil }
-        // b in a's coordinates
-        let b0 = b.point(b.t0, b.s0), b1 = b.point(b.t1, b.s1)
-        let bt0 = min(b0.dot(a.u), b1.dot(a.u)), bt1 = max(b0.dot(a.u), b1.dot(a.u))
-        let bs0 = min(b0.dot(a.n), b1.dot(a.n)), bs1 = max(b0.dot(a.n), b1.dot(a.n))
-        let between = bt0 >= a.t1 - 0.05 ? bt0 - a.t1 : a.t0 - bt1
-        guard between > -0.06, between < 0.6 else { return nil }
-        let shared = min(a.s1, bs1) - max(a.s0, bs0)
-        guard shared > 0.5 * min(a.s1 - a.s0, bs1 - bs0) else { return nil }
-        // The landing is past the end that has a wall or edge about one width away
-        let hi = max(a.s1, bs1), lo = min(a.s0, bs0)
-        func edge(beyond s: Double, _ way: Double) -> Double? {
-            var best: Double?
-            for seg in segments {
-                let d = seg.1 - seg.0
-                guard abs(d.dot(a.u)) > a.width * 0.8, abs(d.dot(a.n)) < 0.05 else { continue }
-                let t = (seg.0.dot(a.u) + seg.1.dot(a.u)) / 2
-                guard t > min(a.t0, bt0), t < max(a.t1, bt1) else { continue }
-                let gap = (seg.0.dot(a.n) - s) * way
-                if gap > a.width * 0.6, gap < a.width * 1.8 { best = min(best ?? gap, gap) }
-            }
-            return best
-        }
-        let up = edge(beyond: hi, 1), down = edge(beyond: lo, -1)
-        let landingAtTop = up != nil || down == nil
-        let first = a
-        let n: Vec2 = landingAtTop ? a.n : a.n * -1
-        let s0 = landingAtTop ? a.s0 : a.s1
-        let aligned = landingAtTop ? hi - a.s1 : a.s0 - lo
-        // The start: the first flight's far end from the landing
-        let start = first.end(s0)
-        let toB: Vec2 = a.u * (((bt0 + bt1) - (a.t0 + a.t1)) / 2)
-        let right = Vec2(n.y, -n.x)
-        var s = Stair(id: "", start: start, yaw: atan2(n.y, n.x), width: (a.width + b.width) / 2, tread: (a.pitch + b.pitch) / 2,
-                      steps: a.steps + b.steps + 1, rise: Double(a.steps + b.steps + 1) * Stair.usualRiser, shape: .uShape,
-                      turnsRight: toB.dot(right) > 0, firstSteps: a.steps, gap: max(0, between), source: "detected")
-        if let l = landingAtTop ? up : down { s.landing = l + aligned }
-        return s
-    }
-
-    private static func lShape(_ a: Flight, _ b: Flight) -> Stair? {
-        guard abs(a.u.dot(b.u)) < 0.02, abs(a.pitch - b.pitch) < 0.05 else { return nil }
-        // Where the two middle lines cross is the middle of the landing
-        let ca = a.end(a.s0), cb = b.end(b.s0)
-        let corner: Vec2 = ca + a.n * ((cb - ca).dot(a.n))
-        func nearest(_ f: Flight) -> (end: Double, distance: Double) {
-            let s = corner.dot(f.n)
-            let d0 = f.s0 - s, d1 = s - f.s1
-            return d0 > d1 ? (f.s0, d0) : (f.s1, d1)
-        }
-        let ea = nearest(a), eb = nearest(b)
-        guard abs(ea.distance - b.width / 2) < 0.35, abs(eb.distance - a.width / 2) < 0.35 else { return nil }
-        let startS = ea.end == a.s0 ? a.s1 : a.s0
-        let start = a.end(startS)
-        let way = (corner - start).normalized
-        let after = (b.end(eb.end == b.s0 ? b.s1 : b.s0) - corner).normalized
-        let turn = way.x * after.y - way.y * after.x
-        return Stair(id: "", start: start, yaw: atan2(way.y, way.x), width: a.width, tread: (a.pitch + b.pitch) / 2,
-                     steps: a.steps + b.steps + 1, rise: Double(a.steps + b.steps + 1) * Stair.usualRiser, shape: .lShape,
-                     turnsRight: turn < 0, firstSteps: a.steps, landing: b.width, source: "detected")
     }
 }

@@ -38,6 +38,8 @@ swiftc \
   ThreeEPlan/Core/Geometry/OpeningFill.swift \
   ThreeEPlan/Core/Geometry/RoomEdit.swift \
   ThreeEPlan/Core/Geometry/Stairs.swift \
+  ThreeEPlan/Core/Geometry/StairBody.swift \
+  ThreeEPlan/Core/Geometry/StairFinder.swift \
   ThreeEPlan/Core/Geometry/PlanGeometry.swift \
   ThreeEPlan/Core/Geometry/WallCleanup.swift \
   ThreeEPlan/Core/Geometry/WhiteboxBuilder.swift \

@@ -140,10 +140,7 @@ extension Model3D {
     // MARK: Stairs
 
     static func addStairs(_ model: inout Model3D, plan: FloorPlanData) {
-        guard !plan.stairs.isEmpty else { return }
-        let mat = model.material("Stairs", Layer3D.Role.stairs.color)
-        let arrow = model.material("Stairs arrow", DrawingColor(0.85, 0.30, 0.10))
-        for s in plan.stairs { model.addStair(s, material: mat, arrow: arrow, info: [("layer", PlanLayers.stair)]) }
+        for s in plan.stairs { model.addStair(s, info: [("layer", PlanLayers.stair)]) }
     }
 
     // MARK: Scanned fixtures

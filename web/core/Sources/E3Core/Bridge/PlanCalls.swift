@@ -427,11 +427,43 @@ extension Bridge {
 
     private struct StairIn: Decodable {
         var stair: Stair
-        /// flip, rotate (degrees), move (x to the right, y forward), scale (value; to drawing units when `back`)
-        var op: String
+        /// flip, rotate (degrees), move (x to the right, y forward), scale and unscale, shape, rise, riser, steps, fit (a
+        /// riser); anything else keeps its sizes within reason
+        var op: String?
         var value: Double?
         var x: Double?
         var y: Double?
+        var shape: Stair.Shape?
+    }
+
+    /// What the page shows about a stair (metres), and its steps from above
+    private struct StairInfo: Encodable {
+        struct Step: Encodable { var points: [Double]; var landing: Bool }
+        var riser: Double
+        var flights: [Int]
+        var fewest: Int
+        var landing: Double
+        var gap: Double
+        var keepsLength: Bool
+        var good: Bool
+        var advice: String
+        var steps: [Step]
+        var path: [Double]
+
+        init(_ s: Stair) {
+            riser = s.riser
+            flights = s.flightSteps
+            fewest = s.fewestSteps
+            landing = s.landingDepth
+            gap = s.flightGap
+            keepsLength = s.keepsLength
+            let comfort = s.comfort
+            good = comfort.good
+            advice = comfort.text
+            let whole = s.layout
+            steps = whole.steps.map { step in Step(points: step.polygon.flatMap { [$0.x, $0.y] }, landing: step.isLanding) }
+            path = whole.path.flatMap { [$0.x, $0.y] }
+        }
     }
 
     private struct StairShapes: Encodable { var id: String; var shapes: [ShapeJSON] }
@@ -459,8 +491,13 @@ extension Bridge {
         t["stair.change"] = { data in
             let q = try decode(StairIn.self, data)
             let s = q.stair
-            switch q.op {
+            switch q.op ?? "" {
             case "flip": return try json(s.flipped())
+            case "shape": return try json(s.reshaped(q.shape ?? s.shape))
+            case "rise": return try json(s.withRise(q.value ?? s.rise))
+            case "riser": return try json(s.withRiser(q.value ?? s.riser))
+            case "steps": return try json(s.withSteps(Int(q.value ?? Double(s.steps))))
+            case "fit": return try json(s.fitted(riser: q.value ?? Stair.usualRiser))
             case "rotate": return try json(s.rotated(by: (q.value ?? 90) * Double.pi / 180))
             case "move":
                 let across: Vec2 = s.right * (q.x ?? 0)
@@ -471,6 +508,7 @@ extension Bridge {
             default: return try json(s.sane())
             }
         }
+        t["stair.info"] = { data in try json(StairInfo(decode(StairIn.self, data).stair)) }
         // Stairs the scanner saw become stairs of the plan
         t["stairs.find"] = { _ in
             var plan = Session.plan

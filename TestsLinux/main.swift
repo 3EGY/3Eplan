@@ -799,6 +799,33 @@ check(windowParts(wnOpen, "above the windows").isEmpty && windowParts(wnOpen, "b
       "masonry above can be left out, and glass put below")
 let wnBack = try! JSONDecoder().decode(CADDrawing.self, from: try! JSONEncoder().encode(wnOpen)).layers3D?["WIN"]
 check(wnBack?.above == .open && wnBack?.below == .glass && wnBack?.opacity == 0.6, "the choices are saved")
+// Windows drawn in other ways get their masonry too: pane by pane, in broken lines, bowed, and thinner than their wall
+func windowBlocks(_ add: [CADDrawing.Entity]) -> [Vec3] {
+    var d = wnDrawing
+    d.entities += add
+    let parts = windowParts(d, "above the windows")
+    return (parts.first?.positions ?? []).filter { $0.x > 4.9 || $0.y > 4.9 }
+}
+var wnPanes: [CADDrawing.Entity] = []
+for i in 0..<6 {
+    let x: Double = 6 + 0.2 * Double(i)
+    let pane: [Vec2] = [Vec2(x, 0), Vec2(x + 0.18, 0), Vec2(x + 0.18, 0.05), Vec2(x, 0.05)]
+    wnPanes.append(.polyline(pane, closed: true, layer: "WIN"))
+}
+let wnPaned = windowBlocks(wnPanes)
+check(wnPaned.count == 8 && close(wnPaned.map(\.x).min() ?? 0, 6) && close(wnPaned.map(\.x).max() ?? 0, 7.18),
+      "a window drawn pane by pane has one lintel, got \(wnPaned.count) points")
+let wnDashes: [CADDrawing.Entity] = (0..<5).map { i in
+    let y: Double = 6 + 0.25 * Double(i)
+    return .line(Vec2(0, y), Vec2(0, y + 0.15), layer: "WIN")
+}
+check(windowBlocks(wnDashes).count == 8, "a window drawn as a broken line has one lintel")
+check(!windowBlocks([.arc(Vec2(6, 0), radius: 2, start: 60, end: 120, layer: "WIN")]).isEmpty, "a bowed window has a lintel")
+check(windowBlocks([.arc(Vec2(6, 0), radius: 0.6, start: 0, end: 90, layer: "WIN")]).isEmpty, "the swing of a leaf has none")
+let wnThin = windowBlocks([.line(Vec2(5, 5), Vec2(7, 5), layer: "WALLS"), .line(Vec2(5, 5.25), Vec2(7, 5.25), layer: "WALLS"),
+                           .line(Vec2(7, 5.1), Vec2(8, 5.1), layer: "WIN"), .line(Vec2(7, 5.16), Vec2(8, 5.16), layer: "WIN")])
+check(wnThin.count == 8 && close(wnThin.map(\.y).min() ?? 0, 5) && close(wnThin.map(\.y).max() ?? 0, 5.25),
+      "masonry is as thick as the wall the window stands in, got \(wnThin.map(\.y))")
 let wnMade = FloorPlanData.Opening(id: "W1", kind: .window, wallId: "W", centerOffset: 2, width: 1, height: 1.2, sillHeight: 0.9)
 var wnBare = wnMade
 wnBare.above = .open
@@ -856,6 +883,61 @@ check(DrawingEdit.makeStairs(Set(0..<9), in: &stDrawing) == 1 && stDrawing.stair
       "marking the same lines replaces what was found")
 stDrawing.stairs = []
 check(Drawing3D.model(stDrawing).parts.allSatisfy { $0.group != "Stairs" }, "deleted stairs stay deleted")
+// Stairs of several flights
+func stColumn(_ y0: Double, _ y1: Double, _ xs: [Double]) -> [(Vec2, Vec2)] { xs.map { (Vec2($0, y0), Vec2($0, y1)) } }
+var stThreeLines: [(Vec2, Vec2)] = stRow(0, 1, every: 0.3)
+stThreeLines += stRow(2.2, 3.2, every: 0.3)
+stThreeLines += stColumn(2.4, 3.4, [1.0, 1.3, 1.6, 1.9, 2.2])
+let stThree = StairFinder.find(stThreeLines)
+check(stThree.count == 1 && stThree[0].shape == .threeFlights && stThree[0].flightSteps == [8, 4, 8] && stThree[0].turnsRight,
+      "three rows around a well are one stair of three flights: \(stThree.map { "\($0.shape) \($0.flightSteps)" })")
+check(stThree.first?.path.last.map { close($0.x, 2.7) && close($0.y, 0) } == true, "its last flight comes back beside the first")
+check(stThree.first.map { s in close(s.flipped().flipped().start.x, s.start.x) && s.flipped().covers(s) } == true, "it flips in place")
+var stBentLines: [(Vec2, Vec2)] = stRow(0, 1, every: 0.3)
+stBentLines += stColumn(2.4, 3.4, [1.0, 1.3, 1.6, 1.9, 2.2, 2.5])
+let stBent = StairFinder.find(stBentLines)
+check(stBent.count == 1 && stBent[0].shape == .lShape && stBent[0].flightSteps == [8, 5] && stBent[0].turnsRight,
+      "two rows meeting at a corner are an L: \(stBent.map { "\($0.shape) \($0.flightSteps)" })")
+var stWideLines: [(Vec2, Vec2)] = stRow(0, 2.5, every: 0.3)
+stWideLines += stColumn(0, 2.4, [0.6, 1.2, 1.3])
+let stWide = StairFinder.find(stWideLines)
+check(stWide.count == 1 && stWide[0].shape == .uShape && close(stWide[0].width, 1.2), "steps drawn across both flights are a U: \(stWide.map(\.shape))")
+var stArrowLines: [(Vec2, Vec2)] = stLines
+stArrowLines.append((Vec2(1.6, 2.2), Vec2(1.6, 0.2)))
+stArrowLines.append((Vec2(1.6, 0.2), Vec2(1.54, 0.35)))
+stArrowLines.append((Vec2(1.6, 0.2), Vec2(1.66, 0.35)))
+let stArrow = StairFinder.find(stArrowLines)
+check(stArrow.first.map { close($0.start.y, 2.4) } == true, "the arrow points up")
+let stSmall: [(Vec2, Vec2)] = stThreeLines.map { ($0.0 * 0.4, $0.1 * 0.4) }
+check(StairFinder.find(stSmall).isEmpty, "steps of 12 cm are not stairs")
+check(StairFinder.find(stSmall, anyScale: true).first.map { $0.shape == .threeFlights && close($0.width, 0.4) } == true,
+      "without a scale, their evenness tells")
+var stWound = Stair(id: "W", start: Vec2(0, 0), yaw: 0.4, width: 1, tread: 0.3, steps: 12, rise: 1.92, shape: .lShape)
+stWound.winders = 3
+check(stWound.stepList.count == 12 && stWound.flightSteps == [4, 5] && close(stWound.stepList.last!.top, 1.92), "winding steps climb the corner")
+var stCorner = 0.0
+for step in stWound.stepList where step.isWinder { stCorner += Geo.polygonArea(step.polygon) }
+check(close(stCorner, 1), "they fill the corner, got \(stCorner)")
+check(close(stWound.riser, 0.16) && stWound.comfort.good && !stWound.withRiser(0.2).comfort.good, "16 cm is comfortable, 20 cm is not")
+check(close(stWound.withRiser(0.15).rise, 1.8) && stWound.fitted(riser: 0.12).count == 16, "the step height sets the total, or the number of steps")
+var stKept = stUp
+check(close(stKept.withSteps(16).tread, 0.15), "a stair found in a drawing keeps its length when it gets more steps")
+stKept.keepLength = false
+check(close(stKept.withSteps(16).tread, 0.3), "unless told not to")
+stWound.rail = .both
+stWound.under = .slab
+stWound.nosing = 0.02
+let stWoundBack = try! JSONDecoder().decode(Stair.self, from: try! JSONEncoder().encode(stWound))
+check(stWoundBack == stWound, "a stair's settings are saved")
+var stBody = Model3D(name: "stairs")
+stBody.addStair(stWound)
+let stZ = stBody.parts.flatMap { $0.positions.map(\.z) }
+let stTop: Double = stZ.max() ?? 0, stLow: Double = stZ.min() ?? -1
+check(stBody.parts.count == 3 && stTop > 2.7 && stTop < 3 && stLow > -0.1, "steps, rails and an arrow: \(stBody.parts.map(\.name)) \(stLow) \(stTop)")
+check(stBody.parts[0].positions.contains { $0.z > 0.3 && $0.z < 1.6 }, "its slab slopes under the steps")
+stWound.under = .solid
+check(stWound.blocks.allSatisfy { close($0.z0, 0) }, "a solid stair stands on the floor")
+
 var (stPlan, stDesign) = eastRoom()
 stPlan.stairs = [Stair.placed(at: Vec2(2, 2), yaw: 0.3, height: 3, id: "ST1")]
 check(close(stPlan.stairs[0].center.x, 2) && close(stPlan.stairs[0].center.y, 2), "a placed stair sits where it was tapped")

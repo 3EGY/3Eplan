@@ -151,7 +151,7 @@ struct Layer3D: Codable, Equatable {
         }
         if has(["DIM", "TEXT", "HATCH", "PATT", "ANNO", "AXIS", "GRID", "TITLE", "DEFPOINTS", "VPORT", "VIEWPORT", "SYMB",
                 "أبعاد", "ابعاد", "نص", "تهشير", "محاور", "محور"]) { return .hidden }
-        if has(["STAIR", "STEP", "درج", "سلم", "سلالم"]) { return .stairs }
+        if has(["STAIR", "STEP", "STRS", "درج", "الدرج", "ادراج", "سلم", "السلم", "سلالم"]) { return .stairs }
         if has(["WINDOW", "WIN", "GLAZ", "شباك", "شبابيك", "نافذة", "نوافذ"]) { return .windows }
         if has(["DOOR", "باب", "ابواب", "أبواب"]) { return .doors }
         if has(["COLUMN", "COL", "عمود", "اعمدة", "أعمدة"]) { return .columns }
@@ -248,6 +248,16 @@ enum Drawing3D {
         }
     }
 
+    /// An arc that shows how a leaf opens (a quarter of a small circle), not a bowed window
+    private static func isSwing(_ e: CADDrawing.Entity, _ m: (Vec2) -> Vec2) -> Bool {
+        let pts = e.arcPoints().map(m)
+        guard let a = e.arc, a.count >= 5, pts.count >= 2 else { return true }
+        var sweep = a[4] - a[3]
+        while sweep <= 0 { sweep += 360 }
+        let radius = CADDrawing.length(pts) / (sweep * Double.pi / 180)
+        return radius <= 1.3 && sweep >= 40
+    }
+
     private static func build(_ part: inout Model3D.Part, _ entities: [CADDrawing.Entity], _ s: Layer3D, _ m: (Vec2) -> Vec2) {
         switch s.role {
         case .hidden:
@@ -275,8 +285,8 @@ enum Drawing3D {
                     }
                     continue
                 }
-                // Door swings and window arcs are plan symbols, not things to raise
-                if e.kind == .arc && (s.role == .doors || s.role == .windows) { continue }
+                // The swing of a door or a window leaf is a plan symbol, not a thing to raise
+                if e.kind == .arc && (s.role == .doors || (s.role == .windows && isSwing(e, m))) { continue }
                 for (a, b) in e.segments() { segments.append((m(a), m(b))) }
             }
             let thickness = max(s.thickness, 0.005)
@@ -300,6 +310,8 @@ enum Drawing3D {
         /// The thickness most of its walls have
         var thickness: Double
         var length: Double
+        /// Its walls drawn as two lines: middle line and thickness
+        var solid: [(Vec2, Vec2, Double)] = []
     }
 
     /// Wall layers that can be chosen for the masonry over and under windows, the main one first
@@ -322,33 +334,58 @@ enum Drawing3D {
             var total = 0.0
             for seg in segments { total += (seg.1 - seg.0).length }
             var byThickness: [Int: Double] = [:]
-            if s.pairGap > 0 {
-                for w in pairWalls(segments, minGap: 0.03, maxGap: s.pairGap, minOverlap: 0.05).walls {
-                    byThickness[Int((w.2 * 100).rounded()), default: 0] += (w.1 - w.0).length
-                }
-            }
+            var solid: [(Vec2, Vec2, Double)] = []
+            if s.pairGap > 0 { solid = pairWalls(segments, minGap: 0.03, maxGap: s.pairGap, minOverlap: 0.05).walls }
+            for w in solid { byThickness[Int((w.2 * 100).rounded()), default: 0] += (w.1 - w.0).length }
             let usual = byThickness.max { $0.value < $1.value }.map { Double($0.key) / 100 }
-            out.append(WallLayer(id: layer.id, settings: s, aci: layer.aci, thickness: usual ?? max(s.thickness, 0.05), length: total))
+            out.append(WallLayer(id: layer.id, settings: s, aci: layer.aci, thickness: usual ?? max(s.thickness, 0.05), length: total,
+                                 solid: solid))
         }
         return out.sorted { $0.length > $1.length }
     }
 
-    /// The rectangles windows take on the plan: parallel lines close together are one window
-    static func footprints(_ segments: [Segment], fallback: Double) -> [(a: Vec2, b: Vec2, thickness: Double)] {
-        struct Box { var o: Vec2; var u: Vec2; var t0: Double; var t1: Double; var n0: Double; var n1: Double }
-        let lines = segments.filter { ($0.1 - $0.0).length > 0.02 }.sorted { ($0.1 - $0.0).length > ($1.1 - $1.0).length }
-        guard lines.count <= 4000 else { return [] }
+    /// A rectangle on the plan along `u` from `t0` to `t1`, across it from `n0` to `n1`
+    private struct Box {
+        var o: Vec2
+        var u: Vec2
+        var t0: Double
+        var t1: Double
+        var n0: Double
+        var n1: Double
+
+        var length: Double { t1 - t0 }
+        func along(_ p: Vec2) -> Double { (p - o).dot(u) }
+        func across(_ p: Vec2) -> Double { (p - o).dot(u.perpendicular) }
+        func point(_ t: Double, _ n: Double) -> Vec2 {
+            let ahead: Vec2 = u * t
+            let side: Vec2 = u.perpendicular * n
+            return o + ahead + side
+        }
+        var middle: Vec2 { point((t0 + t1) / 2, (n0 + n1) / 2) }
+        var corners: [Vec2] { [point(t0, n0), point(t1, n0), point(t1, n1), point(t0, n1)] }
+        /// How far a point is from the rectangle
+        func distance(_ p: Vec2) -> Double {
+            let dt = max(t0 - along(p), along(p) - t1, 0)
+            let dn = max(n0 - across(p), across(p) - n1, 0)
+            return Vec2(dt, dn).length
+        }
+    }
+
+    /// The rectangles windows take on the plan: parallel lines close together are one window, and so are the short pieces
+    /// of a window drawn pane by pane. Where a wall ends at the window, its thickness and middle line are the window's.
+    static func footprints(_ segments: [Segment], fallback: Double, walls: [(Vec2, Vec2, Double)] = [])
+        -> [(a: Vec2, b: Vec2, thickness: Double)] {
+        let sorted = segments.filter { ($0.1 - $0.0).length > 0.005 }.sorted { ($0.1 - $0.0).length > ($1.1 - $1.0).length }
         var boxes: [Box] = []
-        for (a, b) in lines {
+        for (a, b) in sorted.prefix(12_000) {
             let d = b - a
             let length = d.length
             let u = d.normalized
             var placed = false
             for i in boxes.indices {
                 let k = boxes[i]
-                let side = k.u.perpendicular
-                let ta = (a - k.o).dot(k.u), tb = (b - k.o).dot(k.u)
-                let na = (a - k.o).dot(side), nb = (b - k.o).dot(side)
+                let ta = k.along(a), tb = k.along(b)
+                let na = k.across(a), nb = k.across(b)
                 let lo = min(ta, tb), hi = max(ta, tb)
                 let nlo = min(na, nb), nhi = max(na, nb)
                 if lo > k.t0 - 0.06, hi < k.t1 + 0.06, nlo > k.n0 - 0.06, nhi < k.n1 + 0.06 { placed = true; break }
@@ -365,26 +402,125 @@ enum Drawing3D {
                     break
                 }
             }
-            if !placed && length >= 0.25 { boxes.append(Box(o: a, u: u, t0: 0, t1: length, n0: 0, n1: 0)) }
+            if !placed { boxes.append(Box(o: a, u: u, t0: 0, t1: length, n0: 0, n1: 0)) }
         }
-        return boxes.map { k in
-            let middle: Vec2 = k.u.perpendicular * ((k.n0 + k.n1) / 2)
-            let a: Vec2 = k.o + k.u * k.t0 + middle
-            let b: Vec2 = k.o + k.u * k.t1 + middle
+        boxes = withoutBits(joined(boxes))
+        return boxes.map { k -> (a: Vec2, b: Vec2, thickness: Double) in
             let wide = k.n1 - k.n0
-            return (a: a, b: b, thickness: wide < 0.05 ? fallback : wide)
+            let a = k.point(k.t0, (k.n0 + k.n1) / 2)
+            let b = k.point(k.t1, (k.n0 + k.n1) / 2)
+            let own = (a: a, b: b, thickness: wide < 0.05 ? fallback : wide)
+            return likeWall(own, wide: wide, walls) ?? own
         }
+    }
+
+    /// Short pieces in one line become one rectangle
+    private static func joined(_ list: [Box]) -> [Box] {
+        var boxes = list
+        guard boxes.count > 1, boxes.count <= 1500 else { return boxes }
+        var changed = true
+        var rounds = 0
+        while changed && rounds < 8 {
+            changed = false
+            rounds += 1
+            var i = 0
+            while i < boxes.count {
+                var j = i + 1
+                while j < boxes.count {
+                    if let one = together(boxes[i], boxes[j]) {
+                        boxes[i] = one
+                        boxes.remove(at: j)
+                        changed = true
+                    } else {
+                        j += 1
+                    }
+                }
+                i += 1
+            }
+        }
+        return boxes
+    }
+
+    private static func together(_ a: Box, _ b: Box) -> Box? {
+        let (k, other) = a.length >= b.length ? (a, b) : (b, a)
+        // Far apart is the usual answer: settle it first
+        guard (k.middle - other.middle).length < (k.length + other.length) / 2 + 1.5 else { return nil }
+        let short = other.length < 0.4
+        let sine = abs(k.u.x * other.u.y - k.u.y * other.u.x)
+        guard sine < (short ? 0.15 : 0.035) else { return nil }
+        let c = other.corners
+        let ts = c.map { k.along($0) }
+        let ns = c.map { k.across($0) }
+        guard let t0 = ts.min(), let t1 = ts.max(), let n0 = ns.min(), let n1 = ns.max() else { return nil }
+        let between = max(t0 - k.t1, k.t0 - t1)
+        let apart = max(n0 - k.n1, k.n0 - n1)
+        let lo = min(n0, k.n0), hi = max(n1, k.n1)
+        guard between <= (short ? 0.3 : 0.02), apart <= 0.15, hi - lo <= 0.6 else { return nil }
+        var out = k
+        out.t0 = min(k.t0, t0)
+        out.t1 = max(k.t1, t1)
+        out.n0 = lo
+        out.n1 = hi
+        return out
+    }
+
+    /// Jambs and marks beside a window are part of it, not windows of their own
+    private static func withoutBits(_ boxes: [Box]) -> [Box] {
+        let large = boxes.filter { $0.length >= 0.25 }
+        guard !large.isEmpty else { return boxes.filter { $0.length >= 0.05 } }
+        // Windows much narrower than the others are marks
+        let usual = large.map(\.length).sorted()[large.count / 2]
+        let narrowest = max(0.1, usual * 0.25)
+        return large + boxes.filter { k in
+            guard k.length < 0.25, k.length >= narrowest else { return false }
+            let m = k.middle
+            return !large.contains { $0.distance(m) < 0.25 }
+        }
+    }
+
+    /// The window's rectangle as thick as the wall it stands in, reaching the wall's ends
+    private static func likeWall(_ w: (a: Vec2, b: Vec2, thickness: Double), wide: Double, _ walls: [(Vec2, Vec2, Double)])
+        -> (a: Vec2, b: Vec2, thickness: Double)? {
+        let length = (w.b - w.a).length
+        guard length > 0.01 else { return nil }
+        let u = (w.b - w.a).normalized
+        let side = u.perpendicular
+        var best: (gap: Double, offset: Double, thickness: Double)?
+        var before = -Double.infinity
+        var after = Double.infinity
+        for (p, q, thickness) in walls {
+            let v = (q - p).normalized
+            guard abs(u.x * v.y - u.y * v.x) < 0.06 else { continue }
+            let offset = ((p + q) * 0.5 - w.a).dot(side)
+            guard abs(offset) <= (thickness + wide) / 2 + 0.02 else { continue }
+            let s0 = (p - w.a).dot(u), s1 = (q - w.a).dot(u)
+            let lo = min(s0, s1), hi = max(s0, s1)
+            let gap = max(lo - length, -hi, 0)
+            guard gap <= 0.6 else { continue }
+            if hi <= 0.05 { before = max(before, hi) }
+            if lo >= length - 0.05 { after = min(after, lo) }
+            if gap < best?.gap ?? Double.infinity { best = (gap: gap, offset: offset, thickness: thickness) }
+        }
+        guard let best, best.thickness > wide - 0.02 else { return nil }
+        let shift: Vec2 = side * best.offset
+        var a = w.a + shift
+        var b = w.b + shift
+        if before < 0, before > -0.15 { a = a + u * before }
+        if after > length, after < length + 0.15 { b = b + u * (after - length) }
+        return (a: a, b: b, thickness: best.thickness)
     }
 
     private static func addMasonry(_ model: inout Model3D, _ layer: String, _ entities: [CADDrawing.Entity], _ s: Layer3D,
                                    _ walls: [WallLayer], glass: Int, _ m: (Vec2) -> Vec2) {
         var segments: [Segment] = []
-        for e in entities where e.kind != .arc { for (a, b) in e.segments() { segments.append((m(a), m(b))) } }
+        for e in entities where e.kind != .circle && !(e.kind == .arc && isSwing(e, m)) {
+            for (a, b) in e.segments() { segments.append((m(a), m(b))) }
+        }
         let usual = Layer3D.standard(.walls)
         func wall(_ id: String?) -> WallLayer {
             walls.first { $0.id == id } ?? walls.first ?? WallLayer(id: "Walls", settings: usual, aci: 7, thickness: 0.12, length: 0)
         }
-        let boxes = footprints(segments, fallback: wall(nil).thickness)
+        let boxes = footprints(segments, fallback: wall(nil).thickness, walls: walls.flatMap(\.solid))
         guard !boxes.isEmpty else { return }
         let sill = s.base, head = s.base + max(s.height, 0.01)
         func add(_ fill: OpeningFill, _ w: WallLayer, _ z0: Double, _ z1: Double, _ place: String) {
@@ -406,7 +542,7 @@ enum Drawing3D {
 
     /// Stairs found in the drawing's visible lines (drawing units)
     static func findStairs(_ drawing: CADDrawing) -> [Stair] {
-        let (mpu, _) = scale(drawing)
+        let (mpu, guessed) = scale(drawing)
         let origin = drawing.bounds?.min ?? Vec2(0, 0)
         func m(_ p: Vec2) -> Vec2 { Vec2((p.x - origin.x) * mpu, (p.y - origin.y) * mpu) }
         var sure: [StairFinder.Segment] = []
@@ -426,21 +562,28 @@ enum Drawing3D {
             default: break
             }
         }
-        var out = StairFinder.find(sure, sure: true, words: words)
-        for s in StairFinder.find(maybe, words: words) where !out.contains(where: { $0.covers(s) }) { out.append(s) }
+        var out = StairFinder.find(sure, sure: true, anyScale: true, words: words)
+        for s in StairFinder.find(maybe, anyScale: guessed, words: words) where !out.contains(where: { $0.covers(s) }) { out.append(s) }
         for i in out.indices {
+            reachWalls(&out[i], in: drawing)
             out[i] = out[i].unscaled(mpu, origin: origin)
             out[i].id = "ST\(i + 1)"
         }
         return out
     }
 
+    /// A found stair climbs to the top of the walls when that gives its steps a usual height
+    static func reachWalls(_ stair: inout Stair, in drawing: CADDrawing) {
+        guard let w = wallLayers(drawing).first.map({ drawing.settings3D($0) }) else { return }
+        let top = w.base + w.height
+        let riser = top / Double(stair.count)
+        if riser >= 0.12 && riser <= 0.18 { stair.rise = top }
+    }
+
     private static func addStairs(_ model: inout Model3D, _ drawing: CADDrawing, scale: Double, origin: Vec2) {
         let stairs = drawing.stairs ?? findStairs(drawing)
         guard !stairs.isEmpty else { return }
-        let mat = model.material("Stairs", Layer3D.Role.stairs.color)
-        let arrowMat = model.material("Stairs arrow", DrawingColor(0.85, 0.30, 0.10))
-        for s in stairs { model.addStair(s.scaled(scale, origin: origin), material: mat, arrow: arrowMat) }
+        for s in stairs { model.addStair(s.scaled(scale, origin: origin)) }
     }
 
     // MARK: - Double wall lines
@@ -538,22 +681,5 @@ enum Drawing3D {
             }
         }
         return (walls, single)
-    }
-}
-
-extension Model3D {
-    /// A staircase (metres): its steps, and an arrow on them pointing up
-    mutating func addStair(_ s: Stair, material: Int, arrow: Int, info extra: [(String, String)] = []) {
-        let info: [(String, String)] = [
-            ("type", "stairs"), ("id", s.id), ("shape", s.shape.rawValue), ("steps", "\(s.count)"),
-            ("riser_mm", Model3D.mm(s.riser)), ("tread_mm", Model3D.mm(s.tread)), ("width_mm", Model3D.mm(s.width)),
-            ("rise_mm", Model3D.mm(s.rise)), ("bottom_mm", Model3D.mm(s.base)),
-        ] + extra
-        var part = Part(name: "Stairs \(s.id)", group: "Stairs", material: material, info: info)
-        for b in s.blocks { part.addPrism(b.polygon, z0: b.z0, z1: b.z1) }
-        add(part)
-        var pointer = Part(name: "Stairs \(s.id) up", group: "Stairs", material: arrow, info: info)
-        s.addArrow(to: &pointer)
-        add(pointer)
     }
 }

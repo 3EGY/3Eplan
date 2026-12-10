@@ -240,7 +240,9 @@ extension DrawingEdit {
         guard !made.isEmpty else { return 0 }
         var all = d.stairs ?? Drawing3D.findStairs(d)
         for s in made {
-            var copy = s.unscaled(k)
+            var found = s
+            Drawing3D.reachWalls(&found, in: d)
+            var copy = found.unscaled(k)
             // Marking the same place again replaces what was found there
             all.removeAll { $0.covers(copy) }
             copy.id = Stair.newId(in: all.map(\.id))
