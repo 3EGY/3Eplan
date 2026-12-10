@@ -434,6 +434,8 @@ extension Bridge {
         var y: Double?
     }
 
+    private struct StairShapes: Encodable { var id: String; var shapes: [ShapeJSON] }
+    private struct RoomChange: Decodable { var id: String; var height: Double? }
     private struct MemberOut: Encodable { var kind: String; var id: String; var title: String; var detail: String }
     private struct SurveyLayerOut: Encodable {
         var id: String
@@ -477,6 +479,29 @@ extension Bridge {
             Session.plan = plan
             Session.design = design
             return try allChanged(["found": n])
+        }
+        // How each stair of the project is drawn on the plan
+        t["stairs.shapes"] = { _ in
+            try json(Session.plan.stairs.map { StairShapes(id: $0.id, shapes: shapesJSON($0.planShapes())) })
+        }
+        // A room's height (its walls follow), or the room taken away with what is in it
+        t["room.height"] = { data in
+            let q = try decode(RoomChange.self, data)
+            var plan = Session.plan
+            var design = Session.design
+            RoomEdit.setHeight(q.id, q.height ?? 2.8, plan: &plan, design: &design)
+            Session.plan = plan
+            Session.design = design
+            return try allChanged(Nothing())
+        }
+        t["room.delete"] = { data in
+            let q = try decode(RoomChange.self, data)
+            var plan = Session.plan
+            var design = Session.design
+            RoomEdit.delete(q.id, plan: &plan, design: &design)
+            Session.plan = plan
+            Session.design = design
+            return try allChanged(Nothing())
         }
         t["survey.layers"] = { _ in
             try json(PlanLayers.survey(Session.plan, Session.design).map { l in

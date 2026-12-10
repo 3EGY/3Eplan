@@ -36,6 +36,7 @@ swiftc \
   ThreeEPlan/Core/Export/SurveyLayers.swift \
   ThreeEPlan/Core/Geometry/Geo.swift \
   ThreeEPlan/Core/Geometry/OpeningFill.swift \
+  ThreeEPlan/Core/Geometry/RoomEdit.swift \
   ThreeEPlan/Core/Geometry/Stairs.swift \
   ThreeEPlan/Core/Geometry/PlanGeometry.swift \
   ThreeEPlan/Core/Geometry/WallCleanup.swift \

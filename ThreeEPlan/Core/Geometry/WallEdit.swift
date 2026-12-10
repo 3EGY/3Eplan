@@ -218,7 +218,7 @@ enum WallEdit {
     static func clampHeight(_ h: Double) -> Double { min(max(h, 0.3), 10) }
 
     /// Doors and windows stay inside the wall
-    private static func setHeight(_ h: Double, wall i: Int, in p: inout FloorPlanData) {
+    static func setHeight(_ h: Double, wall i: Int, in p: inout FloorPlanData) {
         p.walls[i].height = h
         let wallId: String = p.walls[i].id
         for k in p.openings.indices where p.openings[k].wallId == wallId {
