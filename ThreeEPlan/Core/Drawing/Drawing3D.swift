@@ -464,7 +464,8 @@ enum Drawing3D {
         return out
     }
 
-    /// Jambs and marks beside a window are part of it, not windows of their own
+    /// Jambs and marks beside a window are part of it, not windows of their own. The last piece of a bowed one goes on
+    /// from its end in nearly the same direction, so it stays.
     private static func withoutBits(_ boxes: [Box]) -> [Box] {
         let large = boxes.filter { $0.length >= 0.25 }
         guard !large.isEmpty else { return boxes.filter { $0.length >= 0.05 } }
@@ -474,7 +475,13 @@ enum Drawing3D {
         return large + boxes.filter { k in
             guard k.length < 0.25, k.length >= narrowest else { return false }
             let m = k.middle
-            return !large.contains { $0.distance(m) < 0.25 }
+            return !large.contains { w in
+                guard w.distance(m) < 0.25 else { return false }
+                let sine = abs(w.u.x * k.u.y - w.u.y * k.u.x)
+                let at = w.along(m)
+                let goesOn = sine < 0.6 && (at < w.t0 + 0.02 || at > w.t1 - 0.02)
+                return !goesOn
+            }
         }
     }
 
@@ -637,6 +644,8 @@ enum Drawing3D {
                     let mid = (segments[j].0 + segments[j].1) * 0.5
                     let gap = abs((mid - ai).dot(normal))
                     guard gap >= minGap, gap <= maxGap else { continue }
+                    // Two short lines far apart are the ends of an opening, not the faces of a wall
+                    guard max(lengths[i], lengths[j]) >= gap * 0.8 else { continue }
                     let t0 = (segments[j].0 - ai).dot(ui)
                     let t1 = (segments[j].1 - ai).dot(ui)
                     let lo = max(0, min(t0, t1))

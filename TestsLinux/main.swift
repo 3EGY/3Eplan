@@ -820,7 +820,10 @@ let wnDashes: [CADDrawing.Entity] = (0..<5).map { i in
     return .line(Vec2(0, y), Vec2(0, y + 0.15), layer: "WIN")
 }
 check(windowBlocks(wnDashes).count == 8, "a window drawn as a broken line has one lintel")
-check(!windowBlocks([.arc(Vec2(6, 0), radius: 2, start: 60, end: 120, layer: "WIN")]).isEmpty, "a bowed window has a lintel")
+let wnBow: [Double] = windowBlocks([.arc(Vec2(6, 0), radius: 2, start: 60, end: 120, layer: "WIN")]).map(\.x)
+check((wnBow.min() ?? 9) < 5.06 && (wnBow.max() ?? 0) > 6.94, "a bowed window has a lintel from end to end, got \(wnBow.min() ?? 0) to \(wnBow.max() ?? 0)")
+let wnJambs: [(Vec2, Vec2)] = [(Vec2(0, 0), Vec2(0, 0.2)), (Vec2(0.4, 0), Vec2(0.4, 0.2))]
+check(Drawing3D.pairWalls(wnJambs, minGap: 0.03, maxGap: 0.45, minOverlap: 0.05).walls.isEmpty, "the ends of a small opening are not a wall across it")
 check(windowBlocks([.arc(Vec2(6, 0), radius: 0.6, start: 0, end: 90, layer: "WIN")]).isEmpty, "the swing of a leaf has none")
 let wnThin = windowBlocks([.line(Vec2(5, 5), Vec2(7, 5), layer: "WALLS"), .line(Vec2(5, 5.25), Vec2(7, 5.25), layer: "WALLS"),
                            .line(Vec2(7, 5.1), Vec2(8, 5.1), layer: "WIN"), .line(Vec2(7, 5.16), Vec2(8, 5.16), layer: "WIN")])
