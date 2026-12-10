@@ -405,13 +405,19 @@ enum Drawing3D {
             if !placed { boxes.append(Box(o: a, u: u, t0: 0, t1: length, n0: 0, n1: 0)) }
         }
         boxes = withoutBits(joined(boxes))
-        return boxes.map { k -> (a: Vec2, b: Vec2, thickness: Double) in
+        var out: [(a: Vec2, b: Vec2, thickness: Double)] = []
+        for k in boxes {
             let wide = k.n1 - k.n0
             let a = k.point(k.t0, (k.n0 + k.n1) / 2)
             let b = k.point(k.t1, (k.n0 + k.n1) / 2)
             let own = (a: a, b: b, thickness: wide < 0.05 ? fallback : wide)
-            return likeWall(own, wide: wide, walls) ?? own
+            if let inWall = likeWall(own, wide: wide, walls) {
+                out.append(inWall)
+            } else if !isLeaf(k, boxes) {
+                out.append(own)
+            }
         }
+        return out
     }
 
     /// Short pieces in one line become one rectangle
@@ -473,15 +479,30 @@ enum Drawing3D {
         let usual = large.map(\.length).sorted()[large.count / 2]
         let narrowest = max(0.1, usual * 0.25)
         return large + boxes.filter { k in
-            guard k.length < 0.25, k.length >= narrowest else { return false }
+            guard k.length < 0.25, k.length >= 0.05 else { return false }
             let m = k.middle
-            return !large.contains { w in
-                guard w.distance(m) < 0.25 else { return false }
+            let near = large.filter { $0.distance(m) < 0.25 }
+            if near.isEmpty { return k.length >= narrowest }
+            return near.allSatisfy { w in
                 let sine = abs(w.u.x * k.u.y - w.u.y * k.u.x)
                 let at = w.along(m)
-                let goesOn = sine < 0.6 && (at < w.t0 + 0.02 || at > w.t1 - 0.02)
-                return !goesOn
+                return sine < 0.6 && (at < w.t0 + 0.02 || at > w.t1 - 0.02)
             }
+        }
+    }
+
+    /// A leaf drawn open: a thin piece that leaves the window at an angle from one of its ends
+    private static func isLeaf(_ k: Box, _ boxes: [Box]) -> Bool {
+        guard k.n1 - k.n0 < 0.08, k.length <= 1.3 else { return false }
+        let n = (k.n0 + k.n1) / 2
+        let ends: [Vec2] = [k.point(k.t0, n), k.point(k.t1, n)]
+        return boxes.contains { w in
+            guard abs(w.u.x * k.u.y - w.u.y * k.u.x) > 0.25, k.length <= w.length + 0.1 else { return false }
+            let a = w.distance(ends[0]), b = w.distance(ends[1])
+            guard min(a, b) < 0.12, max(a, b) > k.length * 0.2 else { return false }
+            let hinge = a < b ? ends[0] : ends[1]
+            let at = w.along(hinge)
+            return at < w.t0 + 0.12 || at > w.t1 - 0.12
         }
     }
 
@@ -508,7 +529,9 @@ enum Drawing3D {
             if lo >= length - 0.05 { after = min(after, lo) }
             if gap < best?.gap ?? Double.infinity { best = (gap: gap, offset: offset, thickness: thickness) }
         }
-        guard let best, best.thickness > wide - 0.02 else { return nil }
+        // A sill that stands out of the wall on one side or both does not make the wall thicker
+        guard let best, best.thickness > wide - 0.3 else { return nil }
+        guard abs(best.offset) <= abs(wide - best.thickness) / 2 + 0.05 || best.thickness > wide - 0.02 else { return nil }
         let shift: Vec2 = side * best.offset
         var a = w.a + shift
         var b = w.b + shift

@@ -829,6 +829,16 @@ let wnThin = windowBlocks([.line(Vec2(5, 5), Vec2(7, 5), layer: "WALLS"), .line(
                            .line(Vec2(7, 5.1), Vec2(8, 5.1), layer: "WIN"), .line(Vec2(7, 5.16), Vec2(8, 5.16), layer: "WIN")])
 check(wnThin.count == 8 && close(wnThin.map(\.y).min() ?? 0, 5) && close(wnThin.map(\.y).max() ?? 0, 5.25),
       "masonry is as thick as the wall the window stands in, got \(wnThin.map(\.y))")
+var wnLeafy: [CADDrawing.Entity] = [.line(Vec2(5, 5), Vec2(7, 5), layer: "WALLS"), .line(Vec2(5, 5.25), Vec2(7, 5.25), layer: "WALLS")]
+wnLeafy.append(.line(Vec2(7, 5.1), Vec2(8.2, 5.1), layer: "WIN"))
+wnLeafy.append(.line(Vec2(7, 5.1), Vec2(7, 5.7), layer: "WIN"))
+wnLeafy.append(.line(Vec2(8.2, 5.1), Vec2(8.2, 5.7), layer: "WIN"))
+let wnLeaves = windowBlocks(wnLeafy)
+check(wnLeaves.count == 8 && close(wnLeaves.map(\.y).max() ?? 0, 5.25), "leaves drawn open are not built over, got \(wnLeaves.count)")
+let wnSill: [Vec2] = [Vec2(6.9, 4.9), Vec2(8.3, 4.9), Vec2(8.3, 5.35), Vec2(6.9, 5.35)]
+let wnSilled = windowBlocks([wnLeafy[0], wnLeafy[1], .polyline(wnSill, closed: true, layer: "WIN")])
+check(wnSilled.count == 8 && close(wnSilled.map(\.y).min() ?? 0, 5) && close(wnSilled.map(\.y).max() ?? 0, 5.25),
+      "a wide sill leaves the masonry as thick as the wall, got \(wnSilled.map(\.y))")
 let wnMade = FloorPlanData.Opening(id: "W1", kind: .window, wallId: "W", centerOffset: 2, width: 1, height: 1.2, sillHeight: 0.9)
 var wnBare = wnMade
 wnBare.above = .open
