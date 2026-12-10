@@ -22,7 +22,12 @@ export const usualGlass = 0.35
 /** `start` is the middle of the lowest edge and `yaw` the way up (radians); `base` below 0 leads down from this floor */
 export interface Stair {
   id: string; start: Vec2; yaw: number; width: number; tread: number; steps: number; rise: number; base: number
-  shape: 'straight' | 'lShape' | 'uShape'; turnsRight: boolean; firstSteps?: number; gap?: number; landing?: number; source: string
+  shape: 'straight' | 'lShape' | 'uShape' | 'threeFlights'; turnsRight: boolean; firstSteps?: number; middleSteps?: number; gap?: number; landing?: number
+  /** Steps that wind around each corner in place of its landing */
+  winders?: number
+  /** More or fewer steps keep its length on the plan */
+  keepLength?: boolean; source: string
+  under?: 'slab' | 'solid' | 'treads'; waist?: number; nosing?: number; rail?: 'off' | 'right' | 'left' | 'both'; railHeight?: number; color?: number[]
 }
 /** A real layer of the project with what is on it */
 export interface SurveyMember { kind: 'wall' | 'opening' | 'column' | 'stair' | 'room' | 'note' | 'photo' | 'item' | 'route' | 'object'; id: string; title: string; detail: string }

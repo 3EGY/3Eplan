@@ -190,7 +190,7 @@ struct Drawing3DScreen: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(tr("Stairs ", "درج ") + s.id + " · " + s.shape.title).font(.subheadline.weight(.semibold))
-                Text(tr("\(s.count) steps · ", "\(s.count) درجة · ") + (s.leadsDown ? tr("goes down", "ينزل لأسفل") : tr("goes up", "يصعد لأعلى")))
+                Text(tr("\(s.count) steps · ", "\(s.count) درجة · ") + riserText(s) + (s.leadsDown ? tr("goes down", "ينزل لأسفل") : tr("goes up", "يصعد لأعلى")))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 4)
@@ -204,6 +204,12 @@ struct Drawing3DScreen: View {
                 .buttonStyle(.bordered)
                 .accessibilityLabel(tr("Edit", "تعديل"))
         }
+    }
+
+    /// The height of one step
+    private func riserText(_ s: Stair) -> String {
+        let cm = Units.meters(s.riser * 100, digits: 1)
+        return tr("riser \(cm) cm · ", "القائم \(cm) سم · ")
     }
 
     private func flip(_ id: String) {

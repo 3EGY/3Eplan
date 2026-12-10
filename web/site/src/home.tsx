@@ -12,13 +12,16 @@ import { addProject, drawings, go, projects, refresh, route, session } from './s
 import * as store from './store'
 import { confirmDelete, Empty, Icon, IconButton, message, NavBar, openMenu, openSheet, Section, Sheet } from './ui'
 
-/** Pictures of the projects' models */
+/** Pictures of the projects' models and of the drawings */
 export const thumbs = signal<Record<string, string>>({})
 /** The latest project's model, shown turning */
 const latestModel = signal<{ id: string; at: string; glb: Uint8Array } | null>(null)
 let making = false
+/** Something changed while pictures were being made */
+let again = false
 
 async function makeThumbs(list: Project[]) {
+  again = making
   if (making) return
   making = true
   try {
@@ -45,9 +48,33 @@ async function makeThumbs(list: Project[]) {
     }
   } catch (e) {
     console.warn('thumbnails', e)
-  } finally {
-    making = false
   }
+  for (const d of drawings.value) {
+    if (route.value[0]) break
+    try {
+      await drawingThumb(d)
+    } catch (e) {
+      console.warn('drawing thumbnail', e)
+    }
+  }
+  making = false
+  if (again && !route.value[0]) void makeThumbs(projects.value)
+}
+
+/** The drawing's lines, over its picture when it was made from one */
+async function drawingThumb(d: store.StoredDrawing) {
+  const saved = await store.getValue<{ at: string; url: string }>(`thumb/${d.id}`)
+  if (saved?.at === d.updatedAt) {
+    if (thumbs.value[d.id] !== saved.url) thumbs.value = { ...thumbs.value, [d.id]: saved.url }
+    return
+  }
+  const { pictureOf } = await import('./cad')
+  const under = d.underlay ? await createImageBitmap(d.underlay).catch(() => null) : null
+  if (route.value[0]) return
+  const url = pictureOf(d.drawing, 172, 128, under)
+  under?.close()
+  thumbs.value = { ...thumbs.value, [d.id]: url }
+  await store.putValue(`thumb/${d.id}`, { at: d.updatedAt, url })
 }
 
 /** Scanning needs a phone or a scanner; on the web the choice is there and says so */
@@ -134,10 +161,10 @@ function roomCount(n: number): string {
 
 const summary = (p: Project) => `${roomCount(p.plan.rooms.length)} · ${area(totalArea(p.plan))} ${tr('m²', 'م²')} · ${dateText(p.updatedAt)}`
 
-function Thumb({ id, big }: { id: string; big?: boolean }) {
+function Thumb({ id, big, icon = 'cube' }: { id: string; big?: boolean; icon?: string }) {
   const url = thumbs.value[id]
-  if (url) return <img class={big ? '' : 'thumb'} src={url} alt="" />
-  return <div class={big ? 'ph' : 'thumb'} style={big ? { display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6c8fbd' } : undefined}><Icon name="cube" size={big ? 46 : 28} stroke={1.5} /></div>
+  if (url) return <img class={big ? '' : icon === 'cube' ? 'thumb' : 'thumb paper'} src={url} alt="" />
+  return <div class={big ? 'ph' : 'thumb'} style={big ? { display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#6c8fbd' } : undefined}><Icon name={icon} size={big ? 46 : 28} stroke={1.5} /></div>
 }
 
 /** The latest project: its model turns slowly, and follows a sideways drag; a tap opens the project */
@@ -179,10 +206,11 @@ export function Home() {
   const [search, setSearch] = useState('')
   const list = projects.value
   useEffect(() => { void refresh() }, [])
+  const plans = drawings.value
   useEffect(() => {
     const t = setTimeout(() => void makeThumbs(list), 250)
     return () => clearTimeout(t)
-  }, [list])
+  }, [list, plans])
   const term = search.trim().toLowerCase()
   const shown = term ? list.filter((p) => p.name.toLowerCase().includes(term)) : list
   const latest = list[0]
@@ -241,7 +269,7 @@ export function Home() {
             {drawings.value.map((d) => (
               <div class="prow" key={d.id}>
                 <button onClick={() => go(`/d/${d.id}`)}>
-                  <span class="thumb" style={{ width: '48px', height: '48px' }}><Icon name="fileImage" size={24} stroke={1.6} /></span>
+                  <Thumb id={d.id} icon="fileImage" />
                   <div class="txt"><b>{d.name}</b><small>{d.kind.toUpperCase()} · {dateText(d.updatedAt)}</small></div>
                 </button>
                 <IconButton icon="trash" label={L('Delete')} onClick={async () => {

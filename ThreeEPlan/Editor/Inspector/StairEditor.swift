@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Edit a stair: which way it goes up or down, its shape, steps and sizes, and where it stands. Lengths are metres.
+/// Edit a stair: which way it goes up or down, its steps, shape and sizes, how it is built, and where it stands.
+/// Lengths are metres.
 struct StairEditor: View {
     @State private var stair: Stair
     let isNew: Bool
@@ -17,44 +18,19 @@ struct StairEditor: View {
         self.onDelete = onDelete
     }
 
-    private var goesDown: Binding<Bool> {
-        Binding(get: { stair.leadsDown }, set: { stair.base = $0 ? -stair.rise : 0 })
-    }
-
-    private func mm(_ keyPath: WritableKeyPath<Stair, Double>) -> Binding<Int> {
-        Binding(get: { Int((stair[keyPath: keyPath] * 1000).rounded()) },
-                set: { stair[keyPath: keyPath] = Double(max($0, 10)) / 1000 })
-    }
-
-    private var rise: Binding<Int> {
-        Binding(get: { Int((stair.rise * 1000).rounded()) }, set: { value in
-            let down = stair.leadsDown
-            stair.rise = Double(max(value, 50)) / 1000
-            stair.base = down ? -stair.rise : 0
-        })
-    }
-
-    private var landing: Binding<Int> {
-        Binding(get: { Int((stair.landingDepth * 1000).rounded()) }, set: { stair.landing = Double(max($0, 100)) / 1000 })
-    }
-
-    private var gap: Binding<Int> {
-        Binding(get: { Int((stair.flightGap * 1000).rounded()) }, set: { stair.gap = Double(max($0, 0)) / 1000 })
-    }
-
-    private var firstSteps: Binding<Int> {
-        Binding(get: { stair.flights.first }, set: { stair.firstSteps = $0 })
-    }
-
-    private var hasLanding: Bool { stair.shape != .straight }
+    private var isThree: Bool { stair.shape == .threeFlights }
+    private var hasCorners: Bool { stair.shape == .lShape || isThree }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section { StairPreview(stair: stair).frame(height: 190) }
                 directionSection
+                heightSection
                 shapeSection
                 sizeSection
+                buildSection
+                railSection
                 placeSection
                 if !isNew {
                     Section {
@@ -64,6 +40,7 @@ struct StairEditor: View {
             }
             .navigationTitle(isNew ? tr("Add stairs", "إضافة درج") : tr("Stairs ", "درج ") + stair.id)
             .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(tr("Cancel", "إلغاء")) { dismiss() }
@@ -85,6 +62,12 @@ struct StairEditor: View {
         }
     }
 
+    // MARK: - Which way it goes
+
+    private var goesDown: Binding<Bool> {
+        Binding(get: { stair.leadsDown }, set: { stair.base = $0 ? -stair.rise : 0 })
+    }
+
     private var directionSection: some View {
         Section {
             Picker(tr("Direction", "الاتجاه"), selection: goesDown) {
@@ -103,41 +86,211 @@ struct StairEditor: View {
         }
     }
 
+    // MARK: - Height and steps
+
+    private var riser: Binding<Double> {
+        Binding(get: { stair.riser }, set: { stair = stair.withRiser($0) })
+    }
+    private var rise: Binding<Double> {
+        Binding(get: { stair.rise }, set: { stair = stair.withRise($0) })
+    }
+    private var steps: Binding<Int> {
+        Binding(get: { stair.count }, set: { stair = stair.withSteps($0) })
+    }
+    private var keepLength: Binding<Bool> {
+        Binding(get: { stair.keepsLength }, set: { stair.keepLength = $0 })
+    }
+
+    private var heightSection: some View {
+        Section {
+            StairLength(title: tr("Riser (height of a step)", "ارتفاع القائم"), value: riser, range: 0.08...0.3, step: 0.005)
+            Stepper(tr("Steps: \(stair.count)", "عدد الدرجات: \(stair.count)"), value: steps, in: stair.fewestSteps...200)
+            StairLength(title: tr("Total height", "الارتفاع الكلي"), value: rise, range: 0.1...20, step: 0.05)
+            if !stair.leadsDown {
+                StairLength(title: tr("Level of the bottom", "منسوب بداية الدرج"), value: $stair.base, range: 0...30, step: 0.05)
+            }
+            fitMenu
+            Toggle(tr("Keep its size on the plan when the steps change", "ثبّت مساحته على المخطط عند تغيير العدد"), isOn: keepLength)
+        } header: {
+            Text(tr("Height and steps", "الارتفاع والدرجات"))
+        } footer: {
+            let comfort = stair.comfort
+            Label(comfort.text, systemImage: comfort.good ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(comfort.good ? Color.green : Color.orange)
+        }
+    }
+
+    /// As many steps as a riser needs to reach the same height
+    private var fitMenu: some View {
+        Menu {
+            ForEach([17, 16, 15, 14, 13, 12], id: \.self) { (cm: Int) in
+                Button(tr("\(cm) cm", "\(cm) سم")) { stair = stair.fitted(riser: Double(cm) / 100) }
+            }
+        } label: {
+            Label(tr("Set the steps for a riser of…", "احسب عدد الدرجات لقائم…"), systemImage: "wand.and.stars")
+        }
+    }
+
+    // MARK: - Shape
+
+    private var shape: Binding<Stair.Shape> {
+        Binding(get: { stair.shape }, set: { if $0 != stair.shape { stair = stair.reshaped($0) } })
+    }
+    private var winders: Binding<Int> {
+        Binding(get: { stair.turnSteps >= 2 ? stair.turnSteps : 0 }, set: { stair = stair.withWinders($0) })
+    }
+    private var firstFlight: Binding<Int> {
+        Binding(get: { stair.flightSteps[0] }, set: { value in
+            if isThree { stair.middleSteps = stair.flightSteps[1] }
+            stair.firstSteps = value
+        })
+    }
+    private var middleFlight: Binding<Int> {
+        Binding(get: { isThree ? stair.flightSteps[1] : 1 }, set: { value in
+            stair.firstSteps = stair.flightSteps[0]
+            stair.middleSteps = value
+        })
+    }
+
     private var shapeSection: some View {
         Section(tr("Shape", "الشكل")) {
-            Picker(tr("Shape", "الشكل"), selection: $stair.shape) {
+            Picker(tr("Shape", "الشكل"), selection: shape) {
                 ForEach(Stair.Shape.allCases) { shape in Text(shape.title).tag(shape) }
             }
-            .pickerStyle(.segmented)
-            if hasLanding {
+            if stair.shape != .straight {
                 Picker(tr("Turns", "يلف"), selection: $stair.turnsRight) {
                     Text(tr("To the right", "يمينًا")).tag(true)
                     Text(tr("To the left", "يسارًا")).tag(false)
                 }
                 .pickerStyle(.segmented)
             }
-            Stepper(tr("Steps: \(stair.count)", "عدد الدرجات: \(stair.count)"), value: $stair.steps, in: (hasLanding ? 3 : 2)...200)
-            if hasLanding {
-                Stepper(tr("Before the landing: \(stair.flights.first)", "قبل البسطة: \(stair.flights.first)"),
-                        value: firstSteps, in: 1...max(1, stair.count - 2))
+            if hasCorners {
+                Picker(tr("At the corner", "عند الركن"), selection: winders) {
+                    Text(tr("A landing", "بسطة")).tag(0)
+                    Text(tr("2 winding steps", "درجتان مروحيتان")).tag(2)
+                    Text(tr("3 winding steps", "3 درجات مروحية")).tag(3)
+                    if stair.turnSteps > 3 { Text(tr("4 winding steps", "4 درجات مروحية")).tag(4) }
+                }
             }
+            if stair.shape != .straight { flightRows }
+        }
+    }
+
+    @ViewBuilder
+    private var flightRows: some View {
+        let flights = stair.flightSteps
+        let all = flights.reduce(0, +)
+        let first = flights[0]
+        let last = flights[flights.count - 1]
+        let middle = isThree ? flights[1] : 0
+        Stepper(tr("Steps of the first flight: \(first)", "درجات القلبة الأولى: \(first)"),
+                value: firstFlight, in: 1...max(1, all - middle - 1))
+        if isThree {
+            Stepper(tr("Steps of the middle flight: \(middle)", "درجات القلبة الوسطى: \(middle)"),
+                    value: middleFlight, in: 1...max(1, all - first - 1))
+        }
+        LabeledContent(tr("Steps of the last flight", "درجات القلبة الأخيرة"), value: "\(last)")
+    }
+
+    // MARK: - Sizes
+
+    private var landing: Binding<Double> {
+        Binding(get: { stair.landingDepth }, set: { stair.landing = $0 })
+    }
+    private var gap: Binding<Double> {
+        Binding(get: { stair.flightGap }, set: { stair.gap = $0 })
+    }
+    private var landingTitle: String {
+        switch stair.shape {
+        case .lShape: return tr("Width of the second flight", "عرض القلبة الثانية")
+        case .threeFlights: return tr("Width of the middle flight", "عرض القلبة الوسطى")
+        default: return tr("Depth of the landing", "عمق البسطة")
         }
     }
 
     private var sizeSection: some View {
-        Section {
-            numberRow(tr("Height climbed", "الارتفاع الكلي"), rise)
-            numberRow(tr("Width", "العرض"), mm(\.width))
-            numberRow(tr("Depth of a step", "عمق الدرجة"), mm(\.tread))
-            if hasLanding { numberRow(tr("Depth of the landing", "عمق البسطة"), landing) }
-            if stair.shape == .uShape { numberRow(tr("Between the flights", "بين القلبتين"), gap) }
-        } header: {
-            Text(tr("Dimensions", "المقاسات"))
-        } footer: {
-            let riser = Int((stair.riser * 1000).rounded())
-            Text(tr("Each step is \(riser) mm high.", "ارتفاع كل درجة \(riser) مم."))
+        Section(tr("Dimensions", "المقاسات")) {
+            StairLength(title: tr("Width", "عرض القلبة"), value: $stair.width, range: 0.3...10, step: 0.05)
+            StairLength(title: tr("Tread (depth of a step)", "عمق النائم"), value: $stair.tread, range: 0.1...2, step: 0.01)
+            if stair.shape != .straight {
+                StairLength(title: landingTitle, value: landing, range: 0.3...10, step: 0.05)
+            }
+            if stair.shape == .uShape || isThree {
+                StairLength(title: isThree ? tr("Stair well", "فراغ بئر السلم") : tr("Gap between the flights", "الفراغ بين القلبتين"),
+                            value: gap, range: 0...6, step: 0.05)
+            }
         }
     }
+
+    // MARK: - How it is built
+
+    private var under: Binding<Stair.Underside> {
+        Binding(get: { stair.under ?? .slab }, set: { stair.under = $0 })
+    }
+    private var waist: Binding<Double> {
+        Binding(get: { stair.waist ?? 0.15 }, set: { stair.waist = $0 })
+    }
+    private var nosing: Binding<Double> {
+        Binding(get: { stair.nosing ?? 0 }, set: { stair.nosing = $0 })
+    }
+    private var colour: Binding<Color> {
+        Binding(get: {
+            let usual = Layer3D.Role.stairs.color
+            let c = stair.color ?? []
+            guard c.count >= 3 else { return Color(red: usual.r, green: usual.g, blue: usual.b) }
+            return Color(red: c[0], green: c[1], blue: c[2])
+        }, set: { color in
+            var r: CGFloat = 0
+            var g: CGFloat = 0
+            var b: CGFloat = 0
+            var a: CGFloat = 0
+            UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
+            stair.color = [Double(r), Double(g), Double(b)].map { min(1, max(0, $0)) }
+        })
+    }
+
+    private var buildSection: some View {
+        Section(tr("How it is built", "طريقة البناء")) {
+            Picker(tr("Under the steps", "تحت الدرجات"), selection: under) {
+                ForEach(Stair.Underside.allCases) { kind in Text(kind.title).tag(kind) }
+            }
+            if (stair.under ?? .slab) == .slab {
+                StairLength(title: tr("Thickness of the slab", "سُمك بلاطة الدرج"), value: waist, range: 0.05...0.6, step: 0.01)
+            }
+            StairLength(title: tr("Nosing", "بروز حافة الدرجة"), value: nosing, range: 0...0.08, step: 0.005)
+            ColorPicker(tr("Colour", "اللون"), selection: colour, supportsOpacity: false)
+            if stair.color != nil {
+                Button(tr("Usual colour", "اللون المعتاد")) { stair.color = nil }
+            }
+        }
+    }
+
+    // MARK: - Rail
+
+    private var rail: Binding<Stair.Rail> {
+        Binding(get: { stair.rail ?? .off }, set: { stair.rail = $0 })
+    }
+    private var railHeight: Binding<Double> {
+        Binding(get: { stair.railHeight ?? 0.9 }, set: { stair.railHeight = $0 })
+    }
+
+    private var railSection: some View {
+        Section {
+            Picker(tr("Rail", "الدرابزين"), selection: rail) {
+                ForEach(Stair.Rail.allCases) { side in Text(side.title).tag(side) }
+            }
+            .pickerStyle(.segmented)
+            if rail.wrappedValue != .off {
+                StairLength(title: tr("Height of the rail", "ارتفاع الدرابزين"), value: railHeight, range: 0.3...1.5, step: 0.05)
+            }
+        } header: {
+            Text(tr("Rail", "الدرابزين"))
+        } footer: {
+            Text(tr("Right and left as seen while climbing.", "اليمين واليسار بالنسبة للصاعد على الدرج."))
+        }
+    }
+
+    // MARK: - Place
 
     private var placeSection: some View {
         Section {
@@ -153,17 +306,46 @@ struct StairEditor: View {
     }
 
     private func turn(_ degrees: Double) { stair = stair.rotated(by: degrees * .pi / 180) }
+}
 
-    private func numberRow(_ title: String, _ value: Binding<Int>) -> some View {
-        LabeledContent(title) {
-            HStack(spacing: 4) {
-                TextField("", value: value, format: .number)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 120)
-                Text("mm").foregroundStyle(.secondary)
-            }
+/// A length in centimetres, typed or stepped; `value` is metres
+private struct StairLength: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+
+    private static let style = FloatingPointFormatStyle<Double>(locale: Locale(identifier: "en_US_POSIX"))
+        .grouping(.never)
+        .precision(.fractionLength(0...1))
+
+    private var centimetres: Binding<Double> {
+        Binding(get: { (value * 1000).rounded() / 10 }, set: { set($0 / 100) })
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).lineLimit(2)
+            Spacer(minLength: 4)
+            Button { set(value - step) } label: { Image(systemName: "minus") }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel(tr("Less", "أقل"))
+            TextField("", value: centimetres, format: Self.style)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.center)
+                .frame(width: 58)
+            Text(tr("cm", "سم")).font(.caption).foregroundStyle(.secondary)
+            Button { set(value + step) } label: { Image(systemName: "plus") }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.circle)
+                .accessibilityLabel(tr("More", "أكثر"))
         }
+    }
+
+    private func set(_ metres: Double) {
+        let even: Double = (metres * 1000).rounded() / 1000
+        value = min(max(even, range.lowerBound), range.upperBound)
     }
 }
 

@@ -431,6 +431,17 @@ struct Stair: Codable, Identifiable, Hashable {
         return s
     }
 
+    /// Landings, or winding steps, at its corners: the flights stay as they are and so does the height it climbs
+    func withWinders(_ value: Int?) -> Stair {
+        var s = self
+        let flights = flightSteps
+        s.winders = (value ?? 0) >= 2 ? value : nil
+        s.steps = flights.reduce(0, +) + turns * s.turnSteps
+        if turns > 0 { s.firstSteps = flights[0] }
+        if flights.count == 3 { s.middleSteps = flights[1] }
+        return s
+    }
+
     /// As many steps as bring each close to this height
     func fitted(riser value: Double) -> Stair {
         guard value > 0.02 else { return self }

@@ -50,6 +50,27 @@ extension Stair {
         }
     }
 
+    /// A darker line along the edge of every step, so that they can be told apart from any side
+    func addEdges(to part: inout Model3D.Part) {
+        let whole = layout
+        let high = riser
+        let deep = 0.025
+        for (i, run) in whole.runs.enumerated() {
+            // The last one is the edge of the landing or of the first winding step
+            let more = i + 1 < whole.runs.count ? 1 : 0
+            for j in 0..<(run.steps + more) {
+                let v = run.tread * Double(j) - (j < run.steps ? nose : 0)
+                let top = run.level + high * Double(j + 1)
+                part.addPrism(run.outline(v, v + deep), z0: top, z1: top + 0.004)
+            }
+        }
+        for (a, b) in zip(whole.steps, whole.steps.dropFirst()) where a.isWinder && b.isWinder {
+            let shared = b.polygon.filter { p in a.polygon.contains { ($0 - p).length < 1e-6 } }
+            guard shared.count >= 2 else { continue }
+            part.addBeam(shared[0], shared[1], thickness: deep, z0: b.top, z1: b.top + 0.004)
+        }
+    }
+
     // MARK: - Rails
 
     /// A rail's way up one side: points at the level of the steps' edges. `hand` is 1 for the right side, −1 for the left.
@@ -220,6 +241,10 @@ extension Model3D {
         var body = Part(name: "Stairs \(s.id)", group: "Stairs", material: stone, info: info)
         s.addBody(to: &body)
         add(body)
+        let dark = DrawingColor(look.r * 0.6, look.g * 0.6, look.b * 0.6)
+        var edges = Part(name: "Stairs \(s.id) edges", group: "Stairs", material: material(name + " edges", dark), info: info)
+        s.addEdges(to: &edges)
+        add(edges)
         if let rail = s.rail, rail != .off {
             let metal = material("Stairs rail", DrawingColor(0.25, 0.25, 0.28))
             var rails = Part(name: "Stairs \(s.id) rail", group: "Stairs", material: metal, info: info)

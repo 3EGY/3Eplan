@@ -427,7 +427,7 @@ extension Bridge {
 
     private struct StairIn: Decodable {
         var stair: Stair
-        /// flip, rotate (degrees), move (x to the right, y forward), scale and unscale, shape, rise, riser, steps, fit (a
+        /// flip, rotate (degrees), move (x to the right, y forward), scale and unscale, shape, rise, riser, steps, winders, fit (a
         /// riser); anything else keeps its sizes within reason
         var op: String?
         var value: Double?
@@ -496,6 +496,7 @@ extension Bridge {
             case "shape": return try json(s.reshaped(q.shape ?? s.shape))
             case "rise": return try json(s.withRise(q.value ?? s.rise))
             case "riser": return try json(s.withRiser(q.value ?? s.riser))
+            case "winders": return try json(s.withWinders(q.value.map { Int($0) }))
             case "steps": return try json(s.withSteps(Int(q.value ?? Double(s.steps))))
             case "fit": return try json(s.fitted(riser: q.value ?? Stair.usualRiser))
             case "rotate": return try json(s.rotated(by: (q.value ?? 90) * Double.pi / 180))

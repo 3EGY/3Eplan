@@ -878,7 +878,7 @@ check(StairFinder.make(from: [(Vec2(0, 0), Vec2(1, 0)), (Vec2(1, 0), Vec2(1, 2.8
 var stDrawing = CADDrawing(name: "Stairs", source: .dxf, metresPerUnit: 0.001, layers: [CADDrawing.Layer(id: "0", aci: 7, visible: true)],
                            entities: stLines.map { .line($0.0 * 1000, $0.1 * 1000, layer: "0") })
 let stModel = Drawing3D.model(stDrawing).parts.filter { $0.group == "Stairs" }
-check(stModel.count == 2 && (stModel[0].positions.map(\.z).max() ?? 0) > 1.2, "stairs found in a drawing stand up in 3D, with an arrow")
+check(stModel.count == 3 && (stModel[0].positions.map(\.z).max() ?? 0) > 1.2, "stairs found in a drawing stand up in 3D, with an arrow")
 check(DrawingEdit.makeStairs(Set(0..<9), in: &stDrawing) == 1 && stDrawing.stairs?.count == 1 && stDrawing.stairs?[0].source == "manual",
       "marking the same lines replaces what was found")
 stDrawing.stairs = []
@@ -918,6 +918,8 @@ check(stWound.stepList.count == 12 && stWound.flightSteps == [4, 5] && close(stW
 var stCorner = 0.0
 for step in stWound.stepList where step.isWinder { stCorner += Geo.polygonArea(step.polygon) }
 check(close(stCorner, 1), "they fill the corner, got \(stCorner)")
+check(stWound.withWinders(nil).flightSteps == [4, 5] && stWound.withWinders(nil).steps == 10 && stWound.withWinders(nil).withWinders(3) == stWound.withWinders(3),
+      "a landing in place of winding steps leaves the flights as they are")
 check(close(stWound.riser, 0.16) && stWound.comfort.good && !stWound.withRiser(0.2).comfort.good, "16 cm is comfortable, 20 cm is not")
 check(close(stWound.withRiser(0.15).rise, 1.8) && stWound.fitted(riser: 0.12).count == 16, "the step height sets the total, or the number of steps")
 var stKept = stUp
@@ -933,7 +935,7 @@ var stBody = Model3D(name: "stairs")
 stBody.addStair(stWound)
 let stZ = stBody.parts.flatMap { $0.positions.map(\.z) }
 let stTop: Double = stZ.max() ?? 0, stLow: Double = stZ.min() ?? -1
-check(stBody.parts.count == 3 && stTop > 2.7 && stTop < 3 && stLow > -0.1, "steps, rails and an arrow: \(stBody.parts.map(\.name)) \(stLow) \(stTop)")
+check(stBody.parts.count == 4 && stTop > 2.7 && stTop < 3 && stLow > -0.1, "steps, their edges, rails and an arrow: \(stBody.parts.map(\.name)) \(stLow) \(stTop)")
 check(stBody.parts[0].positions.contains { $0.z > 0.3 && $0.z < 1.6 }, "its slab slopes under the steps")
 stWound.under = .solid
 check(stWound.blocks.allSatisfy { close($0.z0, 0) }, "a solid stair stands on the floor")

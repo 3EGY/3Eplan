@@ -283,6 +283,20 @@ export function drawDrawing(ctx: CanvasRenderingContext2D, dpr: number, w: numbe
   }
 }
 
+/** A small picture of a drawing's lines on white, as a data URL */
+export function pictureOf(d: Drawing, w: number, h: number, underlay?: CanvasImageSource | null): string {
+  const o = call<Answer>('drawing.open', { drawing: d }).drawing
+  leaveCore()
+  const canvas = document.createElement('canvas'), dpr = 2
+  canvas.width = w * dpr
+  canvas.height = h * dpr
+  const ctx = canvas.getContext('2d')!
+  ctx.fillStyle = '#fff'
+  ctx.fillRect(0, 0, canvas.width, canvas.height)
+  drawDrawing(ctx, dpr, w, h, fitView(o.bounds, w, h, 4), o, buildPaths(o), { underlay, opacity: 0.45, lineWidth: 0.8 })
+  return canvas.toDataURL('image/png')
+}
+
 // MARK: - The open drawing
 
 export interface EditArgs {

@@ -162,6 +162,7 @@ input[type=color]::-webkit-color-swatch { border: 2px solid var(--line); border-
 .prow:hover { background: var(--fill); }
 .prow > button:first-child { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: center; }
 .prow .thumb { width: 86px; height: 64px; border-radius: 10px; background: #e8eff9; object-fit: cover; flex: none; display: flex; align-items: center; justify-content: center; color: #6c8fbd; }
+.prow .thumb.paper { background: #fff; border: .5px solid var(--line); }
 .prow b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .prow small { color: var(--text2); display: block; font-size: 13px; }
 .prow .txt { min-width: 0; }
@@ -367,6 +368,16 @@ input[type=color]::-webkit-color-swatch { border: 2px solid var(--line); border-
 .card > .layerrow { padding-inline: 8px; }
 .stairway { flex: none; width: 40px; height: 40px; border-radius: 50%; background: color-mix(in srgb, var(--orange) 15%, transparent); color: var(--orange); display: flex; align-items: center; justify-content: center; }
 .stairway span { display: inline-flex; }
+.stairview { display: block; width: 100%; height: 180px; background: var(--fill); border-radius: 12px; }
+.stairview polygon, .stairview polyline { vector-effect: non-scaling-stroke; }
+.stairview polygon { fill: color-mix(in srgb, #a0622d 12%, transparent); stroke: #a0622d; stroke-width: 1; }
+.stairview polygon.landing { fill: color-mix(in srgb, #a0622d 26%, transparent); }
+.stairview polyline { fill: none; stroke: var(--orange); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.stairview circle, .stairview polygon.tip { fill: var(--orange); stroke: none; }
+.advice { display: inline-flex; gap: 6px; align-items: flex-start; }
+.advice .icon { flex: none; margin-top: 2px; color: var(--green); }
+.advice.warn { color: var(--orange); }
+.advice.warn .icon { color: var(--orange); }
 .details { display: flex; flex-direction: column; gap: 8px; }
 .details .head { width: 100%; display: flex; align-items: center; gap: 8px; text-align: start; }
 .details .head .t { flex: 1; min-width: 0; }

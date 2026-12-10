@@ -55,7 +55,10 @@ export const deleteFile = (project: string, path: string) => run('files', 'readw
 export const allDrawings = () => run<StoredDrawing[]>('drawings', 'readonly', (s) => s.getAll())
 export const getDrawing = (id: string) => run<StoredDrawing | undefined>('drawings', 'readonly', (s) => s.get(id))
 export const putDrawing = (d: StoredDrawing) => run('drawings', 'readwrite', (s) => s.put(d))
-export const deleteDrawing = (id: string) => run('drawings', 'readwrite', (s) => s.delete(id))
+export async function deleteDrawing(id: string) {
+  await run('drawings', 'readwrite', (s) => s.delete(id))
+  await run('values', 'readwrite', (s) => s.delete(`thumb/${id}`))
+}
 
 export const getValue = <T>(key: string) => run<T | undefined>('values', 'readonly', (s) => s.get(key))
 export const putValue = (key: string, value: unknown) => run('values', 'readwrite', (s) => s.put(value, key))
