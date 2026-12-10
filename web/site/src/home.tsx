@@ -46,7 +46,7 @@ async function makeThumbs(list: Project[]) {
 export const scanMessage = () =>
   message(tr('Connect a phone or a scanner', 'قم بتوصيل الهاتف أو جهاز المسح'),
     tr('Scanning with the camera is done by the phone app. Scan there, share the project file (.3EQTO), and open it here. Connecting a phone or a scanner directly comes in a later version.',
-      'المسح بالكاميرا يتم من تطبيق الهاتف. امسح المكان هناك ثم شارك ملف المشروع ‎(.3EQTO) وافتحه هنا. ربط الهاتف أو جهاز المسح مباشرة سيتوفر في إصدار لاحق.'))
+      'المسح بالكاميرا يتم من تطبيق الهاتف. امسح المكان هناك ثم شارك ملف المشروع (‎.3EQTO) وافتحه هنا. ربط الهاتف أو جهاز المسح مباشرة سيتوفر في إصدار لاحق.'))
 
 export async function newBlank(name: string) {
   const p = call<Project>('project.blank', { name })
@@ -116,7 +116,15 @@ const projectMenu = (e: MouseEvent, p: Project) => openMenu(e, [
   { label: L('Delete'), icon: 'trash', danger: true, action: () => void deleteProject(p) },
 ])
 
-const summary = (p: Project) => `${p.plan.rooms.length} ${L('Workspace.rooms')} · ${area(totalArea(p.plan))} ${tr('m²', 'م²')} · ${dateText(p.updatedAt)}`
+/** As the language counts rooms */
+function roomCount(n: number): string {
+  if (!isArabic) return `${n} ${n === 1 ? 'room' : 'rooms'}`
+  if (n === 1) return 'غرفة واحدة'
+  if (n === 2) return 'غرفتان'
+  return `${n} ${n % 100 >= 3 && n % 100 <= 10 ? 'غرف' : 'غرفة'}`
+}
+
+const summary = (p: Project) => `${roomCount(p.plan.rooms.length)} · ${area(totalArea(p.plan))} ${tr('m²', 'م²')} · ${dateText(p.updatedAt)}`
 
 function Thumb({ id, big }: { id: string; big?: boolean }) {
   const url = thumbs.value[id]

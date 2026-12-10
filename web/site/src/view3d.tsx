@@ -439,6 +439,21 @@ export async function snapshot(width: number, height: number): Promise<string> {
 export async function usdz(glb = callBytes('export.glb')): Promise<Uint8Array> {
   const { USDZExporter } = await import('three/addons/exporters/USDZExporter.js')
   const g = await parse(glb)
+  // USDZ has no two-sided surfaces and needs normals: each face is written once from either side
+  g.traverse((n) => {
+    const mesh = n as THREE.Mesh
+    if (!mesh.isMesh) return
+    const flat = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry
+    const from = flat.getAttribute('position').array, count = from.length
+    const both = new Float32Array(count * 2)
+    both.set(from)
+    for (let i = 0; i + 8 < count; i += 9) {
+      for (let k = 0; k < 3; k++) for (let x = 0; x < 3; x++) both[count + i + k * 3 + x] = from[i + (2 - k) * 3 + x]
+    }
+    mesh.geometry = new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(both, 3))
+    mesh.geometry.computeVertexNormals()
+    for (const m of [mesh.material].flat()) m.side = THREE.FrontSide
+  })
   const out = await new USDZExporter().parseAsync(g)
   disposeAll(g)
   return out as Uint8Array

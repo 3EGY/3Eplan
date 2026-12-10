@@ -154,7 +154,8 @@ input[type=color]::-webkit-color-swatch { border: 2px solid var(--line); border-
 /* Home */
 .hero { padding: 18px 16px; display: flex; gap: 14px; align-items: center; }
 .hero img { width: 64px; height: 64px; border-radius: 15px; }
-.hero b { font-size: 30px; line-height: 1.1; direction: ltr; display: block; }
+.hero b { font-size: 30px; line-height: 1.1; unicode-bidi: plaintext; text-align: start; display: block; }
+[dir=rtl] .hero b { text-align: right; }
 .searchbar { display: flex; align-items: center; gap: 8px; background: var(--fill); border-radius: 11px; padding: 8px 12px; margin-bottom: 16px; color: var(--text2); }
 .searchbar input { border: 0; background: none; outline: 0; width: 100%; color: var(--text); }
 .prow { display: flex; align-items: center; gap: 14px; padding: 10px 14px; }
@@ -336,6 +337,7 @@ input[type=color]::-webkit-color-swatch { border: 2px solid var(--line); border-
   .sheet, .alert, .menu { --bg: #1c1c1e; --card: #2c2c2e; --card2: #3a3a3c; }
 }
 .symbol { overflow: visible; flex: none; }
+[dir=rtl] input[dir=auto]:placeholder-shown, [dir=rtl] textarea[dir=auto]:placeholder-shown { direction: rtl; text-align: right; }
 /* Phones */
 @media (max-width: 560px) {
   .toolbar.tools { gap: 0; padding-inline: 4px; }
