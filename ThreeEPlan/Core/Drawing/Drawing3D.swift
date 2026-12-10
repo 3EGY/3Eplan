@@ -406,14 +406,14 @@ enum Drawing3D {
         }
         boxes = withoutBits(joined(boxes))
         var out: [(a: Vec2, b: Vec2, thickness: Double)] = []
-        for k in boxes {
+        for (index, k) in boxes.enumerated() {
             let wide = k.n1 - k.n0
             let a = k.point(k.t0, (k.n0 + k.n1) / 2)
             let b = k.point(k.t1, (k.n0 + k.n1) / 2)
             let own = (a: a, b: b, thickness: wide < 0.05 ? fallback : wide)
             if let inWall = likeWall(own, wide: wide, walls) {
                 out.append(inWall)
-            } else if !isLeaf(k, boxes) {
+            } else if !isLeaf(k, index, boxes, walls) {
                 out.append(own)
             }
         }
@@ -491,19 +491,25 @@ enum Drawing3D {
         }
     }
 
-    /// A leaf drawn open: a thin piece that leaves the window at an angle from one of its ends
-    private static func isLeaf(_ k: Box, _ boxes: [Box]) -> Bool {
+    /// A leaf drawn open: a thin piece that leaves the window at an angle from one of its ends and stops in the room
+    private static func isLeaf(_ k: Box, _ index: Int, _ boxes: [Box], _ walls: [(Vec2, Vec2, Double)]) -> Bool {
         guard k.n1 - k.n0 < 0.08, k.length <= 1.3 else { return false }
         let n = (k.n0 + k.n1) / 2
         let ends: [Vec2] = [k.point(k.t0, n), k.point(k.t1, n)]
-        return boxes.contains { w in
-            guard abs(w.u.x * k.u.y - w.u.y * k.u.x) > 0.25, k.length <= w.length + 0.1 else { return false }
-            let a = w.distance(ends[0]), b = w.distance(ends[1])
-            guard min(a, b) < 0.12, max(a, b) > k.length * 0.2 else { return false }
-            let hinge = a < b ? ends[0] : ends[1]
+        for (i, w) in boxes.enumerated() where i != index {
+            guard abs(w.u.x * k.u.y - w.u.y * k.u.x) > 0.5, k.length <= w.length + 0.1 else { continue }
+            let near = w.distance(ends[0]) < w.distance(ends[1]) ? 0 : 1
+            let hinge = ends[near], free = ends[1 - near]
+            guard w.distance(hinge) < 0.12, w.distance(free) > 0.15 else { continue }
             let at = w.along(hinge)
-            return at < w.t0 + 0.12 || at > w.t1 - 0.12
+            guard at < w.t0 + 0.12 || at > w.t1 - 0.12 else { continue }
+            // A piece of a bay or a corner window goes on to another piece or to a wall
+            var ended = false
+            for (j, other) in boxes.enumerated() where j != index && j != i && other.distance(free) < 0.1 { ended = true }
+            for (p, q, thickness) in walls where Geo.distance(free, segment: p, q) < thickness / 2 + 0.15 { ended = true }
+            if !ended { return true }
         }
+        return false
     }
 
     /// The window's rectangle as thick as the wall it stands in, reaching the wall's ends
