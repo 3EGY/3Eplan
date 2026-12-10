@@ -53,7 +53,7 @@ enum ZipArchive {
                 method = 8
                 body = packed
             }
-            guard out.count + body.count < Int(UInt32.max) else {
+            guard UInt64(out.count) + UInt64(body.count) < UInt64(UInt32.max) else {
                 throw ZipError.unsupported(tr("files over 4 GB", "ملفات أكبر من 4 جيجابايت"))
             }
             let offset = UInt32(out.count)
@@ -143,8 +143,10 @@ enum ZipArchive {
         guard end >= 0 else { throw ZipError.notAZip }
         let count = Int(bytes.le16(end + 10))
         let centralSize = Int(bytes.le32(end + 12))
-        var p = Int(bytes.le32(end + 16))
-        if count == 0xFFFF || p == 0xFFFF_FFFF { throw ZipError.unsupported("ZIP64") }
+        // Read as 32 bits without sign: Int has only 32 bits on the web
+        let listStart: UInt32 = bytes.le32(end + 16)
+        if count == 0xFFFF || listStart == UInt32.max { throw ZipError.unsupported("ZIP64") }
+        var p = Int(listStart)
         guard p + centralSize <= end else { throw ZipError.damaged(tr("file list", "قائمة الملفات")) }
 
         var entries: [Entry] = []
