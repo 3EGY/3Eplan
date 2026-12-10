@@ -45,6 +45,18 @@ extension Bridge {
             return try json(["obj": files.obj, "mtl": files.mtl])
         }
         t["drawing.snaps"] = { _ in try json(DrawingEdit.snapPoints(current())) }
+        // The drawing's stairs (found ones until the user changes them) and how each is drawn on the plan
+        t["drawing.stairs"] = { _ in
+            let d = try current()
+            let (k, _) = Drawing3D.scale(d)
+            let list = d.stairs ?? Drawing3D.findStairs(d)
+            let symbols = list.map { StairSymbol(id: $0.id, shapes: shapesJSON($0.planShapes(textHeight: 0.14 / k))) }
+            return try json(StairsOut(metresPerUnit: k, found: d.stairs == nil, stairs: list, symbols: symbols, walls: Drawing3D.wallLayers(d)))
+        }
+        t["drawing.details"] = { data in
+            let q = try decode(EditIn.self, data)
+            return try json(DrawingEdit.details(Set(q.chosen ?? []), in: current()))
+        }
         t["drawing.edit"] = { data in try editDrawing(decode(EditIn.self, data)) }
     }
 
@@ -70,8 +82,18 @@ extension Bridge {
 
     // MARK: - Editing: each step changes the open drawing and answers with it
 
+    private struct StairSymbol: Encodable { var id: String; var shapes: [ShapeJSON] }
+    private struct StairsOut: Encodable {
+        var metresPerUnit: Double
+        var found: Bool
+        var stairs: [Stair]
+        var symbols: [StairSymbol]
+        /// Wall layers that can give the masonry over and under windows
+        var walls: [String]
+    }
+
     private struct EditIn: Decodable {
-        var op: String
+        var op: String?
         var chosen: [Int]?
         var x: Double?
         var y: Double?
@@ -83,6 +105,10 @@ extension Bridge {
         var points: [Vec2]?
         var entity: CADDrawing.Entity?
         var entities: [CADDrawing.Entity]?
+        var stairs: [Stair]?
+        var to: String?
+        var remove: Bool?
+        var text: String?
     }
 
     private static func editDrawing(_ q: EditIn) throws -> Answer {
@@ -90,7 +116,7 @@ extension Bridge {
         let chosen = Set(q.chosen ?? []).filter { d.entities.indices.contains($0) }
         let a = Vec2(q.x ?? 0, q.y ?? 0), b = Vec2(q.x2 ?? 0, q.y2 ?? 0)
         var now = chosen
-        switch q.op {
+        switch q.op ?? "" {
         case "move":
             DrawingEdit.move(chosen, by: a, in: &d)
         case "rotate":
@@ -119,6 +145,25 @@ extension Bridge {
             if pair.count == 2 { _ = DrawingEdit.corner(pair[0], pair[1], in: &d) }
         case "calibrate":
             d.calibrate(units: (b - a).length, metres: q.value ?? 1)
+        case "mergeLayer":
+            DrawingEdit.mergeLayer(q.layer ?? "", into: q.to ?? "", removing: q.remove ?? false, in: &d)
+        case "deleteLayer":
+            DrawingEdit.deleteLayer(q.layer ?? "", in: &d)
+            now = []
+        case "renameLayer":
+            if !DrawingEdit.renameLayer(q.layer ?? "", to: q.to ?? "", in: &d) {
+                throw Refusal(tr("Choose a name that no other layer has", "اختر اسمًا لا تحمله طبقة أخرى"))
+            }
+        case "showOnly":
+            DrawingEdit.showOnly(q.layer ?? "", in: &d)
+        case "text":
+            for i in chosen where d.entities[i].kind == .text { d.entities[i].text = q.text ?? "" }
+        case "makeStairs":
+            if DrawingEdit.makeStairs(chosen, in: &d) == 0 {
+                throw Refusal(tr("Select the lines of the stair first", "حدِّد خطوط الدرج أولًا"))
+            }
+        case "setStairs":
+            d.stairs = q.stairs
         case "pick":
             return try json(["index": DrawingEdit.pick(a, radius: q.value ?? 1, in: d)])
         case "select":

@@ -39,6 +39,7 @@ enum OBJExporter {
         for slab in wb.floors { writeSlab(slab, material: "Floor", facingUp: true) }
         for slab in wb.ceilings { writeSlab(slab, material: "Ceiling", facingUp: false) }
         for box in wb.columns { writeBox(box, material: "Wall") }
+        for box in wb.stairs { writeBox(box, material: "Floor") }
 
         let mtl = "# 3Eplan whitebox material\n" + header + """
         newmtl Wall

@@ -772,6 +772,125 @@ check(m3Pairs.walls.count == 2 && m3Pairs.single.count == 1, "nearest lines pair
 check(Drawing3D.scale(CADDrawing(name: "p", source: .image, layers: [], entities: [])).metresPerUnit == 0.01,
       "a picture without a scale is taken as 1 cm a pixel")
 
+// Windows: masonry over and under them, see-through glass
+let wnDrawing = CADDrawing(name: "Windows", source: .dxf, metresPerUnit: 1, layers: [
+    CADDrawing.Layer(id: "WALLS", aci: 7, visible: true), CADDrawing.Layer(id: "WIN", aci: 5, visible: true),
+], entities: [
+    .line(Vec2(0, 0), Vec2(2, 0), layer: "WALLS"), .line(Vec2(0, 0.2), Vec2(2, 0.2), layer: "WALLS"),
+    .line(Vec2(2, 0), Vec2(3.2, 0), layer: "WIN"), .line(Vec2(2, 0.1), Vec2(3.2, 0.1), layer: "WIN"),
+    .line(Vec2(2, 0.2), Vec2(3.2, 0.2), layer: "WIN"), .line(Vec2(2, 0), Vec2(2, 0.2), layer: "WIN"),
+])
+func windowParts(_ d: CADDrawing, _ place: String) -> [Model3D.Part] {
+    Drawing3D.model(d).parts.filter { p in p.info.contains { $0.0 == "place" && $0.1 == place } }
+}
+let wnAbove = windowParts(wnDrawing, "above the windows"), wnBelow = windowParts(wnDrawing, "below the windows")
+check(wnAbove.count == 1 && wnBelow.count == 1 && wnAbove[0].positions.count == 8, "one lintel and one sill wall per window, got \(wnAbove.count) \(wnBelow.count)")
+check(wnAbove[0].positions.allSatisfy { $0.z > 2.099 && $0.z < 3.001 && $0.y > -0.001 && $0.y < 0.201 },
+      "masonry above reaches from the window's head to the wall's top, as thick as the wall")
+check(wnBelow[0].positions.allSatisfy { $0.z > -0.001 && $0.z < 0.901 }, "masonry below stops at the sill")
+check(Drawing3D.model(wnDrawing).materials.first { $0.name == "L_WIN" }?.opacity == 0.35, "windows are see-through")
+var wnOpen = wnDrawing
+var wnLayer = Layer3D.standard(.windows)
+wnLayer.above = .open
+wnLayer.below = .glass
+wnLayer.opacity = 0.6
+wnOpen.layers3D = ["WIN": wnLayer]
+check(windowParts(wnOpen, "above the windows").isEmpty && windowParts(wnOpen, "below the windows").first?.group == "Windows",
+      "masonry above can be left out, and glass put below")
+let wnBack = try! JSONDecoder().decode(CADDrawing.self, from: try! JSONEncoder().encode(wnOpen)).layers3D?["WIN"]
+check(wnBack?.above == .open && wnBack?.below == .glass && wnBack?.opacity == 0.6, "the choices are saved")
+let wnMade = FloorPlanData.Opening(id: "W1", kind: .window, wallId: "W", centerOffset: 2, width: 1, height: 1.2, sillHeight: 0.9)
+var wnBare = wnMade
+wnBare.above = .open
+wnBare.below = .glass
+check(WhiteboxBuilder.pieces(length: 4, height: 3, openings: [wnMade]).count == 4
+      && WhiteboxBuilder.pieces(length: 4, height: 3, openings: [wnBare]).count == 2, "a scanned window can have no masonry over or under it")
+
+// Stairs: found in drawings, turned the other way, drawn and raised
+func stRow(_ x0: Double, _ x1: Double, every pitch: Double) -> [(Vec2, Vec2)] {
+    var out: [(Vec2, Vec2)] = []
+    for i in 0..<9 {
+        let y: Double = Double(i) * pitch
+        out.append((Vec2(x0, y), Vec2(x1, y)))
+    }
+    return out
+}
+var stLines: [(Vec2, Vec2)] = stRow(1, 2.2, every: 0.3)
+stLines.append((Vec2(0, -3), Vec2(0, 6)))
+let stFound = StairFinder.find(stLines)
+check(stFound.count == 1 && stFound[0].steps == 8 && close(stFound[0].width, 1.2) && close(stFound[0].tread, 0.3),
+      "nine even lines are eight steps: \(stFound.map { "\($0.steps) \($0.width) \($0.tread)" })")
+check(StairFinder.find(stRow(1, 2.2, every: 0.6)).isEmpty, "lines 60 cm apart are not steps")
+var stTiles: [(Vec2, Vec2)] = stRow(0, 2.4, every: 0.3)
+for s in stRow(0, 2.4, every: 0.3) { stTiles.append((Vec2(s.0.y, s.0.x), Vec2(s.1.y, s.1.x))) }
+check(StairFinder.find(stTiles).isEmpty, "floor tiles are not stairs")
+let stUp = stFound[0]
+let stDown = stUp.flipped()
+check(close(stUp.start.y, 0) && close(stDown.start.y, 2.4) && close(stDown.direction.y, -1), "flipping swaps the bottom and the top")
+check(close(stDown.flipped().start.y, 0) && close(stDown.flipped().direction.y, 1), "flipping twice comes back")
+check(StairFinder.find(stLines, words: [(text: "UP", at: Vec2(1.6, 2.6))]).first.map { close($0.start.y, 2.4) } == true, "UP is written at the bottom")
+check(StairFinder.find(stLines, words: [(text: "نزول", at: Vec2(1.6, 2.6))]).first.map { close($0.start.y, 0) } == true, "DN is written at the top")
+var stTwo: [(Vec2, Vec2)] = stRow(0, 1.1, every: 0.3)
+stTwo += stRow(1.2, 2.3, every: 0.3)
+stTwo.append((Vec2(0, 3.5), Vec2(2.3, 3.5)))
+let stU = StairFinder.find(stTwo)
+check(stU.count == 1 && stU[0].shape == .uShape && stU[0].steps == 17 && close(stU[0].landingDepth, 1.1),
+      "two rows side by side are one stair of two flights: \(stU.map { "\($0.shape) \($0.steps) \($0.landingDepth)" })")
+let stHalf = stU[0]
+check(stHalf.stepList.count == 17 && close(stHalf.stepList.last!.top, stHalf.rise) && stHalf.stepList.filter(\.isLanding).count == 1,
+      "its steps climb to the full height over one landing")
+let stTurned = stHalf.flipped()
+check(stTurned.covers(stHalf) && close(stTurned.center.x, stHalf.center.x) && close(stTurned.center.y, stHalf.center.y)
+      && stTurned.flights.first == stHalf.flights.second, "a flipped stair keeps its place")
+let stScaled = stHalf.unscaled(0.001, origin: Vec2(5000, 7000)).scaled(0.001, origin: Vec2(5000, 7000))
+check(close(stScaled.start.x, stHalf.start.x) && close(stScaled.width, stHalf.width), "drawing units and metres agree")
+let stL = Stair(id: "L", start: Vec2(0, 0), yaw: 0, width: 1, tread: 0.3, steps: 11, rise: 1.8, shape: .lShape, turnsRight: false)
+check(stL.path.last.map { close($0.x, 2) && close($0.y, 2) } == true, "an L stair turns left, got \(String(describing: stL.path.last))")
+check(StairFinder.make(from: [(Vec2(0, 0), Vec2(1, 0)), (Vec2(1, 0), Vec2(1, 2.8)), (Vec2(1, 2.8), Vec2(0, 2.8)), (Vec2(0, 2.8), Vec2(0, 0))])
+    .first.map { $0.steps == 10 && close($0.width, 1) } == true, "a rectangle marked as a stair gets usual steps")
+var stDrawing = CADDrawing(name: "Stairs", source: .dxf, metresPerUnit: 0.001, layers: [CADDrawing.Layer(id: "0", aci: 7, visible: true)],
+                           entities: stLines.map { .line($0.0 * 1000, $0.1 * 1000, layer: "0") })
+let stModel = Drawing3D.model(stDrawing).parts.filter { $0.group == "Stairs" }
+check(stModel.count == 2 && (stModel[0].positions.map(\.z).max() ?? 0) > 1.2, "stairs found in a drawing stand up in 3D, with an arrow")
+check(DrawingEdit.makeStairs(Set(0..<9), in: &stDrawing) == 1 && stDrawing.stairs?.count == 1 && stDrawing.stairs?[0].source == "manual",
+      "marking the same lines replaces what was found")
+stDrawing.stairs = []
+check(Drawing3D.model(stDrawing).parts.allSatisfy { $0.group != "Stairs" }, "deleted stairs stay deleted")
+var (stPlan, stDesign) = eastRoom()
+stPlan.stairs = [Stair.placed(at: Vec2(2, 2), yaw: 0.3, height: 3, id: "ST1")]
+check(close(stPlan.stairs[0].center.x, 2) && close(stPlan.stairs[0].center.y, 2), "a placed stair sits where it was tapped")
+let stPlanBack = try! JSONCoding.decoder.decode(FloorPlanData.self, from: try! JSONCoding.encoder.encode(stPlan))
+check(stPlanBack.stairs.count == 1 && close(stPlanBack.stairs[0].yaw, 0.3), "stairs are saved with the plan")
+check(!WhiteboxBuilder.build(stPlan).stairs.isEmpty && Model3D.project(stPlan, design: stDesign).groups.contains("Stairs")
+      && !PlanDrawing.build(plan: stPlan, design: stDesign, stamp: stamp).shapes(in: PlanLayers.stair).isEmpty, "stairs reach the model and the drawing")
+var stScan = stDesign
+stScan.put(PlanItem(code: "I-900", typeId: "fu.stairs", position: Vec3(1, 1, 0), rotation: 90, size: Vec3(3, 1, 2.7), source: "scan"))
+var stScanPlan = stPlan
+check(Stair.adopt(plan: &stScanPlan, design: &stScan) == 1 && stScanPlan.stairs.count == 2 && stScan.items.allSatisfy { $0.typeId != "fu.stairs" }
+      && close(stScanPlan.stairs[1].width, 1) && stScanPlan.stairs[1].source == "detected", "stairs seen by the scanner become stairs of the plan")
+
+// The survey's layers, and the drawing editor's layers and details
+let svLayers = PlanLayers.survey(stPlan, stDesign)
+check(svLayers.first { $0.id == PlanLayers.wall }?.members.count == stPlan.walls.count
+      && svLayers.contains { $0.id == PlanLayers.stair } && svLayers.contains { $0.id == PlanLayers.ceiling }
+      && svLayers.flatMap(\.members).filter { $0.kind == .item }.count == stDesign.items.count, "the survey lists its real layers and what is on them")
+check(Model3D.project(stPlan, design: stDesign).parts.allSatisfy { p in p.info.contains { $0.0 == "layer" } }, "every part of the model knows its layer")
+var lyDrawing = wnOpen
+check(DrawingEdit.mergeLayer("WALLS", into: "WIN", removing: true, in: &lyDrawing) == 2 && lyDrawing.layers.count == 1
+      && lyDrawing.entities.allSatisfy { $0.layer == "WIN" }, "a layer moves into another")
+check(DrawingEdit.renameLayer("WIN", to: "Glass", in: &lyDrawing) && lyDrawing.settings3D("Glass").above == .open, "a renamed layer keeps its 3D settings")
+check(!DrawingEdit.renameLayer("Glass", to: " ", in: &lyDrawing), "a layer keeps its name when the new one is empty")
+var lyOnly = wnDrawing
+DrawingEdit.showOnly("WIN", in: &lyOnly)
+check(lyOnly.visibleLayerIds == ["WIN"], "only the chosen layer stays visible")
+let dtLine = DrawingEdit.details([0], in: wnDrawing)
+check(dtLine.contains { $0.value.hasPrefix("2.000") } && dtLine.contains { $0.value == "WALLS" }, "a line shows its length and layer: \(dtLine.map(\.value))")
+check(Set(dtLine.map(\.id)).count == dtLine.count, "each detail appears once")
+let dtCircle = CADDrawing(name: "c", source: .dxf, metresPerUnit: 1, layers: [], entities: [.circle(Vec2(0, 0), radius: 1, layer: "0")])
+check(DrawingEdit.details([0], in: dtCircle).contains { $0.value.hasPrefix("3.14 ") }, "a circle shows its area")
+check(DrawingEdit.details([0, 1, 2], in: wnDrawing).contains { $0.value == "3" }, "several elements show their totals")
+print("PASS windows, stairs, layers and details")
+
 var (m3Plan, m3Design) = eastRoom()
 let m3Socket = m3Design.items.first { $0.typeId == "el.so1" }!
 let m3PanelPoint = PlacementEngine.point(on: m3Plan.wall("W04")!, offset: 0.5)

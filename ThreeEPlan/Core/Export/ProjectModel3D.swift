@@ -9,6 +9,7 @@ extension Model3D {
         let wb = WhiteboxBuilder.build(plan)
         addStructure(&model, plan: plan, design: design, whitebox: wb)
         addOpenings(&model, plan: plan)
+        addStairs(&model, plan: plan)
         addFixtures(&model, plan: plan)
         addItems(&model, plan: plan, design: design)
         addRoutes(&model, plan: plan, design: design)
@@ -44,7 +45,7 @@ extension Model3D {
         var index: [String: Int] = [:]
         for box in wb.walls {
             if index[box.ownerId] == nil {
-                var info: [(String, String)] = [("type", "wall"), ("id", box.ownerId)]
+                var info: [(String, String)] = [("type", "wall"), ("id", box.ownerId), ("layer", PlanLayers.wall)]
                 if let w = plan.wall(box.ownerId) {
                     info += [("length_mm", mm(w.length)), ("height_mm", mm(w.height)), ("thickness_mm", mm(w.thickness))]
                     let rooms = w.roomIds.compactMap { roomName($0, in: plan) }
@@ -62,7 +63,7 @@ extension Model3D {
         let columnMat = model.material("Column", DrawingColor(0.82, 0.82, 0.84))
         for c in wb.columns {
             var part = Part(name: "Column \(c.ownerId)", group: "Columns", material: columnMat,
-                            info: [("type", "column"), ("id", c.ownerId), ("width_mm", mm(c.size.x)), ("depth_mm", mm(c.size.y)),
+                            info: [("type", "column"), ("id", c.ownerId), ("layer", PlanLayers.column), ("width_mm", mm(c.size.x)), ("depth_mm", mm(c.size.y)),
                                    ("height_mm", mm(c.size.z))])
             part.addBox(corners: c.corners())
             model.add(part)
@@ -72,14 +73,14 @@ extension Model3D {
         let ceilingMat = model.material("Ceiling", DrawingColor(0.97, 0.97, 0.97), opacity: 0.25)
         for room in plan.rooms where room.floorPolygon.count >= 3 {
             let finish = design.finish(for: room.id)
-            var floorInfo: [(String, String)] = [("type", "floor"), ("room", room.name), ("area_m2", String(format: "%.2f", room.area)),
+            var floorInfo: [(String, String)] = [("type", "floor"), ("id", room.id), ("layer", PlanLayers.floor), ("room", room.name), ("area_m2", String(format: "%.2f", room.area)),
                                                  ("height_mm", mm(room.height))]
             if let f = finishName(finish?.floor) { floorInfo.append(("floor_finish", f)) }
             var floor = Part(name: "Floor \(room.name)", group: "Floors", material: floorMat, info: floorInfo)
             floor.addPrism(room.floorPolygon, z0: -0.05, z1: 0)
             model.add(floor)
 
-            var ceilingInfo: [(String, String)] = [("type", "ceiling"), ("room", room.name), ("height_mm", mm(room.height))]
+            var ceilingInfo: [(String, String)] = [("type", "ceiling"), ("id", room.id), ("layer", PlanLayers.ceiling), ("room", room.name), ("height_mm", mm(room.height))]
             if let f = finishName(finish?.ceiling) { ceilingInfo.append(("ceiling_finish", f)) }
             var ceiling = Part(name: "Ceiling \(room.name)", group: "Ceilings", material: ceilingMat, info: ceilingInfo)
             ceiling.addPrism(room.floorPolygon, z0: room.height, z1: room.height + 0.03)
@@ -91,26 +92,58 @@ extension Model3D {
 
     private static func addOpenings(_ model: inout Model3D, plan: FloorPlanData) {
         let doorMat = model.material("Door", DrawingColor(0.62, 0.43, 0.26))
-        let glassMat = model.material("Glass", DrawingColor(0.55, 0.75, 0.92), opacity: 0.4)
-        for o in plan.openings where o.kind != .opening {
+        let frameMat = model.material("Window frame", DrawingColor(0.36, 0.39, 0.43))
+        for o in plan.openings {
             guard let w = plan.wall(o.wallId) else { continue }
+            let glassMat = model.material(o.opacity == nil ? "Glass" : "Glass \(Int((o.glassOpacity * 100).rounded()))",
+                                          DrawingColor(0.55, 0.75, 0.92), opacity: o.glassOpacity)
             let dir = w.direction
             let shift = w.outward * (w.thickness / 2)
             let a = w.start + dir * (o.centerOffset - o.width / 2) + shift
             let b = w.start + dir * (o.centerOffset + o.width / 2) + shift
             let isDoor = o.kind == .door
-            var info: [(String, String)] = [("type", o.kind.rawValue), ("id", o.id), ("wall", o.wallId),
+            let layer = isDoor ? PlanLayers.door : o.kind == .window ? PlanLayers.window : PlanLayers.opening
+            var info: [(String, String)] = [("type", o.kind.rawValue), ("id", o.id), ("layer", layer), ("wall", o.wallId),
                                             ("width_mm", mm(o.width)), ("height_mm", mm(o.height)), ("sill_mm", mm(o.sillHeight))]
             if let style = o.style { info.append(("style", style.rawValue)) }
             if let hinge = o.hinge { info.append(("hinge", hinge.rawValue)) }
             if isDoor { info.append(("opens", (o.opensOutward ?? false) ? "outward" : "inward")) }
             let rooms = w.roomIds.compactMap { roomName($0, in: plan) }
             if !rooms.isEmpty { info.append(("rooms", rooms.joined(separator: ", "))) }
-            var part = Part(name: (isDoor ? "Door " : "Window ") + o.id, group: isDoor ? "Doors" : "Windows",
-                            material: isDoor ? doorMat : glassMat, info: info)
-            part.addBeam(a, b, thickness: isDoor ? 0.04 : 0.02, z0: o.sillHeight, z1: o.sillHeight + o.height)
-            model.add(part)
+            if o.fillAbove != .wall { info.append(("above", o.fillAbove.rawValue)) }
+            if o.fillBelow != .wall { info.append(("below", o.fillBelow.rawValue)) }
+            let sill = o.sillHeight, head = min(o.sillHeight + o.height, w.height)
+            if o.kind != .opening {
+                var part = Part(name: (isDoor ? "Door " : "Window ") + o.id, group: isDoor ? "Doors" : "Windows",
+                                material: isDoor ? doorMat : glassMat, info: info)
+                part.addBeam(a, b, thickness: isDoor ? 0.04 : 0.02, z0: sill, z1: head)
+                model.add(part)
+            }
+            // Glass in place of the masonry above or below
+            var fixed = Part(name: "Glass " + o.id, group: "Windows", material: glassMat, info: info)
+            if o.fillAbove == .glass, w.height - head > 0.02 { fixed.addBeam(a, b, thickness: 0.02, z0: head, z1: w.height) }
+            if o.fillBelow == .glass, sill > 0.02 { fixed.addBeam(a, b, thickness: 0.02, z0: 0, z1: sill) }
+            model.add(fixed)
+            guard o.kind == .window else { continue }
+            // A frame around the glass, so a see-through window still reads as one
+            var frame = Part(name: "Window frame " + o.id, group: "Windows", material: frameMat, info: info)
+            let bar = min(0.05, o.width / 6, o.height / 6)
+            let inset = dir * bar
+            frame.addBeam(a, b, thickness: 0.06, z0: sill, z1: sill + bar)
+            frame.addBeam(a, b, thickness: 0.06, z0: head - bar, z1: head)
+            frame.addBeam(a, a + inset, thickness: 0.06, z0: sill + bar, z1: head - bar)
+            frame.addBeam(b - inset, b, thickness: 0.06, z0: sill + bar, z1: head - bar)
+            model.add(frame)
         }
+    }
+
+    // MARK: Stairs
+
+    private static func addStairs(_ model: inout Model3D, plan: FloorPlanData) {
+        guard !plan.stairs.isEmpty else { return }
+        let mat = model.material("Stairs", Layer3D.Role.stairs.color)
+        let arrow = model.material("Stairs arrow", DrawingColor(0.85, 0.30, 0.10))
+        for s in plan.stairs { model.addStair(s, material: mat, arrow: arrow, info: [("layer", PlanLayers.stair)]) }
     }
 
     // MARK: Scanned fixtures
@@ -118,7 +151,7 @@ extension Model3D {
     private static func addFixtures(_ model: inout Model3D, plan: FloorPlanData) {
         let mat = model.material("Fixture", DrawingColor(0.86, 0.85, 0.80))
         for f in plan.fixtures {
-            var info: [(String, String)] = [("type", "scanned object"), ("category", f.category), ("name", f.name),
+            var info: [(String, String)] = [("type", "scanned object"), ("id", f.id), ("layer", PlanLayers.object), ("category", f.category), ("name", f.name),
                                             ("size_mm", "\(mm(f.size.x)) x \(mm(f.size.y)) x \(mm(f.size.z))")]
             if let r = roomName(f.roomId, in: plan) { info.append(("room", r)) }
             var part = Part(name: "\(f.name) \(f.id)", group: "Scanned objects", material: mat, info: info)
@@ -191,7 +224,7 @@ extension Model3D {
             let mat = model.material(matName, colour)
             let s = item.resolvedSize
             var info: [(String, String)] = [
-                ("type", "trade element"), ("code", item.code), ("element", cat.en), ("element_ar", cat.ar), ("catalog_id", item.typeId),
+                ("type", "trade element"), ("id", item.id.uuidString), ("layer", PlanLayers.itemLayerId(item)), ("code", item.code), ("element", cat.en), ("element_ar", cat.ar), ("catalog_id", item.typeId),
                 ("trade", item.trade.rawValue), ("system", item.layer.rawValue), ("status", item.status.rawValue),
                 ("mount", cat.mount.rawValue), ("centre_height_mm", mm(item.position.z)),
                 ("size_mm", "\(mm(s.x)) x \(mm(s.y)) x \(mm(s.z))"),
@@ -229,7 +262,7 @@ extension Model3D {
             let points = RouteDrawing.path3D(route, lane: lane, in: design)
             let width = max(Double(route.diameterMM), 16) / 1000
             var info: [(String, String)] = [
-                ("type", "route"), ("code", route.code), ("system", route.layer.rawValue), ("from", a.code), ("to", b.code),
+                ("type", "route"), ("id", route.id.uuidString), ("layer", PlanLayers.routeLayerId(route.layer)), ("code", route.code), ("system", route.layer.rawValue), ("from", a.code), ("to", b.code),
                 ("elevation_mm", mm(route.elevation)), ("diameter_mm", "\(route.diameterMM)"), ("quantity", "\(route.quantity)"),
                 ("length_m", String(format: "%.2f", route.length(in: design))), ("bends", "\(route.bendCount(in: design))"),
             ]

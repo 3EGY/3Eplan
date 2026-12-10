@@ -68,6 +68,10 @@ enum USDAExporter {
             mesh($0.name, points: $0.corners(), faces: boxFaces, color: (0.95, 0.95, 0.95), indent: "        ")
         }.joined())
 
+        out += scope("Stairs", wb.stairs.map {
+            mesh($0.name, points: $0.corners(), faces: boxFaces, color: (0.82, 0.80, 0.76), indent: "        ")
+        }.joined())
+
         out += "}\n"
         return out
     }

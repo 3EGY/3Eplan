@@ -33,7 +33,10 @@ swiftc \
   ThreeEPlan/Core/Export/ExportStamp.swift \
   ThreeEPlan/Core/Export/PlanDrawing.swift \
   ThreeEPlan/Core/Export/DXFExport.swift \
+  ThreeEPlan/Core/Export/SurveyLayers.swift \
   ThreeEPlan/Core/Geometry/Geo.swift \
+  ThreeEPlan/Core/Geometry/OpeningFill.swift \
+  ThreeEPlan/Core/Geometry/Stairs.swift \
   ThreeEPlan/Core/Geometry/PlanGeometry.swift \
   ThreeEPlan/Core/Geometry/WallCleanup.swift \
   ThreeEPlan/Core/Geometry/WhiteboxBuilder.swift \
@@ -47,6 +50,7 @@ swiftc \
   ThreeEPlan/Core/Drawing/LineExtractor.swift \
   ThreeEPlan/Core/Drawing/DrawingEdit.swift \
   ThreeEPlan/Core/Drawing/Drawing3D.swift \
+  ThreeEPlan/Core/Drawing/DrawingDetails.swift \
   ThreeEPlan/Core/Export/Model3D.swift \
   ThreeEPlan/Core/Export/ProjectModel3D.swift \
   "$tmp/DeviceInfoStub.swift" \

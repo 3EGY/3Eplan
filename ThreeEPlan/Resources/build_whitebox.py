@@ -13,6 +13,7 @@ Collections created:
   Ceilings         ceilings (hidden by default)
   Openings_Ref     wireframe reference boxes for doors and windows (not rendered); custom properties hold type and size
   Columns          manually tagged columns become boxes; detected pilasters are already part of the walls, so only a marker with size properties is added
+  Stairs           every step of the staircases
   Annotations      user notes and measurements (Empty objects; custom properties hold text and photo paths)
   Photo_Cameras    one camera per site photo (same position, direction and field of view as the photo; the photo is the camera background).
                    Switch the viewport to a camera (numpad 0) to overlay the whitebox on the real photo
@@ -115,23 +116,57 @@ def wall_pieces(length, height, openings):
         z0 = max(0.0, o["sillHeight"])
         z1 = min(height, o["sillHeight"] + o["height"])
         if b - a > 0.01 and z1 - z0 > 0.01:
-            spans.append((a, b, z0, z1))
+            spans.append((a, b, z0, z1, o.get("below", "wall") == "wall", o.get("above", "wall") == "wall"))
     spans.sort()
     pieces = []
     cursor = 0.0
-    for a, b, z0, z1 in spans:
+    for a, b, z0, z1, below, above in spans:
         a = max(a, cursor)
         if a > cursor + eps:
             pieces.append((cursor, a, 0.0, height))
         if b > a + eps:
-            if z0 > eps:
+            if below and z0 > eps:
                 pieces.append((a, b, 0.0, z0))
-            if z1 < height - eps:
+            if above and z1 < height - eps:
                 pieces.append((a, b, z1, height))
         cursor = max(cursor, b)
     if cursor < length - eps:
         pieces.append((cursor, length, 0.0, height))
     return pieces
+
+
+def stair_steps(st):
+    """Same algorithm as Stair.stepList in the app: (corner points, top level, is landing) of every step, from the bottom up"""
+    yaw, w, t = st["yaw"], st["width"], st["tread"]
+    n = max(2, min(st["steps"], 200))
+    riser, base, half = st["rise"] / n, st.get("base", 0.0), w / 2
+    shape = st.get("shape", "straight")
+    side = 1.0 if st.get("turnsRight", True) else -1.0
+    depth, gap = st.get("landing") or w, st.get("gap") or 0.0
+
+    def at(u, v):
+        return (st["start"]["x"] + math.sin(yaw) * u + math.cos(yaw) * v,
+                st["start"]["y"] - math.cos(yaw) * u + math.sin(yaw) * v)
+
+    def quad(u0, u1, v0, v1):
+        return [at(u0, v0), at(u1, v0), at(u1, v1), at(u0, v1)]
+
+    first, second = n, 0
+    if shape != "straight":
+        first = min(max(st.get("firstSteps") or (n - 1) // 2, 1), max(1, n - 2))
+        second = max(1, n - 1 - first)
+    out = [(quad(-half, half, i * t, (i + 1) * t), base + riser * (i + 1), False) for i in range(first)]
+    v0, v1 = first * t, first * t + depth
+    if shape == "lShape":
+        out.append((quad(-half, half, v0, v1), base + riser * (first + 1), True))
+        out += [(quad(side * (half + j * t), side * (half + (j + 1) * t), v0, v1), base + riser * (first + 2 + j), False)
+                for j in range(second)]
+    elif shape == "uShape":
+        inner, outer = side * (half + gap), side * (half + gap + w)
+        out.append((quad(-side * half, outer, v0, v1), base + riser * (first + 1), True))
+        out += [(quad(inner, outer, v0 - (j + 1) * t, v0 - j * t), base + riser * (first + 2 + j), False)
+                for j in range(second)]
+    return out, riser, base
 
 
 def end_extensions(wall, walls):
@@ -207,6 +242,7 @@ def build(scene_path):
     ceilings_col = get_collection("Ceilings", hide_viewport=True, hide_render=True)
     openings_col = get_collection("Openings_Ref", hide_render=True)
     columns_col = get_collection("Columns")
+    stairs_col = get_collection("Stairs")
     notes_col = get_collection("Annotations", hide_render=True)
 
     wall_mat = get_material("Whitebox_Wall", (0.95, 0.95, 0.95, 1))
@@ -288,6 +324,18 @@ def build(scene_path):
         obj["width_mm"] = round(col["width"] * 1000)
         obj["depth_mm"] = round(col["depth"] * 1000)
         obj["source"] = col.get("source", "")
+
+    for st in data.get("stairs", []):
+        steps, riser, base = stair_steps(st)
+        for i, (pts, top, landing) in enumerate(steps):
+            z0 = max(base, top - (0.15 if landing else riser + 0.15))
+            if top <= z0:
+                continue
+            (ax, ay), (bx, by), (cx, cy), (dx, dy) = pts
+            obj = make_box(f"Stair_{st['id']}_{i + 1}", ((ax + cx) / 2, (ay + cy) / 2, (z0 + top) / 2),
+                           (math.hypot(bx - ax, by - ay), math.hypot(dx - ax, dy - ay), top - z0),
+                           math.atan2(by - ay, bx - ax), stairs_col, wall_mat)
+            obj["stair"] = st["id"]
 
     for a in data.get("annotations", []):
         p = a["position"]

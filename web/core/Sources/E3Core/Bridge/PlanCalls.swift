@@ -197,6 +197,7 @@ extension Bridge {
     }
 
     private struct HitOut: Encodable {
+        var stair: String?
         var room: String?
         var wall: String?
         var column: String?
@@ -256,6 +257,7 @@ extension Bridge {
     private static func hit(_ p: Vec2, _ tol: Double) -> HitOut {
         let plan = Session.plan
         var out = HitOut()
+        out.stair = plan.stairs.last { $0.contains(p) }?.id
         out.room = plan.rooms.first { Geo.pointInPolygon(p, $0.floorPolygon) }?.id
         out.column = plan.columns.first { c in
             let d = p - c.center
@@ -416,8 +418,72 @@ extension Bridge {
             PlacementEngine.reattach(&Session.design, plan: Session.plan)
             return try designChanged(Nothing())
         }
+        registerStairs(&t)
         // A new column: against a wall within 60 cm, otherwise on its own
         t["column.new"] = { data in try json(newColumn(decode(PointIn.self, data).p)) }
+    }
+
+    // MARK: - Stairs and layers
+
+    private struct StairIn: Decodable {
+        var stair: Stair
+        /// flip, rotate (degrees), move (x to the right, y forward), scale (value; to drawing units when `back`)
+        var op: String
+        var value: Double?
+        var x: Double?
+        var y: Double?
+    }
+
+    private struct MemberOut: Encodable { var kind: String; var id: String; var title: String; var detail: String }
+    private struct SurveyLayerOut: Encodable {
+        var id: String
+        var title: String
+        var section: String
+        var color: String
+        var count: Int
+        var members: [MemberOut]
+    }
+
+    private static func registerStairs(_ t: inout [String: Handler]) {
+        // A stair placed by hand: along the nearest wall when one is close, up to the ceiling
+        t["stair.new"] = { data in
+            let p = try decode(PointIn.self, data).p
+            let plan = Session.plan
+            let height = plan.rooms.first { Geo.pointInPolygon(p, $0.floorPolygon) }?.height ?? max(plan.maxHeight, 2.8)
+            return try json(Stair.placed(at: p, yaw: WallCleanup.dominantAngle(plan.walls), height: height,
+                                         id: Stair.newId(in: plan.stairs.map(\.id))))
+        }
+        // The same stair changed; the page puts it back where it keeps it
+        t["stair.change"] = { data in
+            let q = try decode(StairIn.self, data)
+            let s = q.stair
+            switch q.op {
+            case "flip": return try json(s.flipped())
+            case "rotate": return try json(s.rotated(by: (q.value ?? 90) * Double.pi / 180))
+            case "move":
+                let across: Vec2 = s.right * (q.x ?? 0)
+                let ahead: Vec2 = s.direction * (q.y ?? 0)
+                return try json(s.moved(by: across + ahead))
+            case "scale": return try json(s.scaled(q.value ?? 1))
+            case "unscale": return try json(s.unscaled(q.value ?? 1))
+            default: return try json(s.sane())
+            }
+        }
+        // Stairs the scanner saw become stairs of the plan
+        t["stairs.find"] = { _ in
+            var plan = Session.plan
+            var design = Session.design
+            let n = Stair.adopt(plan: &plan, design: &design)
+            Session.plan = plan
+            Session.design = design
+            return try allChanged(["found": n])
+        }
+        t["survey.layers"] = { _ in
+            try json(PlanLayers.survey(Session.plan, Session.design).map { l in
+                SurveyLayerOut(id: l.id, title: l.title, section: l.section, color: l.color.hex, count: l.count,
+                               members: l.members.map { MemberOut(kind: $0.kind.rawValue, id: $0.ref, title: $0.title, detail: $0.detail) })
+            })
+        }
     }
 
     // MARK: - A wall seen from its room

@@ -65,8 +65,10 @@ struct PlanDrawing {
 
 enum PlanLayers {
     static let floor = "A-FLOOR", wall = "A-WALL", column = "A-COLUMN", door = "A-DOOR", window = "A-WINDOW",
-               opening = "A-OPENING", roomText = "A-ROOM-TEXT", dimension = "A-DIM", note = "A-NOTE", north = "A-NORTH",
+               opening = "A-OPENING", stair = "A-STAIR", roomText = "A-ROOM-TEXT", dimension = "A-DIM", note = "A-NOTE", north = "A-NORTH",
                finish = "F-FINISH", sheet = "3E-SHEET"
+    /// Shown in the app only
+    static let ceiling = "A-CEILING", object = "A-OBJECT", photo = "A-PHOTO"
 
     static var architecture: String { tr("Architecture", "معماري") }
 
@@ -80,6 +82,7 @@ enum PlanLayers {
             DrawingLayer(id: door, title: tr("Doors", "الأبواب"), section: a, color: DrawingColor(0.18, 0.55, 0.34), aci: 3, lineWeight: 25, fill: 0, trade: nil),
             DrawingLayer(id: window, title: tr("Windows", "الشبابيك"), section: a, color: DrawingColor(0.10, 0.45, 0.90), aci: 5, lineWeight: 25, fill: 0, trade: nil),
             DrawingLayer(id: opening, title: tr("Openings", "الفتحات"), section: a, color: DrawingColor(0.50, 0.50, 0.50), aci: 9, lineWeight: 18, fill: 0, trade: nil),
+            DrawingLayer(id: stair, title: tr("Stairs", "الدرج"), section: a, color: DrawingColor(0.60, 0.35, 0.10), aci: 32, lineWeight: 25, fill: 0, trade: nil),
             DrawingLayer(id: roomText, title: tr("Room names and areas", "أسماء الغرف والمساحات"), section: a, color: DrawingColor(0.05, 0.05, 0.05), aci: 7, lineWeight: 13, fill: 0, trade: nil),
             DrawingLayer(id: dimension, title: tr("Wall dimensions", "أبعاد الحوائط"), section: a, color: DrawingColor(0.10, 0.35, 0.75), aci: 150, lineWeight: 13, fill: 0, trade: nil),
             DrawingLayer(id: note, title: tr("Notes and measurements", "الملاحظات والقياسات"), section: a, color: DrawingColor(0.95, 0.50, 0.05), aci: 30, lineWeight: 13, fill: 0, trade: nil),
@@ -326,6 +329,11 @@ extension PlanDrawing {
                 : "\(o.id) \(Self.mm(o.width))x\(Self.mm(o.height))"
             add(layer, .text(label, at: (p0 + p1) * 0.5 - w.outward * 0.16, height: 0.08,
                              angle: Self.readable(p0, p1), align: .center))
+        }
+
+        // Stairs: steps, the walking line and an arrow up
+        for s in plan.stairs {
+            for shape in s.planShapes() { add(PlanLayers.stair, shape) }
         }
 
         // Wall lengths: dimension line outside the wall with extension lines and ticks
