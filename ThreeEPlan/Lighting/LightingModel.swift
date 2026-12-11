@@ -58,7 +58,7 @@ final class LightingModel: ObservableObject {
         if let screen = DemoMode.screen, screen.hasPrefix("light") {
             design = RoutePlanner.run(project.plan, design: design, trade: .electrical, settings: WiringSettings()).design
             state = LightingState()
-            state.hour = screen == "lightday" ? 15 : 21
+            state.hour = screen.hasSuffix("day") ? 15 : 21
         }
         self.design = design
         saved = design
@@ -104,7 +104,7 @@ final class LightingModel: ObservableObject {
     private func take(_ mesh: LightMesh) {
         stage.load(mesh, plan: plan)
         if DemoMode.screen == "lightmap" { map = true }
-        if DemoMode.screen == "lightin", let room = plan.rooms.first { enter(room.id) }
+        if DemoMode.screen?.hasPrefix("lightin") == true, let room = plan.rooms.first { enter(room.id) }
     }
 
     private func take(_ beams: [LightBaker.Beam]) {

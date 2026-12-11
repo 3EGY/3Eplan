@@ -155,7 +155,10 @@ final class LightStage: NSObject {
         m.diffuse.contents = UIColor.white
         m.isDoubleSided = true
         if opacity < 0.999 {
-            m.transparency = CGFloat(opacity)
+            // The colours of the points alone decide how solid SceneKit draws it, so it is told here
+            let share = String(format: "%.3f", opacity)
+            m.shaderModifiers = [.fragment: "#pragma transparent\n#pragma body\n_output.color *= \(share);"]
+            m.transparency = 0.99
             m.blendMode = .alpha
             m.writesToDepthBuffer = false
         }

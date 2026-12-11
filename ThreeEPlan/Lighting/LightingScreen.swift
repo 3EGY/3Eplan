@@ -27,6 +27,8 @@ struct LightingScreen: View {
     @StateObject private var model: LightingModel
     @State private var panel: Panel?
     @State private var picture: LightPicture?
+    /// What one can do inside a room, shown for a moment
+    @State private var showsHelp = false
 
     init(project: Project, folder: URL, onSave: @escaping (TradeDesign) -> Void, onTrades: @escaping () -> Void) {
         plan = project.plan
@@ -59,6 +61,12 @@ struct LightingScreen: View {
             if DemoMode.screen == "lightmap" { panel = .report }
         }
         .onDisappear { model.stop() }
+        .task(id: model.inside) {
+            showsHelp = model.inside
+            guard model.inside else { return }
+            try? await Task.sleep(for: .seconds(7))
+            if !Task.isCancelled { withAnimation { showsHelp = false } }
+        }
     }
 
     @ToolbarContentBuilder
@@ -128,7 +136,7 @@ struct LightingScreen: View {
             } else if dark > 0, model.state.needsRuns {
                 LightHint(icon: "exclamationmark.triangle", text: tr("\(dark) lamps do not work: their runs are not laid properly.", "\(dark) لمبة لا تعمل: خطوطها غير ممدودة بطريقة صحيحة."),
                           button: tr("Show", "عرض")) { panel = .switches }
-            } else if model.inside {
+            } else if showsHelp {
                 LightHint(icon: "hand.draw", text: tr("Drag to look around; tap the floor to walk; tap a switch to work it", "اسحب للنظر حولك، واضغط على الأرضية للتحرك، وعلى المفتاح لتشغيله"))
             }
         }

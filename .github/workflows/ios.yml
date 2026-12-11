@@ -108,7 +108,7 @@ jobs:
           APP=$(ls -d build-tests/Build/Products/Debug-iphonesimulator/*.app | head -1)
           xcrun simctl install "$UDID" "$APP"
           mkdir -p shots
-          for S in light lightin lightday lightlamp lightmap; do
+          for S in light lightin lightinday lightday; do
             xcrun simctl launch --terminate-running-process "$UDID" com.essam.3E.plan -demo $S -AppleLanguages "(ar)" -AppleLocale ar
             sleep 45
             xcrun simctl io "$UDID" screenshot "shots/$S.png"
