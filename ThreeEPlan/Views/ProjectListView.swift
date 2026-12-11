@@ -39,6 +39,9 @@ struct ProjectListView: View {
     @State private var pendingDrawingDelete: DrawingItem?
     @State private var pickingPhoto = false
     @State private var photoItem: PhotosPickerItem?
+    /// The library of lighting files (IES, LDT)
+    @State private var showLights = false
+    @State private var lightsMessage: String?
     @AppStorage("didShowOnboarding") private var didShowOnboarding = false
     /// 3D pictures of the projects (also copied for the home-screen widget)
     @ObservedObject private var thumbnails = ProjectThumbnails.shared
@@ -98,6 +101,7 @@ struct ProjectListView: View {
                             importingFile = true
                         }
                         openDrawingButtons
+                        Button(tr("Lighting library (IES)", "مكتبة الإضاءة (IES)"), systemImage: "lightbulb") { showLights = true }
                         Button(tr("Show the app folder in Files", "اعرض مجلد التطبيق في الملفات"), systemImage: "folder") {
                             AppFolders.openInFiles(AppFolders.documents)
                         }
@@ -140,7 +144,7 @@ struct ProjectListView: View {
         }
         .onAppear {
             if let screen = DemoMode.screen {
-                if ["model", "plan", "note", "export", "door"].contains(screen), let first = store.projects.first {
+                if screen.hasPrefix("light") || ["model", "plan", "note", "export", "door"].contains(screen), let first = store.projects.first {
                     path = [first.id]
                 }
             } else if !didShowOnboarding {
@@ -179,6 +183,7 @@ struct ProjectListView: View {
         .background(filesLayer)
         .background(drawingImportLayer)
         .background(drawingViewerLayer)
+        .background(lightsLayer)
         .overlay { if buildingDraft { buildingOverlay } }
         .overlay { if let busyText { busyOverlay(busyText) } }
         .onOpenURL { url in openFile(url) }
@@ -319,6 +324,10 @@ struct ProjectListView: View {
             return
         }
         let ext = url.pathExtension.lowercased()
+        if Photometry.fileExtensions.contains(ext) {
+            lightsMessage = IESLibrary.shared.add([url]).text
+            return
+        }
         if DrawingFileKind.accepts(url) {
             drawingRequest = .file(url)
             return
@@ -450,6 +459,19 @@ struct ProjectListView: View {
             } message: { item in
                 Text(tr("“\(item.name)” and the file it was opened from will be deleted. Its exports stay in Files.",
                         "سيُحذف «\(item.name)» والملف الذي فُتح منه. تبقى ملفاته المصدَّرة في تطبيق الملفات."))
+            }
+    }
+
+    /// The library of lighting files, kept out of `body` so the compiler checks it separately
+    private var lightsLayer: some View {
+        Color.clear
+            .sheet(isPresented: $showLights) { IESLibrarySheet() }
+            .alert(tr("Lighting library", "مكتبة الإضاءة"),
+                   isPresented: Binding(get: { lightsMessage != nil }, set: { if !$0 { lightsMessage = nil } })) {
+                Button(tr("Open the library", "فتح المكتبة")) { showLights = true }
+                Button(tr("OK", "حسنًا"), role: .cancel) {}
+            } message: {
+                Text(lightsMessage ?? "")
             }
     }
 

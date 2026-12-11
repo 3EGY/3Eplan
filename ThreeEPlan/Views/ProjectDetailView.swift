@@ -57,6 +57,8 @@ struct ProjectDetailView: View {
     @State var heightInput = ""
     @State var deletingRoomId: String?
     @State private var showOverview = true
+    /// The realistic lighting
+    @State private var showLighting = false
 
     @State private var showMeasuredAlert = false
     @State private var measuredInput = ""
@@ -133,6 +135,7 @@ struct ProjectDetailView: View {
         .background(addRoomsLayer)
         .background(wallLayer)
         .background(elementsLayer)
+        .background(lightingLayer)
         .navigationTitle(project.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -266,6 +269,7 @@ struct ProjectDetailView: View {
             try? await Task.sleep(for: .milliseconds(800))
             if screen == "note" { editingAnnotation = plan.annotations.first }
             if screen == "export" { showExport = true }
+            if screen.hasPrefix("light") { showLighting = true }
             if screen == "door" { editingOpening = plan.opening("D2") ?? plan.openings.first }
         }
         .onChange(of: tool) { _, _ in
@@ -277,10 +281,19 @@ struct ProjectDetailView: View {
 
     private var surveyView: some View {
         VStack(spacing: 0) {
-            Picker("View", selection: $mode) {
-                ForEach(Mode.allCases, id: \.self) { Text($0.title) }
+            HStack(spacing: 10) {
+                Picker("View", selection: $mode) {
+                    ForEach(Mode.allCases, id: \.self) { Text($0.title) }
+                }
+                .pickerStyle(.segmented)
+                Button { showLighting = true } label: {
+                    Label(tr("Lighting", "الإضاءة"), systemImage: "lightbulb.max.fill").font(.footnote.weight(.semibold)).foregroundStyle(.orange)
+                        .padding(.horizontal, 10)
+                        .frame(height: 32)
+                        .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 9))
+                }
+                .buttonStyle(.plain)
             }
-            .pickerStyle(.segmented)
             .padding(.horizontal)
             .padding(.top, 8)
 
@@ -344,6 +357,9 @@ struct ProjectDetailView: View {
                         .font(.footnote).foregroundStyle(.orange)
                 }
                 Text(EL("Workspace.workflow")).font(.headline)
+                workflowRow(tr("Realistic lighting", "الإضاءة الواقعية"), detail: tr("Lamps lit by their switches, the time of day, and the light in each room",
+                                                                                        "اللمبات بمفاتيحها ووقت اليوم وشدة الإضاءة في كل غرفة"),
+                            icon: "lightbulb.max", color: .orange) { showLighting = true }
                 workflowRow(tr("Quantities", "الحصر"), detail: tr("Counts, lengths and areas of every trade, with Excel export",
                                                                   "أعداد وأطوال ومساحات كل التخصصات مع تصدير Excel"),
                             icon: "list.bullet.rectangle", color: .teal) { showTakeoff = true }
@@ -351,6 +367,17 @@ struct ProjectDetailView: View {
                 workflowRow(EL("Workspace.photos"), detail: EL("Workspace.photos.help"), icon: "photo.on.rectangle", color: .indigo) { showGallery = true }
             }.padding()
         }.background(Color(.systemGroupedBackground))
+    }
+
+    /// The realistic lighting, kept out of `body` so the compiler checks it separately
+    private var lightingLayer: some View {
+        Color.clear
+            .fullScreenCover(isPresented: $showLighting) {
+                LightingScreen(project: project, folder: store.directory(for: project.id), onSave: { try? saveDesign($0) }, onTrades: {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { editingTrade = .electrical }
+                })
+                .environmentObject(settingsStore)
+            }
     }
 
     /// Wide card under the trades: the export center

@@ -6,22 +6,25 @@ import UIKit
 ///   Exports/<project>/         every file exported from that project (and its .3EQTO file)
 ///   Unfinished Scans/<id>/     rooms of scans that are not finished yet
 ///   Drawings/                  plans opened from DXF, PDF or images
+///   IES Library/               lighting files (.ies and .ldt) of lamps
 enum AppFolders {
     static let projectsName = "Projects"
     static let exportsName = "Exports"
     static let scansName = "Unfinished Scans"
     static let drawingsName = "Drawings"
+    static let lightsName = "IES Library"
 
     static var documents: URL { FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0] }
     static var projects: URL { documents.appendingPathComponent(DemoMode.isActive ? "DemoProjects" : projectsName, isDirectory: true) }
     static var exports: URL { documents.appendingPathComponent(exportsName, isDirectory: true) }
     static var scans: URL { documents.appendingPathComponent(scansName, isDirectory: true) }
     static var drawings: URL { documents.appendingPathComponent(drawingsName, isDirectory: true) }
+    static var lights: URL { documents.appendingPathComponent(lightsName, isDirectory: true) }
 
     /// Makes the folders, and moves unfinished scans saved by 0.8 and 0.9 out of the hidden app data
     static func prepare() {
         let fm = FileManager.default
-        for url in [projects, exports, scans, drawings] {
+        for url in [projects, exports, scans, drawings, lights] {
             try? fm.createDirectory(at: url, withIntermediateDirectories: true)
         }
         let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]

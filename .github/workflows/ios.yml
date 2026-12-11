@@ -90,9 +90,35 @@ jobs:
           sys.exit("no iPhone simulator found")
           ')
           echo "Simulator: $UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcodebuild test \
             -project ThreeEPlan.xcodeproj \
             -scheme ThreeEPlan \
             -destination "id=$UDID" \
             -derivedDataPath build-tests \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Pictures of the lighting screen
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          APP=$(ls -d build-tests/Build/Products/Debug-iphonesimulator/*.app | head -1)
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          for S in light lightin lightday lightlamp lightswitches; do
+            xcrun simctl launch --terminate-running-process "$UDID" com.essam.3E.plan -demo $S -AppleLanguages "(ar)" -AppleLocale ar
+            sleep 45
+            xcrun simctl io "$UDID" screenshot "shots/$S.png"
+          done
+
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighting-pictures
+          path: shots
+          if-no-files-found: ignore

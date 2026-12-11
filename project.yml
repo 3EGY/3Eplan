@@ -13,8 +13,8 @@ settings:
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     CODE_SIGN_STYLE: Automatic
     TARGETED_DEVICE_FAMILY: "1,2"
-    MARKETING_VERSION: "0.22.0"
-    CURRENT_PROJECT_VERSION: "24"
+    MARKETING_VERSION: "0.23.0"
+    CURRENT_PROJECT_VERSION: "25"
 targets:
   ThreeEPlan:
     type: application
@@ -68,7 +68,21 @@ targets:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [public.image]
+          - CFBundleTypeName: Lighting file (IES, LDT)
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [com.essam.3E.plan.ies, com.essam.3E.plan.eulumdat]
         UTImportedTypeDeclarations:
+          - UTTypeIdentifier: com.essam.3E.plan.ies
+            UTTypeDescription: IES lighting file
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [ies, IES]
+          - UTTypeIdentifier: com.essam.3E.plan.eulumdat
+            UTTypeDescription: EULUMDAT lighting file
+            UTTypeConformsTo: [public.data, public.content]
+            UTTypeTagSpecification:
+              public.filename-extension: [ldt, LDT, idt, IDT]
           - UTTypeIdentifier: com.autodesk.dxf
             UTTypeDescription: AutoCAD DXF drawing
             UTTypeConformsTo: [public.data, public.content]

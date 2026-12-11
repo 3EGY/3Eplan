@@ -124,6 +124,12 @@ final class ProjectStore: ObservableObject {
                   let data = try? Data(contentsOf: url) else { continue }
             files.append(ZipArchive.Entry(path, data))
         }
+        // The lighting files its lamps follow go along with it
+        for id in Set(project.design.items.compactMap { $0.light?.ies }) {
+            let path = IESLibrary.projectFolder + "/" + id
+            guard !files.contains(where: { $0.path == path }), let file = IESLibrary.locate(id), let data = try? Data(contentsOf: file) else { continue }
+            files.append(ZipArchive.Entry(path, data))
+        }
         let data = try ProjectPackage.make(project, files: files, appVersion: DeviceInfo.appVersion)
         let folder = AppFolders.exports(for: project.name)
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)

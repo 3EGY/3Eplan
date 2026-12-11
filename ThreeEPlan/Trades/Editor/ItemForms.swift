@@ -75,6 +75,26 @@ struct ItemForm: View {
         return p
     }
 
+    /// A lamp's watts, lumens, colour and beam
+    private var lightSection: some View {
+        let spec = item.lightSpec
+        let summary = LightText.number(spec.watts, 1) + " " + tr("W", "واط") + " · " + LightText.number(spec.lumens) + " " + tr("lm", "لومن")
+        return Section(tr("Light", "الإضاءة")) {
+            NavigationLink {
+                LampLightForm(item: item, plan: plan, design: design, spec: lightSpec, onReset: { item.light = nil })
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(tr("Light settings", "إعدادات الإضاءة"), systemImage: "lightbulb.max")
+                    Text(verbatim: summary + " · \(Int(spec.kelvin)) K · " + LightText.degrees(spec.beam)).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var lightSpec: Binding<LightSpec> {
+        Binding(get: { item.lightSpec }, set: { item.light = $0 })
+    }
+
     private var openingWarning: Bool {
         guard let p = proposed, let w = wall, mount == .wall else { return false }
         return PlacementEngine.opening(containing: PlacementEngine.offset(of: p.position.xy, on: w), height: p.position.z,
@@ -151,6 +171,7 @@ struct ItemForm: View {
                         }
                     }
                 }
+                if item.isLamp { lightSection }
                 Section(tr("Notes", "ملاحظات")) {
                     TextField(tr("Notes", "ملاحظات"), text: $item.notes, axis: .vertical).lineLimit(2...5)
                 }
