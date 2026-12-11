@@ -40,6 +40,12 @@ struct LightPainter {
                 r = Float(LightSpec.linear(c.r))
                 g = Float(LightSpec.linear(c.g))
                 b = Float(LightSpec.linear(c.b))
+                // Glass gives little light back: it is what is behind it that shows
+                if type != "ceiling", mesh.model.materials[part.material].opacity < 0.99 {
+                    r *= 0.3
+                    g *= 0.3
+                    b *= 0.3
+                }
             }
             var lamp: UUID?
             if let uuid = UUID(uuidString: id), lamps.contains(uuid) { lamp = uuid }
@@ -173,6 +179,14 @@ final class LightWorker: @unchecked Sendable {
     private var baker: LightBaker?
     private var painter: LightPainter?
     private var meshSent = false
+    /// New elements to work with, not taken up yet
+    private var waiting: Build?
+
+    private struct Build {
+        var plan: FloorPlanData
+        var photometry: [String: Photometry]
+        var points: Int
+    }
 
     private func next() -> Int {
         lock.lock()
@@ -189,33 +203,45 @@ final class LightWorker: @unchecked Sendable {
 
     /// The elements changed
     func start(_ plan: FloorPlanData, photometry: [String: Photometry], points: Int, order: Order) {
-        let mine = next()
-        queue.async { [self] in
-            guard isCurrent(mine) else { return }
-            let b = LightBaker(plan: plan, design: order.design, photometry: photometry, points: points, reuse: baker)
-            b.setSun(Self.day(order.state, plan).sun)
-            baker = b
-            if !b.sameMesh || !meshSent {
-                meshSent = true
-                let lamps = Set(order.design.items.filter(\.isLamp).map(\.id))
-                painter = LightPainter(b.mesh, lamps: lamps)
-                let mesh = b.mesh
-                DispatchQueue.main.async { self.onMesh(mesh) }
-            }
-            let beams = b.beams
-            DispatchQueue.main.async { self.onBeams(beams) }
-            run(mine, order)
-        }
+        lock.lock()
+        waiting = Build(plan: plan, photometry: photometry, points: points)
+        lock.unlock()
+        change(order)
     }
 
     /// Only the switches, the time or the look changed
     func change(_ order: Order) {
         let mine = next()
         queue.async { [self] in
-            guard isCurrent(mine), let b = baker else { return }
+            guard isCurrent(mine) else { return }
+            if let build = takeBuild() { make(build, order) }
+            guard let b = baker else { return }
             b.setSun(Self.day(order.state, b.plan).sun)
             run(mine, order)
         }
+    }
+
+    private func takeBuild() -> Build? {
+        lock.lock()
+        defer {
+            waiting = nil
+            lock.unlock()
+        }
+        return waiting
+    }
+
+    private func make(_ build: Build, _ order: Order) {
+        let b = LightBaker(plan: build.plan, design: order.design, photometry: build.photometry, points: build.points, reuse: baker)
+        baker = b
+        if !b.sameMesh || !meshSent {
+            meshSent = true
+            let lamps = Set(order.design.items.filter(\.isLamp).map(\.id))
+            painter = LightPainter(b.mesh, lamps: lamps)
+            let mesh = b.mesh
+            DispatchQueue.main.async { self.onMesh(mesh) }
+        }
+        let beams = b.beams
+        DispatchQueue.main.async { self.onBeams(beams) }
     }
 
     func stop() { _ = next() }

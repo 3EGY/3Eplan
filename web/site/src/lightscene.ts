@@ -169,6 +169,8 @@ export class LightStage extends Stage {
         // The model's colours are written as screen colours
         if (texture) look.map = texture.map
         else look.color.setRGB(old.color.r, old.color.g, old.color.b, THREE.SRGBColorSpace)
+        // Glass gives little light back: it is what is behind it that shows
+        if (!solid) look.color.multiplyScalar(0.3)
         looks.set(key, look)
       }
       if (texture) {

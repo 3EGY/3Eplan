@@ -410,6 +410,7 @@ final class LightBaker {
             if at >= size(work) {
                 if case .source(let i) = work { finish(i) }
                 if work == .sun { finishSun() }
+                if work == .shade { finishShade() }
                 queue.removeFirst()
                 at = 0
             }
@@ -444,15 +445,49 @@ final class LightBaker {
             let vx: Float = ny * uz - nz * uy
             let vy: Float = nz * ux - nx * uz
             let vz: Float = nx * uy - ny * ux
+            // Turned differently at every point, so that no pattern shows
+            let turn = Double(i) * 2.39996323
+            let cs = Float(cos(turn)), sn = Float(sin(turn))
             let px = mesh.sample[i * 3], py = mesh.sample[i * 3 + 1], pz = mesh.sample[i * 3 + 2]
             var hits = 0
             for d in Self.around {
-                let dx: Float = ux * d.0 + vx * d.1 + nx * d.2
-                let dy: Float = uy * d.0 + vy * d.1 + ny * d.2
-                let dz: Float = uz * d.0 + vz * d.1 + nz * d.2
+                let a: Float = d.0 * cs - d.1 * sn
+                let b: Float = d.0 * sn + d.1 * cs
+                let dx: Float = ux * a + vx * b + nx * d.2
+                let dy: Float = uy * a + vy * b + ny * d.2
+                let dz: Float = uz * a + vz * b + nz * d.2
                 if rays.blocked(px, py, pz, dx, dy, dz, far) { hits += 1 }
             }
             shade[i] = 1 - 0.8 * Float(hits) / Float(n)
+        }
+    }
+
+    /// Evens out the grain of `workShade` along each surface
+    private func finishShade() {
+        let n = mesh.count
+        func counts(_ i: Int) -> Bool { mesh.room[i] >= 0 && Int(mesh.borrow[i]) == i }
+        for _ in 0..<4 {
+            var sum = shade
+            var weight = [Float](repeating: 1, count: n)
+            func join(_ a: Int, _ b: Int) {
+                guard counts(a), counts(b) else { return }
+                sum[a] += shade[b]
+                sum[b] += shade[a]
+                weight[a] += 1
+                weight[b] += 1
+            }
+            for part in mesh.model.parts {
+                guard let text = part.info.first(where: { $0.0 == "v0" })?.1, let first = Int(text) else { continue }
+                var k = 0
+                while k + 2 < part.indices.count {
+                    let a = first + part.indices[k], b = first + part.indices[k + 1], c = first + part.indices[k + 2]
+                    join(a, b)
+                    join(b, c)
+                    join(c, a)
+                    k += 3
+                }
+            }
+            for i in 0..<n { shade[i] = sum[i] / weight[i] }
         }
     }
 

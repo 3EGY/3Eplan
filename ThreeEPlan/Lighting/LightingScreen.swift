@@ -56,6 +56,7 @@ struct LightingScreen: View {
             model.open()
             if DemoMode.screen == "lightlamp", let lamp = model.design.items.first(where: \.isLamp) { panel = .lamp(lamp.id) }
             if DemoMode.screen == "lightswitches" { panel = .switches }
+            if DemoMode.screen == "lightmap" { panel = .report }
         }
         .onDisappear { model.stop() }
     }

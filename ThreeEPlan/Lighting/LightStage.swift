@@ -21,6 +21,7 @@ final class LightStage: NSObject {
         var lumens: Double
         var beam: Double
         var shape: LightShape
+        var onCeiling: Bool
     }
 
     struct SwitchDot {
@@ -52,6 +53,7 @@ final class LightStage: NSObject {
     private let marks = SCNNode()
     private let cameraNode = SCNNode()
     private var chosen: SCNNode?
+    private var chosenId: String?
     private var pieces: [Piece] = []
     private var plan: FloorPlanData?
     private var framed = false
@@ -142,6 +144,7 @@ final class LightStage: NSObject {
             pieces.append(Piece(node: node, points: source, faces: faces, material: material, type: type, id: id, count: points.count))
         }
         showCeilings(ceilings)
+        choose(chosenId)
         frameIfNeeded()
     }
 
@@ -228,19 +231,25 @@ final class LightStage: NSObject {
         return m
     }
 
-    /// A glow that always faces the camera; it stands a little nearer than it is, or the ceiling would cut it in half
-    private static func glowing(_ at: Vec3, size: Double, color: UIColor, strength: Double) -> SCNNode {
-        let holder = SCNNode()
-        holder.position = place(at)
-        holder.constraints = [SCNBillboardConstraint()]
+    /// A glow that always faces the camera. It is drawn as if it were `ahead` metres nearer, or what the lamp hangs on
+    /// would cut it in half.
+    private static func glowing(_ at: Vec3, size: Double, color: UIColor, strength: Double, ahead: Double) -> SCNNode {
         let plane = SCNPlane(width: CGFloat(size), height: CGFloat(size))
-        plane.materials = [added(halo, color, strength)]
+        let m = added(halo, color, strength)
+        let nearer = String(format: "%.2f", ahead)
+        m.shaderModifiers = [.geometry: """
+        float4 seen = scn_node.modelViewTransform * _geometry.position;
+        float share = max(1.0 - \(nearer) / max(length(seen.xyz), 0.01), 0.7);
+        seen.xyz *= share;
+        _geometry.position = scn_node.inverseModelViewTransform * seen;
+        """]
+        plane.materials = [m]
         let node = SCNNode(geometry: plane)
-        node.position = SCNVector3(0, 0, 0.2)
+        node.position = place(at)
+        node.constraints = [SCNBillboardConstraint()]
         node.renderingOrder = 20
         node.categoryBitMask = glow
-        holder.addChildNode(node)
-        return holder
+        return node
     }
 
     func setLamps(_ lamps: [Lamp], beams: [LightBaker.Beam], switches: [SwitchDot], halo showHalo: Bool, cones: Bool, hidden: Bool) {
@@ -252,7 +261,7 @@ final class LightStage: NSObject {
             guard lamp.level > 0, let b = place[lamp.id] else { continue }
             if showHalo {
                 let power = min(1.6, (lamp.lumens * lamp.level / 900).squareRoot())
-                marks.addChildNode(Self.glowing(b.at, size: 0.35 + 0.5 * power, color: lamp.color, strength: 0.7))
+                marks.addChildNode(Self.glowing(b.at, size: 0.35 + 0.5 * power, color: lamp.color, strength: 0.7, ahead: lamp.onCeiling ? 0.9 : 0.3))
             }
             if cones, lamp.beam < 150, lamp.shape != .round {
                 marks.addChildNode(Self.cone(b, lamp, 1))
@@ -270,7 +279,7 @@ final class LightStage: NSObject {
             dot.position = Self.place(s.at)
             dot.categoryBitMask = Self.glow
             marks.addChildNode(dot)
-            let shine = Self.glowing(s.at, size: 0.13, color: color, strength: 0.8)
+            let shine = Self.glowing(s.at, size: 0.13, color: color, strength: 0.8, ahead: 0.08)
             marks.addChildNode(shine)
             // Easier to hit than the switch itself
             let target = SCNNode(geometry: SCNSphere(radius: 0.07))
@@ -309,6 +318,7 @@ final class LightStage: NSObject {
 
     /// A frame around the element in hand
     func choose(_ id: String?) {
+        chosenId = id
         chosen?.removeFromParentNode()
         chosen = nil
         guard let id else { return }
@@ -350,18 +360,38 @@ final class LightStage: NSObject {
         pinch?.isEnabled = false
         showCeilings(ceilings)
         let b = plan.bounds
-        let x = (b.min.x + b.max.x) / 2, y = (b.min.y + b.max.y) / 2
-        let span = max(b.max.x - b.min.x, b.max.y - b.min.y, 3)
-        let target = Self.place(Vec3(x, y, 1))
+        let height = max(plan.maxHeight, 2)
+        let middle = Vec3((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, height / 2)
+        // From the south, a little from the west, high enough to see into the rooms
+        let way = Vec3(0.28, 0.72, -0.95)
+        let ahead = way * (1 / way.length)
+        let side = Vec3(ahead.y, -ahead.x, 0) * (1 / max(Vec2(ahead.x, ahead.y).length, 1e-6))
+        let up = Vec3(side.y * ahead.z, -side.x * ahead.z, side.x * ahead.y - side.y * ahead.x)
+        // Far enough to see all of it, however narrow the view
+        let tall = tan(25 * Double.pi / 180) * 0.9
+        let wide = tall * Double(view.bounds.width / max(view.bounds.height, 1))
+        var far = 3.0
+        for x in [b.min.x, b.max.x] {
+            for y in [b.min.y, b.max.y] {
+                for z in [0, height] {
+                    let c = Vec3(x, y, z) - middle
+                    let depth = Self.dot(c, ahead)
+                    let across = abs(Self.dot(c, side)) / wide - depth
+                    let over = abs(Self.dot(c, up)) / tall - depth
+                    far = max(far, max(across, over))
+                }
+            }
+        }
+        let target = Self.place(middle)
         cameraNode.camera?.fieldOfView = 50
-        cameraNode.position = Self.place(Vec3(x, y - span * 0.75, span * 1.45))
+        cameraNode.position = Self.place(middle - ahead * far)
         cameraNode.look(at: target)
         view.pointOfView = cameraNode
         view.allowsCameraControl = true
         view.defaultCameraController.target = target
-        let walls = pieces.filter { $0.type == "wall" }.map(\.node)
-        if !walls.isEmpty { view.defaultCameraController.frameNodes(walls) }
     }
+
+    private static func dot(_ a: Vec3, _ b: Vec3) -> Double { a.x * b.x + a.y * b.y + a.z * b.z }
 
     /// Stands at a spot of the plan, at eye height, looking toward another
     func stand(_ at: Vec2, look: Vec2? = nil) {

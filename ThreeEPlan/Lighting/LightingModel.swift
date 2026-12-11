@@ -90,7 +90,7 @@ final class LightingModel: ObservableObject {
     }
 
     func start() {
-        worker.start(plan, photometry: IESLibrary.shared.photometry, points: 55_000, order: order)
+        worker.start(plan, photometry: IESLibrary.shared.photometry, points: 80_000, order: order)
     }
 
     func stop() {
@@ -103,6 +103,7 @@ final class LightingModel: ObservableObject {
 
     private func take(_ mesh: LightMesh) {
         stage.load(mesh, plan: plan)
+        if DemoMode.screen == "lightmap" { map = true }
         if DemoMode.screen == "lightin", let room = plan.rooms.first { enter(room.id) }
     }
 
@@ -137,7 +138,8 @@ final class LightingModel: ObservableObject {
         for item in design.items where item.isLamp {
             let spec = item.lightSpec
             let color = (DrawingColor(hex: spec.swatch) ?? DrawingColor(1, 1, 1)).ui
-            lamps.append(LightStage.Lamp(id: item.id, level: levels[item.id] ?? 0, color: color, lumens: spec.lumens, beam: spec.beam, shape: spec.shape))
+            lamps.append(LightStage.Lamp(id: item.id, level: levels[item.id] ?? 0, color: color, lumens: spec.lumens, beam: spec.beam, shape: spec.shape,
+                                         onCeiling: item.catalog.mount == .ceiling))
         }
         var dots: [LightStage.SwitchDot] = []
         for s in circuits.switches {
