@@ -2,7 +2,7 @@
 
 تطبيق آيفون يستخدم حساس LiDAR لمسح الغرف، ويُخرج نموذجًا ثلاثي الأبعاد ومخططًا بالأبعاد للحوائط والأبواب والشبابيك. تُضاف إليه عناصر التخصصات (كهرباء، سباكة، دهانات، نجارة، فرش) بالكاميرا أو على المخطط، ويُستخرج منه حصر الكميات.
 
-هذا المستودع هو **المشروع الموحّد**. يجمع أفضل ما في 3Eplan وتطبيق 3EQTO (النسختين). الخطة الكاملة ومراحلها في [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md).
+هذا المستودع هو **المشروع الموحّد**. يجمع أفضل ما في 3Eplan وتطبيق 3EQTO (النسختين). الخطة الكاملة ومراحلها في [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md). ومن يكمل العمل (مطوّر أو نموذج ذكاء اصطناعي) يبدأ بملف التسليم [docs/HANDOFF_AR.md](docs/HANDOFF_AR.md).
 
 ## الحالة الحالية (الإصدار 0.20: التخصصات ومركز التصدير ونسخ العناصر وإضافة الغرف وحفظ تقدم المسح وتعديل الحوائط ومجلد التطبيق وملف المشروع وفتح المخططات وأدوات الحائط والويدجت ومحرر المخططات والمخطط ثلاثي الأبعاد والآيباد والتبريد وتوفير الطاقة والمطابقة السريعة واتجاه الشمال وتثبيت المخطط على الحوائط الحقيقية ورموز الأوتوكاد والأشكال الحقيقية والتمديدات التلقائية والأسلاك)
 
@@ -109,7 +109,7 @@ open ThreeEPlan.xcodeproj
 
 ## English
 
-**3Eplan** scans rooms with the iPhone LiDAR sensor and produces a 3D model and a dimensioned floor plan of walls, doors and windows. Trade items (electrical, plumbing, paint, carpentry, furnishing) are added with the camera or on the plan, and quantity take-offs are generated from them. This repository is the single unified project that merges the best of 3Eplan and 3EQTO. The roadmap is in [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md) (Arabic).
+**3Eplan** scans rooms with the iPhone LiDAR sensor and produces a 3D model and a dimensioned floor plan of walls, doors and windows. Trade items (electrical, plumbing, paint, carpentry, furnishing) are added with the camera or on the plan, and quantity take-offs are generated from them. This repository is the single unified project that merges the best of 3Eplan and 3EQTO. The roadmap is in [docs/ROADMAP_AR.md](docs/ROADMAP_AR.md) (Arabic). Anyone continuing the work (a developer or an AI agent) starts with the handoff [docs/HANDOFF_AR.md](docs/HANDOFF_AR.md) and [AGENTS.md](AGENTS.md).
 
 - **Requirements:** a LiDAR iPhone running iOS 18 or later. Devices without LiDAR can open the sample project only.
 - **Build on GitHub:** every push to `main` or a `phase-*` branch runs [Build and test](.github/workflows/ios.yml). It runs the Linux core tests, builds the app, uploads `3Eplan-unsigned.ipa` and runs the XCTest suite on a simulator.
