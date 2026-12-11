@@ -10,6 +10,8 @@ struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var working: ExportKind?
     @State private var shared: SharedFiles?
+    /// The viewer file just made, opened in the app
+    @State private var viewing: SharedFiles?
     @State private var errorText: String?
     /// How far the viewer's light has been worked out
     @State private var percent = 0.0
@@ -124,6 +126,7 @@ struct ExportSheet: View {
                 }
             }
             .sheet(item: $shared) { files in ShareSheet(items: files.urls) }
+            .sheet(item: $viewing) { files in ViewerPreview(url: files.urls[0]) }
             .task {
                 if DemoMode.screen == "exportviewer" { export(.viewer) }
             }
@@ -179,7 +182,11 @@ struct ExportSheet: View {
                 let urls = kind == .project ? made : AppFolders.keep(made, projectName: project.name)
                 await MainActor.run {
                     working = nil
-                    shared = SharedFiles(urls: urls)
+                    if kind == .viewer, !urls.isEmpty {
+                        viewing = SharedFiles(urls: urls)
+                    } else {
+                        shared = SharedFiles(urls: urls)
+                    }
                 }
             } catch {
                 await MainActor.run {

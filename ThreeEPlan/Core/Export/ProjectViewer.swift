@@ -318,16 +318,22 @@ enum ProjectViewer {
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
         <meta name="generator" content="3Eplan">
         <title>\(PlanDrawing.escape(title))</title>
-        <style>html,body{margin:0;height:100%;background:#0c0f16;color:#e9edf5;font-family:-apple-system,"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}#e3boot{display:grid;place-items:center;height:100%;font-size:15px;opacity:.8}</style>
+        <style>html,body{margin:0;height:100%;background:#0c0f16;color:#e9edf5;font-family:-apple-system,"Segoe UI",Tahoma,"Noto Sans Arabic",sans-serif}#e3boot{display:grid;place-items:center;height:100%;padding:24px;box-sizing:border-box;text-align:center;font-size:16px}#e3boot small{display:block;margin-top:10px;font-size:13px;opacity:.65;max-width:420px;line-height:1.6;animation:e3late 0s 2.5s both}@keyframes e3late{from{visibility:hidden}to{visibility:visible}}</style>
         </head>
         <body>
-        <div id="e3boot">\(PlanDrawing.escape(tr("Opening the project…", "جارٍ فتح المشروع…")))</div>
+        <div id="e3boot"><div>\(PlanDrawing.escape(tr("Opening the project…", "جارٍ فتح المشروع…")))<small>\(PlanDrawing.escape(hint))</small></div></div>
         <script type="application/octet-stream" id="e3data">\(packed)</script>
         <script>\(safe)</script>
         </body>
         </html>
 
         """
+    }
+
+    /// Shown until the page script starts: some file previews (in chat apps, or Quick Look) do not run pages
+    static var hint: String {
+        tr("If this stays, open the file in a web browser: Chrome, Safari, Edge or Firefox.",
+           "لو بقيت هذه الرسالة، افتح الملف في متصفح: Chrome أو Safari أو Edge أو Firefox.")
     }
 
     static func fileName(_ stamp: ExportStamp) -> String { stamp.fileBase + "_Viewer.html" }
