@@ -1,6 +1,6 @@
 # تسليم مشروع 3Eplan: كل ما يلزم لإكمال العمل من أي جهاز أو أي نموذج
 
-آخر تحديث: 11 ديسمبر 2026، بعد تسليم الإصدار **0.24.0 (build 26)**.
+آخر تحديث: 11 ديسمبر 2026، بعد تسليم الإصدار **0.25.0 (build 27)**.
 
 هذا الملف موجّه لأي مطوّر أو نموذج ذكاء اصطناعي (Claude Code أو Codex أو غيرهما) يكمل العمل من جهاز آخر. اقرأه كاملًا قبل أي تعديل، ثم [`docs/ROADMAP_AR.md`](ROADMAP_AR.md) و[`README.md`](../README.md).
 
@@ -14,15 +14,15 @@
 |---|---|
 | المشروع | تطبيق آيفون يمسح الغرف بحساس LiDAR ويخرج مخططًا ونموذجًا ثلاثي الأبعاد، وعليه عناصر التخصصات (كهرباء، سباكة، دهانات، نجارة، فرش)، والتمديدات والأسلاك، والإضاءة الواقعية، والحصر والتصدير. ومعه **موقع ويب** فيه كل شيء ما عدا المسح بالكاميرا |
 | المستودع | `https://github.com/3EGY/3Eplan` |
-| فرع العمل الحالي | **`phase-3/web`** (فيه كل العمل من 0.10 حتى 0.24، ولم يُدمج في `main`) |
+| فرع العمل الحالي | **`phase-3/web`** (فيه كل العمل من 0.10 حتى 0.25، ولم يُدمج في `main`) |
 | `main` | متوقف عند 0.9.0 (دُمج بطلب صاحب المشروع في PR رقم 1). **لا يُدمج فيه شيء إلا بموافقته الصريحة** |
-| آخر نسخة آيفون | 0.24.0 build 26، commit `26c6994`. **النسخة القادمة: 0.25.0 build 27** |
+| آخر نسخة آيفون | 0.25.0 build 27، commit `d65715f`. **النسخة القادمة: 0.26.0 build 28** |
 | الموقع المنشور | https://3egy.github.io/3Eplan/ (يُنشر تلقائيًا من `phase-3/web`) |
 | معرّف التطبيق | `com.essam.3E.plan`، والاسم الظاهر 3Eplan، والهدف والـ scheme `ThreeEPlan`، ونظام iOS 18 فأحدث |
 | اللغات | عربي وإنجليزي فقط. مفاتيح الكود بالإنجليزية |
 | البناء | **لا يوجد Mac ولا Xcode ولا Swift على جهاز التطوير (Windows).** كل بناء واختبار Swift يتم على GitHub Actions |
 | التثبيت على الآيفون | صاحب المشروع يثبّت ملف IPA غير موقّع بـ **Sideloadly** ويجرب بنفسه |
-| ما ينتظرنا الآن | لا يوجد عمل مفتوح. ننتظر نتيجة تجربة صاحب المشروع على الجهاز وطلبه التالي (القسم 4) |
+| ما ينتظرنا الآن | لا يوجد عمل مفتوح. ننتظر نتيجة تجربة صاحب المشروع على الجهاز لملف العرض التفاعلي وطلبه التالي (القسم 4) |
 
 ---
 
@@ -65,17 +65,19 @@
 | 0.21.0 (23) | شبابيك شفافة يُرى من خلالها مع مباني أو زجاج أو لا شيء فوقها وتحتها. سلالم (من المسح أو من خطوط المخطط أو يدويًا). طبقات المسح الحقيقية، وبطاقة لكل عنصر. طبقات المخطط (عرض وحدها، إخفاء، نقل لطبقة أخرى، إعادة تسمية، حذف). نموذج ثلاثي الأبعاد يدور في الصفحة الرئيسية للويب | `Core/Geometry/Stairs*.swift`، `OpeningFill.swift`، `web/site/src/stairs.tsx`، `survey*.tsx` |
 | 0.22.0 (24) | مباني فوق وتحت كل شباك مرسوم في المخطط. سلالم L وU وثلاث قلبات مع إعداداتها (القائمة 12–17 سم، الدرجات، القلبات، الدرج المروحي، البلاطة، الدرابزين، اللون). صور مصغرة للمخططات في الويب | `Core/Geometry/StairFinder.swift`، `StairBody.swift` |
 | 0.23.0 (25) | **الإضاءة الواقعية**: اللمبة لا تضيء إلا لو خط ممدود يوصلها بمفتاح مغذّى. وقت اليوم. مكتبة ملفات IES/LDT. إعدادات كل لمبة. خريطة لوكس وتقرير لكل غرفة. وصور من المحاكي في البناء | `Core/Lighting/*` (`LightSpec`، `LightingCircuits`، `LightBaker`، `Photometry`، `DayLight`، `RayScene`، `LightMesh`)، `ThreeEPlan/Lighting/*`، `web/site/src/lighting.tsx` و`lamps.tsx` و`lightscene.ts` و`ies.tsx` |
-| 0.24.0 (26) | **ربط المفاتيح باللمبات** (آخر طلب): من المفتاح تختار لمبات كل زر (ثلاثة أزرار = ثلاث مجموعات…)، ومن اللمبة تختار المفتاح والزر الذي يشغّلها، أو «تلقائي»، أو «بدون مفتاح». ويُعاد مدّ خطوط اللمبات التلقائية لذلك المفتاح، ولا تُلمس الخطوط المرسومة يدويًا | `Core/Lighting/LampLinks.swift`، `RoutePlanner.relink`، `web/core/.../LightCalls.swift` (`links.*`)، `web/site/src/links.tsx`، `ThreeEPlan/Trades/Shared/LampLinkViews.swift` |
+| 0.24.0 (26) | **ربط المفاتيح باللمبات**: من المفتاح تختار لمبات كل زر (ثلاثة أزرار = ثلاث مجموعات…)، ومن اللمبة تختار المفتاح والزر الذي يشغّلها، أو «تلقائي»، أو «بدون مفتاح». ويُعاد مدّ خطوط اللمبات التلقائية لذلك المفتاح، ولا تُلمس الخطوط المرسومة يدويًا | `Core/Lighting/LampLinks.swift`، `RoutePlanner.relink`، `web/core/.../LightCalls.swift` (`links.*`)، `web/site/src/links.tsx`، `ThreeEPlan/Trades/Shared/LampLinkViews.swift` |
+| 0.25.0 (27) | **ملف العرض التفاعلي** (آخر طلب): في مركز التصدير (ويب وآيفون) صف «ملف عرض المشروع (HTML)». يصدّر ملف HTML واحد يفتح في أي متصفح بلا إنترنت، فيه المخطط 2D بطبقاته والمجسم 3D مضاءً. للعرض فقط: تشغيل وإطفاء المفاتيح (كل زر، والدمر)، إظهار الطبقات وإخفاؤها، وقت اليوم، السطوع، الأسقف، توهج اللمبات، أشعة الضوء، خريطة اللوكس، الوقوف داخل غرفة، حفظ صورة. الإضاءة محسوبة مسبقًا بالنواة لكل مصدر ولكل وقت شمس، والصفحة تجمعها فقط (نفس معادلة `LightBaker.colors`، ومختبرة على Linux). على الآيفون يُفتح الملف داخل التطبيق بعد التصدير ومعه زر مشاركة | `Core/Export/ProjectViewer.swift` (الحزمة E3V1 والصفحة)، `Core/Export/PlanSVG.swift`، `LightBaker.baked`/`bakedSun`، `web/core/.../ViewerCalls.swift` (`viewer.*`)، `web/site/src/viewer/*` (برنامج الصفحة)، `viewerExport.ts`، `stage3d.ts`، `vite.viewer.config.ts`، `ThreeEPlan/Views/ViewerPreview.swift` |
 
-**لم يُجرَّب على جهاز حقيقي بعد:** تقريبًا كل شيء من 0.7 حتى 0.24 (إضافة الغرف، حفظ تقدم المسح، الويدجت، التبريد، المطابقة السريعة والشمال، التثبيت على الحوائط، التمديدات، الإضاءة، ربط اللمبات). المسح والكاميرا لا يمكن التحقق منهما إلا على الآيفون.
+**لم يُجرَّب على جهاز حقيقي بعد:** تقريبًا كل شيء من 0.7 حتى 0.25 (إضافة الغرف، حفظ تقدم المسح، الويدجت، التبريد، المطابقة السريعة والشمال، التثبيت على الحوائط، التمديدات، الإضاءة، ربط اللمبات، تصدير ملف العرض وفتحه على الآيفون). المسح والكاميرا لا يمكن التحقق منهما إلا على الآيفون.
 
 ---
 
 ## 4. ما سنفعله بعد ذلك
 
 ### 4.1 الآن
-- لا يوجد عمل مفتوح ولا فرع معلّق. الخطوة التالية تأتي من صاحب المشروع: ملاحظاته على 0.24.0 وطلبه الجديد.
-- عند أي طلب: اسحب آخر تعديل (`git pull`) واعمل على `phase-3/web`، والنسخة القادمة **0.25.0 build 27**.
+- لا يوجد عمل مفتوح ولا فرع معلّق. الخطوة التالية تأتي من صاحب المشروع: ملاحظاته على 0.25.0 وطلبه الجديد.
+- عند أي طلب: اسحب آخر تعديل (`git pull`) واعمل على `phase-3/web`، والنسخة القادمة **0.26.0 build 28**.
+- ملف العرض: برنامج الصفحة (`web/site/src/viewer/main.tsx`) يُبنى بـ `npm run viewer` إلى `web/site/public/viewer.js`، ويُضمَّن كما هو في كل ملف مصدَّر. أي تعديل في شكل الحزمة E3V1 يجب أن يتغير في `ProjectViewer.swift` و`viewer/light.ts` واختبار Linux معًا. وفي اختبار Linux نسخة Swift من جمع الصفحة (`vwColors`) تتأكد أن النتيجة تطابق النواة.
 
 ### 4.2 خطط مستقبلية ذكرها صاحب المشروع «للعلم» (لا تبدأها إلا بطلب صريح)
 1. **تطبيق أندرويد** مثل الآيفون بكل وظائفه، ويستخدم حساسات العمق في الهواتف التي فيها ذلك. الطريق المتفق عليه: نفس النواة (WebAssembly) ونفس واجهة الويب داخل غلاف أندرويد. `vite.config.ts` يبني بمسارات نسبية لهذا السبب.
@@ -125,7 +127,7 @@
 │  ├─ Export/                   # XLSX، OBJ، USDZ، GLB، PDF، مركز التصدير
 │  ├─ Storage/                  # ProjectStore، AppFolders، SettingsStore
 │  ├─ Widget/ و ThreeEPlanWidget/  # الويدجت (app group: group.com.essam.3E.plan)
-│  ├─ Resources/                # AI_README (شرح ملف المشروع للأدوات الخارجية) و build_whitebox.py
+│  ├─ Resources/                # AI_README (شرح ملف المشروع للأدوات الخارجية) و build_whitebox.py، و viewer.js (مولَّد في البناء، غير محفوظ في Git)
 │  └─ Localizable.xcstrings     # الترجمات القديمة (المفاتيح بالإنجليزية)
 ├─ ThreeEPlanTests/             # اختبارات XCTest (تعمل على المحاكي في البناء)
 ├─ TestsLinux/                  # main.swift (check(...)) و run.sh: يُترجم ملفات Core بالاسم ويشغّل الاختبارات
@@ -137,9 +139,10 @@
 │  └─ site/                     # الموقع: Vite + TypeScript + Preact + signals + three.js
 │     ├─ scripts/strings.mjs    # يحوّل Localizable.xcstrings ورقم الإصدار إلى src/generated
 │     ├─ scripts/smoke.mjs      # يشغّل النواة على مشروع العينة في Node (فحص في البناء)
-│     └─ src/                   # core.ts (استدعاء النواة)، state.ts، store.ts (IndexedDB)، i18n.ts، project.tsx، plan2d.tsx، view3d.tsx، trades.tsx، forms.tsx، wires.ts، lighting.tsx، lamps.tsx، links.tsx، stairs.tsx، drawings.tsx، cad*.tsx، takeoff.tsx، exports.tsx…
+│     ├─ vite.viewer.config.ts  # يبني برنامج ملف العرض src/viewer إلى public/viewer.js (npm run viewer)
+│     └─ src/                   # viewer/ (ملف العرض: main.tsx، light.ts، plan.ts، viewer.css)، stage3d.ts (المشهد 3D المشترك)، core.ts (استدعاء النواة)، state.ts، store.ts (IndexedDB)، i18n.ts، project.tsx، plan2d.tsx، view3d.tsx، trades.tsx، forms.tsx، wires.ts، lighting.tsx، lamps.tsx، links.tsx، stairs.tsx، drawings.tsx، cad*.tsx، takeoff.tsx، exports.tsx…
 ├─ .github/workflows/
-│  ├─ ios.yml                   # «Build and test»: اختبارات Linux + بناء IPA + اختبارات المحاكي + صور الشاشات
+│  ├─ ios.yml                   # «Build and test»: اختبارات Linux + viewer.js بـ Node + بناء IPA + اختبارات المحاكي + صور الشاشات
 │  └─ web.yml                   # «Web site»: بناء النواة WebAssembly + الموقع + النشر على gh-pages
 ├─ Design/                      # أيقونة التطبيق (SVG) و make_icons.py
 └─ docs/                        # ROADMAP_AR.md (الخطة وتفاصيل كل إصدار حتى 0.20) وهذا الملف
@@ -178,7 +181,7 @@
 ### 7.1 على GitHub Actions (الطريقة الأساسية)
 | الـ workflow | متى يعمل | ماذا يفعل | المدة |
 |---|---|---|---|
-| **Build and test** (`ios.yml`) | كل push على `main` أو `phase-*/**`، **ما عدا** لو التغيير في `web/**` فقط. ويعمل على PR إلى main | 1. «Core tests (Linux)»: `bash TestsLinux/run.sh` على `swift:6.0-jammy`. 2. «iOS build»: على `macos-15`: XcodeGen، بناء Release غير موقّع، توقيع ad-hoc للتطبيق والويدجت، artifact باسم **`3Eplan-unsigned-ipa`**، اختبارات XCTest على محاكي، ثم صور الشاشات artifact باسم **`lighting-pictures`** | 25–30 دقيقة |
+| **Build and test** (`ios.yml`) | كل push على `main` أو `phase-*/**`، **ما عدا** لو التغيير في `web/**` فقط. ويعمل على PR إلى main | 1. «Core tests (Linux)»: `bash TestsLinux/run.sh` على `swift:6.0-jammy`. 2. «iOS build»: على `macos-15`: Node 24 يبني `viewer.js` وينسخه إلى `ThreeEPlan/Resources/`، ثم XcodeGen، بناء Release غير موقّع، توقيع ad-hoc للتطبيق والويدجت، artifact باسم **`3Eplan-unsigned-ipa`**، اختبارات XCTest على محاكي، ثم صور الشاشات artifact باسم **`lighting-pictures`** | 25–30 دقيقة |
 | **Web site** (`web.yml`) | push يغيّر `web/**` أو `ThreeEPlan/Core/**` أو `ThreeEPlan/Export/**` أو `ThreeEPlan/Resources/**` أو `Localizable.xcstrings` أو `project.yml` | يبني النواة بـ Swift 6.4.3 وwasm SDK (وتُحفظ في الكاش حسب بصمة المصادر)، ثم `wasm-opt` وgzip إلى `core.bin`، ثم `smoke.mjs`، ثم `npm run build`. **وينشر على فرع `gh-pages` فقط من `main` أو `phase-3/web`** | 2–6 دقائق (أطول لو تغيرت النواة) |
 
 ملاحظات:
