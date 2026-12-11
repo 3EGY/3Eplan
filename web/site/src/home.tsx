@@ -220,6 +220,7 @@ export function Home() {
         left={<IconButton icon="download" label={tr('Open a file', 'فتح ملف')} onClick={(e) => openMenu(e, [
           { label: tr('Open a project file (.3EQTO)', 'فتح ملف مشروع (‎.3EQTO)'), icon: 'package', action: () => void pickProjectFile() },
           { label: tr('Open a drawing (DXF, PDF, picture)', 'فتح مخطط (DXF أو PDF أو صورة)'), icon: 'fileImage', action: () => void pickDrawing() },
+          { label: tr('Lighting library (IES)', 'مكتبة الإضاءة (IES)'), icon: 'library', action: () => void import('./ies').then((m) => m.openLibrary()) },
         ])} />}
         right={<IconButton icon="more" label={L('Workspace.more')} onClick={(e) => openMenu(e, [
           { label: L('Load sample floor plan'), icon: 'layers', action: () => void openSample() },

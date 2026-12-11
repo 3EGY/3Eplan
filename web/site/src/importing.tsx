@@ -10,6 +10,7 @@ import { ask, busy, errorText, message, pickFiles, saveFile } from './ui'
 const types: Record<string, string> = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', heic: 'image/heic', webp: 'image/webp' }
 const typeOf = (path: string) => types[path.split('.').pop()?.toLowerCase() ?? ''] ?? 'application/octet-stream'
 const extension = (name: string) => name.split('.').pop()?.toLowerCase() ?? ''
+const isLight = (name: string) => ['ies', 'ldt', 'idt'].includes(extension(name))
 export const isDrawingFile = (name: string) => ['dxf', 'pdf', 'png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'heic'].includes(extension(name))
 
 export const pickProjectFile = async () => {
@@ -21,7 +22,14 @@ export const pickDrawing = async () => {
   if (f) await openFile(f)
 }
 
+/** Lighting files go to their library, and it opens to show them */
+async function openLights(files: File[]) {
+  const { importLights, openLibrary } = await import('./ies')
+  if ((await importLights(files)).length) openLibrary()
+}
+
 export async function openFile(file: File) {
+  if (isLight(file.name)) return openLights([file])
   if (isDrawingFile(file.name)) {
     const { importDrawing } = await import('./drawings')
     await importDrawing(file)
@@ -105,10 +113,14 @@ export function installDrop(open: (f: File) => Promise<void>) {
   window.addEventListener('dragleave', (e) => { if (has(e) && --depth <= 0) { depth = 0; show(false) } })
   window.addEventListener('drop', (e) => {
     if (!has(e)) return
+    // Already taken by what it was dropped on
+    const taken = e.defaultPrevented
     e.preventDefault()
     depth = 0
     show(false)
-    const f = e.dataTransfer?.files[0]
-    if (f) void open(f)
+    const files = [...(e.dataTransfer?.files ?? [])]
+    if (taken || !files.length) return
+    if (files.length > 1 && files.every((f) => isLight(f.name))) void openLights(files)
+    else void open(files[0])
   })
 }
