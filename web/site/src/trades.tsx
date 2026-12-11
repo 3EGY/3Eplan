@@ -7,6 +7,7 @@ import { deleteItem, itemColor, ItemPalette, ItemRuns, layerTitle, layRuns, open
 import { scanMessage } from './home'
 import { cm, meters, tr, unit } from './i18n'
 import { LightButton } from './lamps'
+import { LinkButton, LinkLine } from './links'
 import type { Item, Route, Status, Vec2, Wall } from './model'
 import { pointInPolygon, segmentDistance, sub, v2 } from './model'
 import { PlanView, zoomPlan } from './plan2d'
@@ -318,6 +319,7 @@ export function ItemCard({ s, item, close, move, copy, wall }: { s: Session; ite
       </div>
       <div class="actions wrap">
         {button(tr('Edit', 'تعديل'), 'sliders', () => openItem(s, item, close))}
+        <LinkButton s={s} item={item} />
         <LightButton s={s} item={item} />
         {button(tr('Move', 'نقل'), 'move', move)}
         {button(tr('Copy', 'نسخ'), 'copy', copy)}
@@ -325,6 +327,7 @@ export function ItemCard({ s, item, close, move, copy, wall }: { s: Session; ite
         {item.wallId && s.plan.walls.some((w) => w.id === item.wallId) && button(tr('Wall', 'الحائط'), 'panel', wall)}
         {button(tr('Delete', 'حذف'), 'trash', () => void deleteItem(s, item.id).then((ok) => { if (ok) close() }), true)}
       </div>
+      <LinkLine s={s} item={item} />
       <ItemRuns session={s} item={item} />
       {item.notes && <p class="note">{item.notes}</p>}
     </div>

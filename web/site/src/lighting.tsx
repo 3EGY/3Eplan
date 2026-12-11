@@ -7,8 +7,10 @@ import { tr } from './i18n'
 import { loadLights, openLibrary } from './ies'
 import { choices, LampPanel, openLamp, Slider, whiteOf } from './lamps'
 import type { Beam, LampLook, SwitchDot } from './lightscene'
+import type { Circuits, SwitchNow } from './links'
+import { buttonName, lampsOn, openLinks } from './links'
 import { LightStage, luxSteps } from './lightscene'
-import type { Item, LightSpec, Vec3 } from './model'
+import type { Item, Vec3 } from './model'
 import { centroid, isLamp, isLightSwitch, pointInPolygon, sub } from './model'
 import { SymbolIcon } from './shapes'
 import type { Session } from './state'
@@ -19,9 +21,6 @@ import { owner, toPlan } from './view3d'
 interface LightState { off: string[]; levels: Record<string, number>; hour: number; daylight: number; needsRuns: boolean }
 interface ViewState { gain: number; ceiling: boolean; halo: boolean; cones: boolean }
 
-interface LampNow { id: string; level: number; problem?: string; title?: string; fix?: string; switches: string[]; gang: number; spec: LightSpec; swatch: string }
-interface SwitchNow { id: string; gangs: string[][]; problem?: string; title?: string; fix?: string; partners: string[] }
-interface Circuits { lamps: LampNow[]; switches: SwitchNow[] }
 interface RoomLight {
   id: string; name: string; area: number; lamps: number; working: number; watts: number; lumens: number; average: number; lowest: number; highest: number
   now: number; wanted: number; wattsPerMetre: number; verdict: 'low' | 'good' | 'high'
@@ -274,7 +273,7 @@ export function Lighting({ s, room, openTrade }: { s: Session; room: string | nu
       gang = Math.min(w.gangs.length - 1, Math.max(0, Math.floor(((p.x * n.y - p.y * n.x) / width + 0.5) * w.gangs.length)))
     }
     if (w.problem && state.needsRuns) void message(item.code, `${w.title}\n${w.fix ?? ''}`)
-    else if (!w.gangs[gang].length) void message(item.code, tr('No lamps on this button yet. Lay the runs to join it to its lamps.', 'لا توجد لمبات على هذا الزر. مدّ الخطوط لتوصيله باللمبات.'))
+    else if (!lampsOn(w, gang).length) return openLinks(s, item.id, gang)
     flip(item.id, gang)
   }
 
@@ -419,9 +418,11 @@ function SwitchesPanel({ s, circuits, state, room, set, flip, all, openLamp, ope
         <div class="head">
           <SymbolIcon type={i.typeId} size={32} color={itemColor(i)} />
           <div class="t"><b>{itemType(i.typeId).title}</b><small><span dir="ltr">{i.code}</span>{w.partners.length > 0 && ` · ${tr('with', 'مع')} ${w.partners.map((p) => item(p)?.code).join('، ')}`}</small></div>
+          <button class="btn small" onClick={() => openLinks(s, w.id)}><Icon name="sliders" size={16} />{tr('Lamps', 'اللمبات')}</button>
         </div>
         {w.problem && state.needsRuns && <p class="lightwarn"><Icon name="warning" size={15} /><span>{w.title}</span></p>}
-        {w.gangs.map((lamps, g) => {
+        {w.gangs.map((_, g) => {
+          const lamps = lampsOn(w, g)
           const key = keyOf(w.id, g)
           const lit = lamps.some((id) => (circuits.lamps.find((l) => l.id === id)?.level ?? 0) > 0)
           const blocked = !!w.problem && state.needsRuns
@@ -429,8 +430,8 @@ function SwitchesPanel({ s, circuits, state, room, set, flip, all, openLamp, ope
           return (
             <div key={g}>
               <label class={cls('gang', (blocked || !lamps.length) && 'faint')}>
-                <span class="rowlabel">{buttons > 1 ? tr(`Button ${g + 1}`, `الزر ${g + 1}`) : tr('Lamps', 'اللمبات')}</span>
-                <span class="lampchips">{lamps.length ? lamps.map(lampChip) : <small class="secondary">{tr('no lamps', 'بدون لمبات')}</small>}</span>
+                <span class="rowlabel">{buttons > 1 ? buttonName(g) : tr('Lamps', 'اللمبات')}</span>
+                <span class="lampchips">{lamps.length ? lamps.map(lampChip) : <button class="lampchip" onClick={() => openLinks(s, w.id, g)}><Icon name="plus" size={14} />{tr('Choose lamps', 'اختر اللمبات')}</button>}</span>
                 <input type="checkbox" class="switch" checked={shownOn} onChange={() => flip(w.id, g)} />
               </label>
               {i.typeId === 'el.swdim' && <Slider label={tr('Dimmer', 'الديمر')} value={Math.round((state.levels[key] ?? 1) * 100)} text={`${Math.round((state.levels[key] ?? 1) * 100)}%`} min={5} max={100} step={5} onChange={(v) => set({ levels: { ...state.levels, [key]: v / 100 } })} />}
@@ -461,7 +462,7 @@ function SwitchesPanel({ s, circuits, state, room, set, flip, all, openLamp, ope
       )}
       {rooms.map((r) => {
         const switches = circuits.switches.filter((w) => inRoom(item(w.id), r.id))
-        const worked = new Set(circuits.switches.flatMap((w) => w.gangs.flat()))
+        const worked = new Set(circuits.switches.flatMap((w) => w.gangs.flatMap((_, g) => lampsOn(w, g))))
         const loose = circuits.lamps.filter((l) => !worked.has(l.id) && inRoom(item(l.id), r.id))
         if (!switches.length && !loose.length) return null
         return (

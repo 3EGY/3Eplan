@@ -58,7 +58,7 @@ export interface Conductor { role: string; color: string; sizeMM2: number; cable
 /** How a lamp lights */
 export interface LightSpec {
   watts: number; lumens: number; kelvin: number; beam: number; field: number; shape: 'down' | 'upDown' | 'round'; cri: number; level: number
-  maintenance: number; tilt: number; turn: number; color?: string; ies?: string; switchId?: string; gang?: number
+  maintenance: number; tilt: number; turn: number; color?: string; ies?: string; switchId?: string; gang?: number; noSwitch?: boolean
 }
 export interface Item {
   id: string; code: string; typeId: string; status: Status; layer: string; position: Vec3; wallId?: string; roomId?: string

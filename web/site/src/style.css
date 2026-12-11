@@ -451,6 +451,31 @@ input[type=range].dayrange::-moz-range-thumb, input[type=range].colored::-moz-ra
 .lampchips { flex: 1; display: flex; flex-wrap: wrap; gap: 5px; }
 .lampchip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: 99px; font-size: 12px; background: var(--fill); color: var(--text2); }
 .lampchip.lit { background: color-mix(in srgb, var(--lamp) 75%, #ffc24d); color: #3a2500; }
+/* Lamps and their switches */
+.warn { color: var(--orange) !important; }
+.linkhead { display: flex; align-items: center; gap: 12px; padding: 0 4px 14px; }
+.linkhead .t { flex: 1; min-width: 0; }
+.linkhead b, .linkhead small { display: block; }
+.linkhead small { color: var(--text2); font-size: 13px; }
+.linkbuttons { margin-bottom: 14px; }
+.linkbuttons .segmented { width: 100%; }
+.gangtab { display: flex; flex-direction: column; align-items: center; line-height: 1.25; padding: 3px 0; }
+.gangtab small { font-size: 12px; opacity: .75; font-weight: 400; }
+.linkrow { text-align: start; }
+.linkrow .code { color: var(--text2); font-size: 13px; }
+.linkrow .check { flex: none; width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--line); display: flex; align-items: center; justify-content: center; color: #fff; }
+.linkrow.on .check { background: var(--tint); border-color: var(--tint); }
+.linkalert { margin-bottom: 16px; }
+.linknote { margin: 0 4px 14px; color: var(--text2); font-size: 14px; }
+.linklines { display: flex; flex-direction: column; gap: 6px; }
+.linkline { display: flex; align-items: center; gap: 10px; padding: 7px 11px; border-radius: 11px; background: var(--card2); text-align: start; width: 100%; }
+.linkline:hover { background: var(--fill); }
+.linkline > .icon { color: var(--tint); flex: none; }
+.linkline .t { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.linkline .t small { color: var(--text2); font-size: 13px; }
+.linkline .t b { font-size: 14px; font-weight: 600; }
+.linkline .chev { color: var(--text2); flex: none; }
+.switchcard .head .btn { flex: none; }
 .lightwarn { display: flex; gap: 6px; align-items: flex-start; font-size: 13px; color: var(--orange); }
 .lightwarn .icon { margin-top: 2px; }
 .lightalert { border-radius: 12px; padding: 11px 13px; display: flex; flex-direction: column; gap: 6px; font-size: 14px; background: color-mix(in srgb, var(--orange) 12%, transparent); }

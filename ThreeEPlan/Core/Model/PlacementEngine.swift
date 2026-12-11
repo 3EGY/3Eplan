@@ -367,6 +367,7 @@ extension PlacementEngine {
                 twin.position = Vec3(p.x, p.y, z)
                 twin.wallId = dst.id
                 twin.roomId = roomId(for: dst)
+                if twin.roomId != member.roomId { twin.light?.choice = .automatic }
                 twin.groupId = newGroup
                 twin.autoAdjusted = false
                 twin.source = "copy"
@@ -394,6 +395,8 @@ extension PlacementEngine {
                 twin.position = Vec3(p.x, p.y, z)
                 twin.wallId = nil
                 twin.roomId = roomId(at: p, plan: plan)
+                // In another room it is worked from there
+                if twin.roomId != member.roomId { twin.light?.choice = .automatic }
                 twin.groupId = newGroup
                 twin.autoAdjusted = false
                 twin.source = "copy"

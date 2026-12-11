@@ -46,6 +46,8 @@ struct LightSpec: Codable, Equatable {
     /// The switch that works it, and which of its buttons (nothing: the one its wires come from)
     var switchId: UUID?
     var gang: Int?
+    /// Taken off every switch by the user
+    var noSwitch: Bool?
 
     init() {}
 
@@ -77,6 +79,7 @@ struct LightSpec: Codable, Equatable {
         ies = try? c.decodeIfPresent(String.self, forKey: .ies)
         switchId = try? c.decodeIfPresent(UUID.self, forKey: .switchId)
         gang = try? c.decodeIfPresent(Int.self, forKey: .gang)
+        noSwitch = try? c.decodeIfPresent(Bool.self, forKey: .noSwitch)
     }
 
     /// Lumens for each watt

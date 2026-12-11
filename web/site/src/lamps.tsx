@@ -5,8 +5,10 @@ import { itemColor } from './forms'
 import { tr } from './i18n'
 import type { Curve } from './ies'
 import { chooseFile, lightFile, loadLights, Polar } from './ies'
+import type { Circuits } from './links'
+import { openLinks } from './links'
 import type { Item, LightSpec } from './model'
-import { isLamp, isLightSwitch } from './model'
+import { isLamp } from './model'
 import { SymbolIcon } from './shapes'
 import type { Session } from './state'
 import { attempt, cls, Icon, IconButton, NumberField, openMenu, openSheet, Row, Section, Segmented, Select, Sheet, toast, Toggle } from './ui'
@@ -48,6 +50,12 @@ export function Slider({ label, value, text, min, max, step = 1, onChange, disab
 
 function Amount({ label, unit, value, onChange, digits = 0, max = 100000 }: { label: string; unit: string; value: number; onChange: (v: number) => void; digits?: number; max?: number }) {
   return <div class="row"><span class="rowlabel">{label}</span><NumberField label={label} value={value} digits={digits} min={0} max={max} onChange={onChange} /><span class="unit">{unit}</span></div>
+}
+
+/** The light of one lamp with the switch that works another */
+const linked = (spec: LightSpec, from?: LightSpec): LightSpec => {
+  const { switchId: _, gang: __, noSwitch: ___, ...rest } = spec
+  return { ...rest, switchId: from?.switchId, gang: from?.gang, noSwitch: from?.noSwitch }
 }
 
 /** Sets the light of some lamps; a series of quick changes is one undo step */
@@ -95,7 +103,7 @@ export function LampPanel({ s, id, close }: { s: Session; id: string; close?: ()
     setDraft(next)
     clearTimeout(timer.current)
     timer.current = window.setTimeout(() => {
-      attempt(() => setLight(s, [id], () => next))
+      attempt(() => setLight(s, [id], (_spec, i) => linked(next, i.light)))
       setDraft(null)
     }, 140)
   }
@@ -106,27 +114,20 @@ export function LampPanel({ s, id, close }: { s: Session; id: string; close?: ()
   const same = s.design.items.filter((i) => i.id !== id && i.typeId === item.typeId)
   const nearby = same.filter((i) => i.roomId === item.roomId)
   const copyTo = (list: Item[]) => {
-    const { switchId: _, gang: __, ...rest } = spec
-    setLight(s, list.map((i) => i.id), (_spec, i) => ({ ...rest, switchId: i.light?.switchId, gang: i.light?.gang }))
+    setLight(s, list.map((i) => i.id), (_spec, i) => linked(spec, i.light))
     toast(tr(`Applied to ${list.length} lamps`, `تم التطبيق على ${list.length} لمبة`))
   }
   const more = (e: MouseEvent) => openMenu(e, [
     { label: tr(`Apply to the same lamps in the room (${nearby.length})`, `تطبيق على نفس النوع في الغرفة (${nearby.length})`), icon: 'duplicate', disabled: !nearby.length, action: () => copyTo(nearby) },
     { label: tr(`Apply to the same lamps in the project (${same.length})`, `تطبيق على نفس النوع في المشروع (${same.length})`), icon: 'layers', disabled: !same.length, action: () => copyTo(same) },
-    { label: tr('Back to the usual settings', 'الرجوع للإعدادات المعتادة'), icon: 'undo', disabled: !item.light, action: () => { setDraft(null); setLight(s, [id], () => undefined) } },
+    { label: tr('Back to the usual settings', 'الرجوع للإعدادات المعتادة'), icon: 'undo', disabled: !item.light, action: () => { setDraft(null); attempt(() => s.call('links.reset', { id })) } },
   ])
   const list = choices()
   const file = spec.ies ? lightFile(spec.ies) : undefined
-  const switches = s.design.items.filter((i) => isLightSwitch(i.typeId))
-  const chosen = spec.switchId ? switches.find((i) => i.id === spec.switchId) : undefined
-  const gangs = chosen?.typeId === 'el.sw2' ? 2 : chosen?.typeId === 'el.sw3' ? 3 : 1
+  const now = attempt(() => call<Circuits>('lighting.circuits', {}))?.lamps.find((l) => l.id === id)
   const bulb = list.bulbs.find((b) => b.value === spec.watts && b.second === spec.lumens)
   const beam = list.beams.find((b) => b.value === spec.beam && b.second === spec.field)
   const kelvins = `linear-gradient(to right, ${[1800, 2700, 3500, 4500, 5500, 6500, 8000].map(whiteOf).join(',')})`
-  const switchOptions: [string, string][] = [['', tr('Automatic', 'تلقائي')]]
-  for (const w of switches) switchOptions.push([w.id, `${w.code} · ${s.plan.rooms.find((r) => r.id === w.roomId)?.name ?? itemType(w.typeId).title}`])
-  const gangOptions: [string, string][] = [['', tr('Automatic', 'تلقائي')]]
-  for (let g = 0; g < gangs; g++) gangOptions.push([String(g), tr(`Button ${g + 1}`, `الزر ${g + 1}`)])
   const bulbOptions: [string, string][] = [['', tr('Custom', 'مخصّص')], ...list.bulbs.map((b): [string, string] => [b.id, b.title])]
   return (
     <>
@@ -136,6 +137,10 @@ export function LampPanel({ s, id, close }: { s: Session; id: string; close?: ()
         <IconButton icon="duplicate" label={tr('Apply to other lamps', 'تطبيق على لمبات أخرى')} onClick={more} />
         {close && <IconButton icon="close" label={tr('Close', 'إغلاق')} onClick={close} />}
       </div>
+
+      <Section title={tr('Switch', 'المفتاح')}>
+        <Row icon="toggle" label={<>{tr('Works from', 'تعمل من')}<small class={now?.problem ? 'warn' : ''}>{now?.problem ? now.title : now?.from}</small></>} detail={tr('Change', 'تغيير')} chevron onClick={() => openLinks(s, id)} />
+      </Section>
 
       <Section title={tr('Power and light', 'القدرة وشدة الإضاءة')}>
         <Select label={tr('Ready-made lamp', 'لمبة جاهزة')} value={bulb?.id ?? ''} options={bulbOptions}
@@ -189,11 +194,6 @@ export function LampPanel({ s, id, close }: { s: Session; id: string; close?: ()
       <Section title={tr('Direction', 'اتجاه الضوء')}>
         <Slider label={tr('Tilt', 'الميل')} value={spec.tilt} text={`${Math.round(spec.tilt)}°`} min={0} max={90} step={5} onChange={(tilt) => set({ tilt })} />
         <Slider label={tr('Turn', 'الدوران')} value={spec.turn} text={`${Math.round(spec.turn)}°`} min={0} max={355} step={5} disabled={!spec.tilt} onChange={(turn) => set({ turn })} />
-      </Section>
-
-      <Section title={tr('Switch', 'المفتاح')} footer={chosen ? tr('Lay the runs again so that the wires follow.', 'أعد مدّ الخطوط لتصل الأسلاك إلى المفتاح المختار.') : tr('Automatic: the switch its wires come from.', 'تلقائي: المفتاح الذي يصل منه السلك.')}>
-        <Select label={tr('Worked by', 'تعمل من')} value={chosen?.id ?? ''} options={switchOptions} onChange={(v) => set({ switchId: v || undefined, gang: undefined })} />
-        {gangs > 1 && <Select label={tr('Button', 'الزر')} value={spec.gang === undefined ? '' : String(spec.gang)} options={gangOptions} onChange={(v) => set({ gang: v === '' ? undefined : Number(v) })} />}
       </Section>
 
       <Section title={tr('More', 'إعدادات أخرى')}>

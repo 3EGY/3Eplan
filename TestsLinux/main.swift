@@ -1466,6 +1466,75 @@ if let i = liDouble.items.firstIndex(where: { $0.id == rtSwitch.id }) { liDouble
 let liDoubleC = LightingCircuits.build(RoutePlanner.run(rtPlan, design: liDouble, trade: .electrical, settings: rtWiring).design)
 check(liDoubleC.lightSwitch(rtSwitch.id)?.gangs.map(\.count) == [1, 1], "a double switch has a lamp on each button")
 
+// Lamps given to the buttons of a switch
+var lkPlain = rtDesign
+if let i = lkPlain.items.firstIndex(where: { $0.id == rtSwitch.id }) { lkPlain.items[i].typeId = "el.sw3" }
+func lkPut(_ type: String, _ at: Vec3, _ wall: String?) -> PlanItem {
+    var item = PlanItem(code: lkPlain.newCode(for: .electrical), typeId: type, position: at)
+    item.roomId = "R1"
+    item.wallId = wall
+    lkPlain.put(item)
+    return item
+}
+let lkLampC = lkPut("el.lspot", Vec3(2, 2.4, 2.7), nil)
+let lkOther = lkPut("el.sw1", Vec3(0, 2.2, 1.2), "W4")
+let lkLaid = RoutePlanner.run(rtPlan, design: lkPlain, trade: .electrical, settings: rtWiring).design
+func lkGive(_ d: TradeDesign, _ lamp: UUID, _ choice: LampChoice) -> TradeDesign {
+    LampLinks.apply([LampLinks.Change(lamps: [lamp], choice: choice)], to: d, plan: rtPlan, wiring: rtWiring)
+}
+func lkJoined(_ d: TradeDesign, _ a: UUID, _ b: UUID) -> Bool { d.routes.contains { Set([$0.startId, $0.endId]) == Set([a, b]) } }
+var lkD = lkLaid
+for (lamp, g) in [(rtLampA.id, 0), (rtLampB.id, 1), (lkLampC.id, 2)] { lkD = lkGive(lkD, lamp, .button(rtSwitch.id, g)) }
+let lkC = LightingCircuits.build(lkD)
+check(lkC.lightSwitch(rtSwitch.id)?.gangs == [[rtLampA.id], [rtLampB.id], [lkLampC.id]] && lkC.lamps.allSatisfy { $0.problem == nil }
+      && lkC.lightSwitch(lkOther.id)?.allLamps == [], "three buttons, a lamp on each: \(lkC.lamps)")
+check([rtLampA.id, rtLampB.id, lkLampC.id].allSatisfy { lkJoined(lkD, rtSwitch.id, $0) } && !lkD.routes.contains { $0.kind == .lightingChain }, "each button has its own wire")
+check(lkLaid.routes.filter { $0.layer != .lighting }.allSatisfy { lkD.routes.contains($0) } && Set(lkD.routes.map(\.code)).count == lkD.routes.count,
+      "the other runs stay as they were")
+var lkState = LightingState()
+lkState.off = [LightingCircuits.key(rtSwitch.id, 1)]
+let lkLevels = lkC.levels(lkState, design: lkD)
+check(lkLevels[rtLampA.id] == 1 && lkLevels[rtLampB.id] == 0 && lkLevels[lkLampC.id] == 1, "a button works its own lamp only")
+// To another switch, to the same button, to none and back
+let lkMoved = lkGive(lkD, rtLampB.id, .button(lkOther.id, 0)), lkMovedC = LightingCircuits.build(lkMoved)
+check(lkMovedC.lamp(rtLampB.id)?.switches == [lkOther.id] && lkMovedC.lamp(rtLampB.id)?.problem == nil && !lkJoined(lkMoved, rtSwitch.id, rtLampB.id)
+      && lkJoined(lkMoved, lkOther.id, rtLampB.id) && lkMovedC.lightSwitch(rtSwitch.id)?.gangs == [[rtLampA.id], [], [lkLampC.id]], "a lamp moves to another switch with its wire")
+let lkSame = lkGive(lkD, rtLampB.id, .button(rtSwitch.id, 0)), lkSameC = LightingCircuits.build(lkSame)
+check(Set(lkSameC.lightSwitch(rtSwitch.id)?.gangs.first ?? []) == Set([rtLampA.id, rtLampB.id]) && lkJoined(lkSame, rtLampA.id, rtLampB.id), "two lamps on one button follow one another")
+let lkOff = LampLinks.toggle(rtLampB.id, on: rtSwitch.id, 1, in: lkD, plan: rtPlan, wiring: rtWiring), lkOffC = LightingCircuits.build(lkOff)
+check(lkOffC.lamp(rtLampB.id)?.problem == .unlinked && !lkOff.routes.contains { [$0.startId, $0.endId].contains(rtLampB.id) }
+      && RoutePlanner.run(rtPlan, design: lkOff, trade: .electrical, settings: rtWiring).design.routes.allSatisfy { ![$0.startId, $0.endId].contains(rtLampB.id) },
+      "a lamp taken off its switch has no wire")
+check(lkGive(lkOff, rtLampB.id, .button(rtSwitch.id, 1)).item(rtLampB.id)?.light?.choice == .button(rtSwitch.id, 1)
+      && lkGive(lkD, lkLampC.id, .button(lkOther.id, 0)).item(lkLampC.id)?.light?.gang == nil, "a button is kept only where there are several")
+check(lkGive(lkMoved, rtLampB.id, .automatic).item(rtLampB.id)?.light == nil, "automatic again")
+// Laid again by the app, they stay as chosen
+let lkAgain = LightingCircuits.build(RoutePlanner.run(rtPlan, design: lkD, trade: .electrical, settings: rtWiring).design)
+check(lkAgain.lightSwitch(rtSwitch.id)?.gangs == [[rtLampA.id], [rtLampB.id], [lkLampC.id]], "laying the runs again keeps the buttons")
+// Before any run is laid
+let lkBare = lkGive(lkPlain, rtLampB.id, .button(rtSwitch.id, 2)), lkBareC = LightingCircuits.build(lkBare)
+check(lkBare.routes.isEmpty && lkBareC.lamp(rtLampB.id)?.problem == .otherSwitch && lkBareC.lightSwitch(rtSwitch.id)?.lamps(2) == [rtLampB.id]
+      && lkBareC.lightSwitch(rtSwitch.id)?.gangs[2] == [], "a lamp waits for its runs")
+// Changing one lamp leaves the others on their buttons
+let lkAuto = LightingCircuits.build(lkLaid)
+if let s = lkAuto.lightSwitch(rtSwitch.id), let one = s.allLamps.first {
+    let after = LightingCircuits.build(lkGive(lkLaid, one, .button(lkOther.id, 0)))
+    check(s.gangs.indices.allSatisfy { g in after.lightSwitch(rtSwitch.id)?.gangs[g] == s.gangs[g].filter { $0 != one } }, "the other lamps stay on their buttons")
+}
+// Shared out: a kind to each button, then the same number to each
+let lkSpread = LightingCircuits.build(LampLinks.spread(rtSwitch.id, in: lkGive(lkGive(lkD, rtLampA.id, .noSwitch), lkLampC.id, .button(rtSwitch.id, 1)), plan: rtPlan, wiring: rtWiring))
+check(lkSpread.lightSwitch(rtSwitch.id)?.gangs.map(\.count) == [1, 1, 1] && lkSpread.lamps.allSatisfy { $0.problem == nil }, "lamps shared out over the buttons")
+var lkDouble = rtSwitch
+lkDouble.typeId = "el.sw2"
+let lkFour = (0..<4).map { PlanItem(code: "S-\($0)", typeId: "el.lspot", position: Vec3(1, Double($0), 2.7)) }
+check(LampLinks.shares(lkFour, of: lkDouble).map(\.count) == [2, 2] && LampLinks.shares(lkFour + [rtLampA], of: lkDouble).map(\.count).sorted() == [1, 4], "a kind of lamp to each button")
+// A copy in the same room keeps its switch, and a lamp keeps it when its light is set back to the usual
+var lkReset = lkD.item(rtLampA.id)!
+lkReset.light?.watts = 99
+lkReset.resetLight()
+check(lkReset.light?.choice == .button(rtSwitch.id, 0) && lkReset.lightSpec.watts == 18, "the usual light again, on the same button")
+check(LampLinks.caption(rtLampB.id, lkC, lkD) == rtSwitch.code + " · " + LampLinks.buttonName(1), "where a lamp is worked from")
+
 // Time of day
 check(DayLight.at(hour: 12).share > 0.9 && DayLight.at(hour: 23).share == 0 && DayLight.at(hour: 12, amount: 0).share == 0 && DayLight.at(hour: 23).sun == nil, "day and night")
 check(DayLight.at(hour: 9, north: Vec2(0, 1)).sun!.x > 0 && DayLight.at(hour: 15, north: Vec2(0, 1)).sun!.x < 0 && DayLight.at(hour: 12).sun!.y < 0, "the sun goes from east to west, by the south")

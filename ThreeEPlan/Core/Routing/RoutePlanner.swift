@@ -60,6 +60,15 @@ enum RoutePlanner {
         return Outcome(design: d, made: made, kept: kept, boxes: boxes)
     }
 
+    /// After lamps were given to other switches: the lamp runs laid for those switches follow at once. Runs drawn by hand
+    /// stay, and a design whose runs were never laid is left as it is.
+    static func relink(_ plan: FloorPlanData, design: TradeDesign, switches: Set<UUID>, lamps: Set<UUID>, settings: WiringSettings) -> TradeDesign {
+        guard design.routes.contains(where: { $0.isAuto && $0.layer == .lighting }) else { return design }
+        var layout = Layout(plan: plan, design: design, settings: settings)
+        layout.relink(switches, lamps)
+        return layout.design
+    }
+
     /// Removes the auto runs of a trade (and the room boxes added for them)
     static func clear(_ design: TradeDesign, trade: Trade) -> TradeDesign {
         var d = design
@@ -119,12 +128,6 @@ private struct Layout {
         for room in plan.rooms {
             let inRoom = items.filter { roomId(of: $0) == room.id }
             let switches = inRoom.filter { RoutePlanner.lightingSwitches.contains($0.typeId) }
-            // Lamps of the room, and those anywhere that one of its switches was chosen for
-            let lamps = items.filter { i in
-                guard RoutePlanner.lights.contains(i.typeId) else { return false }
-                if let sw = chosenSwitch(for: i, in: items) { return roomId(of: sw) == room.id }
-                return roomId(of: i) == room.id
-            }
             let sockets = inRoom.filter { RoutePlanner.generalSockets.contains($0.typeId) }
             // Appliance switch to its unit, nearest first
             var targetsLeft = inRoom.filter { t in RoutePlanner.applianceTargets.values.contains { $0.contains(t.typeId) } }
@@ -137,26 +140,7 @@ private struct Layout {
                 feeds.append((sw, .applianceFeed))
             }
             // Lights go with the nearest switch, then on from light to light
-            if !switches.isEmpty {
-                var groups: [UUID: [PlanItem]] = [:]
-                let twoWay = switches.filter { $0.typeId == "el.sw2way" }
-                for lamp in lamps {
-                    guard var sw = chosenSwitch(for: lamp, in: switches) ?? switches.min(by: { distance(lamp, $0) < distance(lamp, $1) }) else { continue }
-                    // Two-way switches work the same lamps: the wires go to the first of them
-                    if sw.typeId == "el.sw2way", let first = twoWay.first { sw = first }
-                    groups[sw.id, default: []].append(lamp)
-                }
-                if let first = twoWay.first, groups[first.id] != nil {
-                    for other in twoWay.dropFirst() { layTravellers(from: other, to: first) }
-                }
-                for sw in switches {
-                    var last = sw
-                    for lamp in nearestOrder(from: sw, groups[sw.id] ?? []) {
-                        lay(last.id == sw.id ? .lighting : .lightingChain, layer: .lighting, from: last, to: lamp)
-                        last = lamp
-                    }
-                }
-            }
+            for run in lampRuns(room, items) { lay(run) }
             // The room box feeds the switches and the sockets
             guard !switches.isEmpty || !sockets.isEmpty else { continue }
             var box = inRoom.first { $0.typeId == "el.jb" }
@@ -190,6 +174,86 @@ private struct Layout {
             for (outlet, router) in outlets { lay(.data, layer: .data, from: outlet, to: router, hub: router) }
         }
         return boxes
+    }
+
+    /// A run from a switch to a lamp, on to the next lamp, or between two switches of the same lamps
+    struct LampRun {
+        var from: PlanItem
+        var to: PlanItem
+        /// The switch it works for
+        var switchId: UUID
+        var kind = CircuitKind.lighting
+        var isTraveller = false
+        var ends: Set<UUID> { [from.id, to.id] }
+    }
+
+    /// The runs of the lamps worked by a room's switches: lamps go with the switch chosen for them, else the nearest one
+    func lampRuns(_ room: FloorPlanData.Room, _ items: [PlanItem]) -> [LampRun] {
+        let switches = items.filter { roomId(of: $0) == room.id && RoutePlanner.lightingSwitches.contains($0.typeId) }
+        guard !switches.isEmpty else { return [] }
+        // Lamps of the room, and those anywhere that one of its switches was chosen for
+        let lamps = items.filter { i in
+            guard RoutePlanner.lights.contains(i.typeId), i.light?.noSwitch != true else { return false }
+            if let sw = chosenSwitch(for: i, in: items) { return roomId(of: sw) == room.id }
+            return roomId(of: i) == room.id
+        }
+        var out: [LampRun] = []
+        var groups: [UUID: [PlanItem]] = [:]
+        let twoWay = switches.filter { $0.typeId == "el.sw2way" }
+        for lamp in lamps {
+            guard var sw = chosenSwitch(for: lamp, in: switches) ?? switches.min(by: { distance(lamp, $0) < distance(lamp, $1) }) else { continue }
+            // Two-way switches work the same lamps: the wires go to the first of them
+            if sw.typeId == "el.sw2way", let first = twoWay.first { sw = first }
+            groups[sw.id, default: []].append(lamp)
+        }
+        if let first = twoWay.first, groups[first.id] != nil {
+            for other in twoWay.dropFirst() { out.append(LampRun(from: other, to: first, switchId: first.id, isTraveller: true)) }
+        }
+        for sw in switches {
+            // Each button has its own wire; lamps given to no button in particular follow one another
+            var chains: [[PlanItem]] = Array(repeating: [], count: sw.gangCount + 1)
+            for lamp in groups[sw.id] ?? [] {
+                let button = sw.gangCount > 1 ? lamp.light?.gang : nil
+                chains[button.map { min(max($0, 0), sw.gangCount - 1) } ?? sw.gangCount].append(lamp)
+            }
+            for chain in chains {
+                var last = sw
+                for lamp in nearestOrder(from: sw, chain) {
+                    out.append(LampRun(from: last, to: lamp, switchId: sw.id, kind: last.id == sw.id ? .lighting : .lightingChain))
+                    last = lamp
+                }
+            }
+        }
+        return out
+    }
+
+    mutating func lay(_ run: LampRun) {
+        if run.isTraveller { layTravellers(from: run.from, to: run.to) } else { lay(run.kind, layer: .lighting, from: run.from, to: run.to) }
+    }
+
+    /// Lays the lamp runs of some switches again, after lamps moved from one to another
+    mutating func relink(_ switches: Set<UUID>, _ lamps: Set<UUID>) {
+        let items = design.items(for: .electrical)
+        var runs: [LampRun] = []
+        for room in plan.rooms { runs += lampRuns(room, items) }
+        let involved = switches.union(runs.filter { lamps.contains($0.to.id) }.map(\.switchId))
+        runs.removeAll { !involved.contains($0.switchId) }
+        var ends = involved.union(lamps)
+        for run in runs { ends.formUnion(run.ends) }
+        let wanted = Set(runs.map(\.ends))
+        design.routes.removeAll { r in
+            r.isAuto && r.layer == .lighting && (r.kind == .lighting || r.kind == .lightingChain)
+                && ends.contains(r.startId) && ends.contains(r.endId) && !wanted.contains([r.startId, r.endId])
+        }
+        design.nextRoute = RoutePlanner.nextNumber(after: design.routes)
+        for run in runs { lay(run) }
+        // A switch that nothing feeds yet is fed from its room's box
+        let circuits = LightingCircuits.build(design)
+        for id in involved.sorted(by: { $0.uuidString < $1.uuidString }) where circuits.lightSwitch(id)?.problem == .switchNotFed {
+            guard let sw = design.item(id), let room = roomId(of: sw),
+                  let box = items.first(where: { $0.typeId == "el.jb" && roomId(of: $0) == room }) else { continue }
+            lay(.switchFeed, layer: .lighting, from: box, to: sw, hub: box)
+        }
     }
 
     /// The light switch chosen for a lamp in its settings

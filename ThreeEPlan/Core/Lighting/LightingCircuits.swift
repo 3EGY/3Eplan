@@ -7,6 +7,8 @@ struct LightingCircuits: Equatable {
     enum Problem: String, Codable, CaseIterable {
         /// No run joins it to a switch
         case noSwitch
+        /// The user took it off every switch
+        case unlinked
         /// Its runs do not reach the switch chosen for it
         case otherSwitch
         /// Nothing feeds its switch
@@ -21,6 +23,7 @@ struct LightingCircuits: Equatable {
         var title: String {
             switch self {
             case .noSwitch: return tr("No run joins it to a switch", "لا يوجد خط ممدود بينها وبين مفتاح")
+            case .unlinked: return tr("No switch is chosen for it", "لم يُختر لها مفتاح يشغّلها")
             case .otherSwitch: return tr("Its runs don’t reach the switch chosen for it", "الخط لا يصل إلى المفتاح المختار لها")
             case .switchNotFed: return tr("Its switch is not fed from the room box", "المفتاح غير مغذّى من بواط الغرفة")
             case .boxNotWired: return tr("The room box is not joined to the panel", "بواط الغرفة غير موصل بالطبلون")
@@ -32,6 +35,7 @@ struct LightingCircuits: Equatable {
         var fix: String {
             switch self {
             case .noSwitch: return tr("Place a light switch in the room, then lay the runs", "ضع مفتاح إضاءة في الغرفة ثم مدّ الخطوط")
+            case .unlinked: return tr("Choose the switch that works it", "اختر المفتاح الذي يشغّلها")
             case .otherSwitch: return tr("Lay the runs again so they follow the chosen switch", "أعد مدّ الخطوط ليصل الخط إلى المفتاح المختار")
             case .switchNotFed, .boxNotWired: return tr("Lay the runs, or draw the missing one by hand", "مدّ الخطوط تلقائيًا أو ارسم الخط الناقص يدويًا")
             case .noPanel: return tr("Place a distribution board, then lay the runs", "ضع لوحة توزيع ثم مدّ الخطوط")
@@ -56,6 +60,15 @@ struct LightingCircuits: Equatable {
         var problem: Problem?
         /// Works its lamps together with others (two-way)
         var partners: [UUID] = []
+        /// Lamps given to each button by the user whose runs do not reach it yet
+        var waiting: [[UUID]] = []
+
+        /// The lamps of a button, their runs laid or not
+        func lamps(_ gang: Int) -> [UUID] {
+            (gangs.indices.contains(gang) ? gangs[gang] : []) + (waiting.indices.contains(gang) ? waiting[gang] : [])
+        }
+
+        var allLamps: [UUID] { gangs.indices.flatMap { lamps($0) } }
     }
 
     var lamps: [Lamp] = []
@@ -105,6 +118,10 @@ struct LightingCircuits: Equatable {
         var out = LightingCircuits()
         var lampsOf: [UUID: [(id: UUID, branch: Int)]] = [:]
         for lamp in lampItems {
+            if lamp.light?.noSwitch == true {
+                out.lamps.append(Lamp(id: lamp.id, switches: [], gang: 0, problem: .unlinked))
+                continue
+            }
             var found = switchItems.filter { s in reach[s.id]?.contains { $0.id == lamp.id } ?? false }.map(\.id)
             var problem: Problem?
             if let wanted = lamp.light?.switchId, items[wanted]?.isLightSwitch == true {
@@ -121,7 +138,8 @@ struct LightingCircuits: Equatable {
                 let problems = group.map { feed[$0] ?? nil }
                 if !problems.contains(where: { $0 == nil }) { problem = problems.first ?? nil }
             }
-            out.lamps.append(Lamp(id: lamp.id, switches: group, gang: 0, problem: problem))
+            let button = problem == .otherSwitch ? min(max(lamp.light?.gang ?? 0, 0), (items[main]?.gangCount ?? 1) - 1) : 0
+            out.lamps.append(Lamp(id: lamp.id, switches: group, gang: button, problem: problem))
             if problem != .otherSwitch {
                 let branch = reach[main]?.first { $0.id == lamp.id }?.branch ?? 0
                 for s in group { lampsOf[s, default: []].append((lamp.id, branch)) }
@@ -142,7 +160,10 @@ struct LightingCircuits: Equatable {
             let partners = (groups[sw.id] ?? []).filter { $0 != sw.id }
             var problem = feed[sw.id] ?? nil
             if problem != nil, partners.contains(where: { (feed[$0] ?? nil) == nil }) { problem = nil }
-            out.switches.append(Switch(id: sw.id, gangs: gangs, problem: problem, partners: partners))
+            let waiting = gangs.indices.map { g in
+                out.lamps.filter { $0.problem == .otherSwitch && $0.gang == g && $0.switches.contains(sw.id) }.map(\.id)
+            }
+            out.switches.append(Switch(id: sw.id, gangs: gangs, problem: problem, partners: partners, waiting: waiting))
         }
         return out
     }

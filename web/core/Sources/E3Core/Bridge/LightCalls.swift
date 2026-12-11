@@ -63,6 +63,7 @@ extension Bridge {
     static func registerLighting(_ t: inout [String: Handler]) {
         registerLightLibrary(&t)
         registerLamps(&t)
+        registerLinks(&t)
         registerLightScene(&t)
     }
 
@@ -144,6 +145,8 @@ extension Bridge {
         var gang: Int
         var spec: LightSpec
         var swatch: String
+        /// Where it is worked from, in words
+        var from: String
     }
 
     private struct SwitchOut: Encodable {
@@ -153,6 +156,45 @@ extension Bridge {
         var title: String?
         var fix: String?
         var partners: [UUID]
+        /// Lamps given to each button that its runs do not reach yet
+        var waiting: [[UUID]]
+    }
+
+    /// Lamps to give to a button, or to take off every switch ("none"), or to leave to the runs ("auto")
+    private struct LinkIn: Decodable {
+        var lamps: [UUID]
+        var to: String
+        var gang: Int?
+
+        var change: LampLinks.Change {
+            let choice: LampChoice
+            if to == "none" { choice = .noSwitch } else if let id = UUID(uuidString: to) { choice = .button(id, gang) } else { choice = .automatic }
+            return LampLinks.Change(lamps: lamps, choice: choice)
+        }
+    }
+
+    private struct LinksIn: Decodable { var changes: [LinkIn] }
+
+    private static func registerLinks(_ t: inout [String: Handler]) {
+        t["links.set"] = { data in
+            let changes = try decode(LinksIn.self, data).changes.map(\.change)
+            Session.design = LampLinks.apply(changes, to: Session.design, plan: Session.plan, wiring: Session.settings.wiring)
+            return try designChanged(Nothing())
+        }
+        t["links.spread"] = { data in
+            Session.design = LampLinks.spread(try decode(ItemIn.self, data).id, in: Session.design, plan: Session.plan, wiring: Session.settings.wiring)
+            return try designChanged(Nothing())
+        }
+        t["links.automatic"] = { data in
+            Session.design = LampLinks.automatic(try decode(ItemIn.self, data).id, in: Session.design, plan: Session.plan, wiring: Session.settings.wiring)
+            return try designChanged(Nothing())
+        }
+        t["links.reset"] = { data in
+            var item = try Session.item(decode(ItemIn.self, data).id)
+            item.resetLight()
+            Session.design.put(item)
+            return try designChanged(Nothing())
+        }
     }
 
     private struct CircuitsOut: Encodable {
@@ -213,10 +255,11 @@ extension Bridge {
             let lamps = circuits.lamps.map { lamp -> LampOut in
                 let spec = Session.design.item(lamp.id)?.lightSpec ?? LightSpec()
                 return LampOut(id: lamp.id, level: state.level(of: lamp, in: Session.design), problem: lamp.problem?.rawValue, title: lamp.problem?.title,
-                               fix: lamp.problem?.fix, switches: lamp.switches, gang: lamp.gang, spec: spec, swatch: spec.swatch)
+                               fix: lamp.problem?.fix, switches: lamp.switches, gang: lamp.gang, spec: spec, swatch: spec.swatch,
+                               from: LampLinks.caption(lamp.id, circuits, Session.design))
             }
             let switches = circuits.switches.map { s in
-                SwitchOut(id: s.id, gangs: s.gangs, problem: s.problem?.rawValue, title: s.problem?.title, fix: s.problem?.fix, partners: s.partners)
+                SwitchOut(id: s.id, gangs: s.gangs, problem: s.problem?.rawValue, title: s.problem?.title, fix: s.problem?.fix, partners: s.partners, waiting: s.waiting)
             }
             return try json(CircuitsOut(lamps: lamps, switches: switches))
         }

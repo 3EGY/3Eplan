@@ -4,7 +4,7 @@ import { call, catalog, groupsOf, itemsIn, itemType, layerTrade, tradeInfo } fro
 import { area, cm, meters, parseNumber, tr, unit } from './i18n'
 import { kindIcon } from './icons'
 import type { Finish, Item, Named, Room, Route, Status, Vec2, Wall } from './model'
-import { isLamp } from './model'
+import { isLamp, isLightSwitch } from './model'
 import { alongFromLeft } from './plan2d'
 import { ConductorDots, ConductorEditor, inkOf, isCable } from './settings'
 import { SymbolIcon } from './shapes'
@@ -197,6 +197,7 @@ function ItemForm({ session: s, initial, close, onDelete }: { session: Session; 
         <div class="pad"><StatusPicker value={item.status} onChange={(status) => setItem({ ...item, status })} /></div>
         <TextRow ltr label={tr('Code', 'الكود')} value={item.code} onChange={(code) => setItem({ ...item, code })} />
         {room && <Row label={tr('Room', 'الغرفة')} detail={room.name} />}
+        {(isLamp(item.typeId) || isLightSwitch(item.typeId)) && s.design.items.some((i) => i.id === item.id) && <Row icon={isLamp(item.typeId) ? 'toggle' : 'light'} label={isLamp(item.typeId) ? tr('The switch that works it', 'المفتاح الذي يشغّلها') : tr('The lamps it works', 'اللمبات التي يشغّلها')} chevron onClick={() => { close(); void import('./links').then((m) => m.openLinks(s, item.id)) }} />}
         {isLamp(item.typeId) && s.design.items.some((i) => i.id === item.id) && <Row icon="light" label={tr('Light settings', 'إعدادات الإضاءة')} chevron onClick={() => { close(); void import('./lamps').then((m) => m.openLamp(s, item.id)) }} />}
       </Section>
       <Section title={tr('Position', 'الموقع')}>
