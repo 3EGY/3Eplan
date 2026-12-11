@@ -270,6 +270,7 @@ extension Bridge {
             let colors = b.colors(state, design: Session.design)
             return .bytes(colors.withUnsafeBytes { Data($0) })
         }
+        t["lighting.beams"] = { _ in try json(lightBaker().beams) }
         t["lighting.day"] = { data in
             let d = day(try decode(StateIn.self, data).now)
             return try json(DayOut(share: d.share, background: d.background.hex, sun: d.sun))

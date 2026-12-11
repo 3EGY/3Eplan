@@ -695,6 +695,23 @@ final class LightBaker {
         return out
     }
 
+    /// Where a lamp's light leaves it and which way it points
+    struct Beam: Codable, Equatable, Identifiable {
+        var id: UUID
+        var at: Vec3
+        var axis: Vec3
+    }
+
+    var beams: [Beam] {
+        sources.compactMap { s in
+            guard let id = s.lamp, !s.points.isEmpty else { return nil }
+            let n = s.points.count / 3
+            var at = Vec3(0, 0, 0)
+            for k in 0..<n { at = at + Vec3(Double(s.points[k * 3]), Double(s.points[k * 3 + 1]), Double(s.points[k * 3 + 2])) }
+            return Beam(id: id, at: at * (1 / Double(n)), axis: Vec3(Double(s.axis[0]), Double(s.axis[1]), Double(s.axis[2])))
+        }
+    }
+
     /// A room's light measured 80 cm above its floor
     struct RoomLight: Codable, Equatable, Identifiable {
         var id: String
