@@ -7,6 +7,8 @@ import Foundation
 /// The work is done in steps (`step`), so that the page or the phone stays quick meanwhile.
 final class LightBaker {
     let mesh: LightMesh
+    /// The mesh is the one `reuse` had
+    let sameMesh: Bool
     let plan: FloorPlanData
     /// The elements without their light settings: while these stay, the mesh does too
     private let bare: TradeDesign
@@ -80,6 +82,7 @@ final class LightBaker {
         self.bare = bare
         var kept: LightBaker?
         if let old, old.points == points, old.plan == plan, old.bare == bare { kept = old }
+        sameMesh = kept != nil
         if let k = kept {
             mesh = k.mesh
             map = k.map

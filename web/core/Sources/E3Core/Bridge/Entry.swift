@@ -26,6 +26,7 @@ enum Bridge {
         registerTrades(&table)
         registerFiles(&table)
         registerDrawings(&table)
+        registerLighting(&table)
         return table
     }()
 
