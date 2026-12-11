@@ -105,14 +105,18 @@ async function fullPackage(session: Session): Promise<Uint8Array> {
   return callBytes('files.zip')
 }
 
-type Kind = 'pdf' | 'dxf' | 'png' | 'glb' | 'obj' | 'usdz' | 'xlsx' | 'csv' | 'project' | 'package'
+type Kind = 'pdf' | 'dxf' | 'png' | 'viewer' | 'glb' | 'obj' | 'usdz' | 'xlsx' | 'csv' | 'project' | 'package'
 
-async function make(kind: Kind, session: Session) {
+async function make(kind: Kind, session: Session, progress: (fraction: number) => void) {
   const base = stampOf().fileBase
   switch (kind) {
     case 'pdf': return saveFile(await pdf(), `${base}.pdf`, 'application/pdf')
     case 'dxf': return saveFile(callBytes('export.dxf'), `${base}.dxf`, 'application/dxf')
     case 'png': return saveFile(await planImage(session), `${base}.png`)
+    case 'viewer': {
+      const { viewerFile } = await import('./viewerExport')
+      return saveFile(await viewerFile(session, progress), `${base}_Viewer.html`, 'text/html')
+    }
     case 'glb': return saveFile(callBytes('export.glb'), `${base}_3D.glb`, 'model/gltf-binary')
     case 'usdz': {
       const { usdz } = await import('./view3d')
@@ -141,14 +145,16 @@ export const openExport = (session: Session) => openSheet((close) => <ExportShee
 
 function ExportSheet({ session, close }: { session: Session; close: () => void }) {
   const [working, setWorking] = useState<Kind | null>(null)
+  const [progress, setProgress] = useState(0)
   const [error, setError] = useState('')
   const stamp = stampOf(), base = stamp.fileBase, layers = catalog.planLayers.length
   const run = async (kind: Kind) => {
     setWorking(kind)
+    setProgress(0)
     setError('')
     await new Promise((r) => setTimeout(r, 40))
     try {
-      await make(kind, session)
+      await make(kind, session, setProgress)
       toast(tr('Saved to your downloads', 'تم الحفظ في التنزيلات'))
     } catch (e) {
       console.warn(e)
@@ -160,7 +166,7 @@ function ExportSheet({ session, close }: { session: Session; close: () => void }
     <button class="row exportrow" disabled={!!working} onClick={() => void run(kind)}>
       <span class="ic" style={{ background: `color-mix(in srgb, ${color} 14%, transparent)`, color }}><Icon name={icon} /></span>
       <span class="rowlabel"><b>{title}</b><small>{detail}</small><small class="filename" dir="ltr">{file}</small></span>
-      {working === kind ? <span class="spinner" /> : <span class="tick"><Icon name="download" /></span>}
+      {working === kind ? (kind === 'viewer' && progress > 0 ? <span class="secondary" dir="ltr">{Math.round(progress * 100)}%</span> : <span class="spinner" />) : <span class="tick"><Icon name="download" /></span>}
     </button>
   )
   const lists = session.design.items.length > 0 || session.design.routes.length > 0
@@ -174,6 +180,9 @@ function ExportSheet({ session, close }: { session: Session; close: () => void }
         </div>
       </Section>
       {error && <div class="warnbox"><Icon name="warning" />{error}</div>}
+      <Section title={tr('Interactive viewer', 'ملف العرض التفاعلي')} footer={tr('Works the light out first: it takes a little while.', 'يحسب الإضاءة أولًا، فيأخذ بعض الوقت.')}>
+        {row('viewer', 'light', '#ff9f0a', tr('Project viewer (HTML)', 'ملف عرض المشروع (HTML)'), tr('One file that opens in any browser, with no app: the plan by its layers and the lit 3D model. Turn the lamps on and off from their switches, pick the time of day, walk into the rooms. For viewing only.', 'ملف واحد يفتح في أي متصفح بدون تطبيق: المخطط بطبقاته والمجسم ثلاثي الأبعاد مضاءً. شغّل اللمبات وأطفئها من مفاتيحها، واختر وقت اليوم، وادخل الغرف. للعرض فقط.'), `${base}_Viewer.html`)}
+      </Section>
       <Section title={tr('Drawings', 'الرسومات')}>
         {row('pdf', 'fileText', '#d70015', tr('Layered PDF', 'PDF بالطبقات'), tr(`${layers} layers: architecture and every trade, existing and proposed. A page per trade and a layers index. Show or hide layers in any PDF reader.`, `${layers} طبقة: المعماري وكل التخصصات (قائم ومقترح)، وصفحة لكل تخصص وفهرس للطبقات. يمكن إظهار الطبقات وإخفاؤها في أي قارئ PDF.`), `${base}.pdf`)}
         {row('dxf', 'layers', '#e07800', tr('AutoCAD DXF', 'ملف DXF لأوتوكاد'), tr(`AutoCAD 2007, UTF-8, millimetres. The same ${layers} layers, with a title block.`, `أوتوكاد 2007، UTF-8، بالمليمتر. الطبقات نفسها (${layers} طبقة) مع لوحة بيانات.`), `${base}.dxf`)}

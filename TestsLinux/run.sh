@@ -56,6 +56,8 @@ swiftc \
   ThreeEPlan/Core/Drawing/DrawingDetails.swift \
   ThreeEPlan/Core/Export/Model3D.swift \
   ThreeEPlan/Core/Export/ProjectModel3D.swift \
+  ThreeEPlan/Core/Export/PlanSVG.swift \
+  ThreeEPlan/Core/Export/ProjectViewer.swift \
   ThreeEPlan/Core/Lighting/DayLight.swift \
   ThreeEPlan/Core/Lighting/LampLinks.swift \
   ThreeEPlan/Core/Lighting/LightBaker.swift \

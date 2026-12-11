@@ -31,6 +31,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/site/package-lock.json
+
+      # The project viewer's page script (web/site/src/viewer), for the HTML export
+      - name: Viewer script
+        working-directory: web/site
+        run: |
+          npm ci
+          npm run viewer
+          cp public/viewer.js ../../ThreeEPlan/Resources/viewer.js
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
@@ -108,9 +122,9 @@ jobs:
           APP=$(ls -d build-tests/Build/Products/Debug-iphonesimulator/*.app | head -1)
           xcrun simctl install "$UDID" "$APP"
           mkdir -p shots
-          for S in lightin lightlinks lightfrom linkcard; do
+          for S in export exportviewer lightin lightlinks lightfrom linkcard; do
             xcrun simctl launch --terminate-running-process "$UDID" com.essam.3E.plan -demo $S -AppleLanguages "(ar)" -AppleLocale ar
-            sleep 45
+            if [ "$S" = exportviewer ]; then sleep 120; else sleep 45; fi
             xcrun simctl io "$UDID" screenshot "shots/$S.png"
           done
 

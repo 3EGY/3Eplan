@@ -1578,4 +1578,143 @@ check(liNarrow.report(liNight, design: liDim).first!.highest > 400, "a narrow be
 let liGLB = liBaker.mesh.model.glb()
 check(liGLB.count > 10000 && liBaker.mesh.model.parts.allSatisfy { $0.info.contains { $0.0 == "v0" } }, "the lit model as a file")
 print("PASS lighting (\(liBaker.mesh.count) points, \(String(format: "%.1f", Date().timeIntervalSince(liStart))) s, \(Int(liRoom.average)) lux)")
+// MARK: - The viewer file: the package lights the model as the core does
+struct VwSource: Decodable { var lamp: UUID?; var sky: Double; var count: Int }
+struct VwLamp: Decodable { var id: UUID; var rgb: [Double]; var lumens: Double; var maintenance: Double; var level: Double; var switches: [UUID]; var gang: Int; var problem: String? }
+struct VwMoment: Decodable { var id: String; var share: Double; var sunLux: Double; var skyLux: Double; var fillLux: Double; var sunRGB: [Double]; var skyRGB: [Double]; var given: [Float]? }
+struct VwLayer: Decodable { var id: String }
+struct VwSwitch: Decodable { var id: UUID; var gangs: [[UUID]] }
+struct VwHead: Decodable {
+    var points: Int; var chunks: [String: [Int]]; var meshLamps: [UUID]; var sources: [VwSource]; var lamps: [VwLamp]
+    var moments: [VwMoment]; var layers: [VwLayer]; var switches: [VwSwitch]
+}
+let vwJob = ProjectViewer.Job(plan: rtPlan, design: rtD, points: 3000)
+var vwSteps = 0
+while !vwJob.isDone && vwSteps < 100_000 {
+    vwJob.step(seconds: 0.05)
+    vwSteps += 1
+}
+check(vwJob.isDone && vwJob.progress == 1, "the viewer's light is all worked out")
+check(vwJob.suns["noon"] != nil && vwJob.suns["night"] == nil && vwJob.suns["dawn"] == nil, "the sun at the times it is up")
+let vwStamp = ExportStamp(projectName: "Test", projectCreatedAt: Date(timeIntervalSince1970: 1_700_000_000))
+let vwData = ProjectViewer.package(vwJob, plan: rtPlan, design: rtD, stamp: vwStamp, state: LightingState())
+check(vwData.prefix(4) == Data("E3V1".utf8), "the package starts with its mark")
+let vwLength = Int(vwData[4]) | Int(vwData[5]) << 8 | Int(vwData[6]) << 16 | Int(vwData[7]) << 24
+check(vwLength % 4 == 0, "the chunks start on a multiple of four")
+let vwHead = try! JSONDecoder().decode(VwHead.self, from: vwData.subdata(in: 8..<(8 + vwLength)))
+let vwBody = vwData.subdata(in: (8 + vwLength)..<vwData.count)
+func vwChunk(_ name: String) -> Data {
+    guard let c = vwHead.chunks[name] else { return Data() }
+    return vwBody.subdata(in: c[0]..<(c[0] + c[1]))
+}
+func vwList<T: FixedWidthInteger>(_ name: String, _ type: T.Type) -> [T] {
+    let size = MemoryLayout<T>.size
+    return vwChunk(name).withUnsafeBytes { raw in (0..<(raw.count / size)).map { raw.loadUnaligned(fromByteOffset: $0 * size, as: T.self) } }
+}
+check(vwHead.points == vwJob.baker.mesh.count && vwHead.chunks.values.allSatisfy { $0[0] % 4 == 0 }, "one light for each point of the model")
+check(vwChunk("glb").prefix(4) == Data("glTF".utf8) && vwChunk("glb").count == vwJob.baker.mesh.model.glb().count, "the lit model in the file")
+let vwSVG = String(decoding: vwChunk("svg"), as: UTF8.self)
+check(vwSVG.hasPrefix("<svg") && vwSVG.contains("data-layer=\"A-WALL\"") && vwSVG.hasSuffix("</svg>") && vwHead.layers.contains { $0.id == "A-WALL" }, "the plan by its layers")
+check(PlanDrawing.n(1.5) == "1.5" && PlanDrawing.n(-0.0004) == "0" && PlanDrawing.n(-2.05) == "-2.05" && PlanDrawing.n(3) == "3", "numbers of the plan")
+check(ProjectViewer.unquantize(ProjectViewer.quantize(0.0123)) > 0.01229 && ProjectViewer.unquantize(ProjectViewer.quantize(0.0123)) < 0.01231 && ProjectViewer.quantize(0) == 0, "light kept to a few parts in ten thousand")
+
+let vwRoom = vwList("room", Int16.self), vwUp = vwList("up", Int8.self), vwShade = vwList("shade", UInt8.self)
+let vwBorrow = vwList("borrow", Int32.self), vwGlow = vwList("glow", Int32.self)
+let vwPoints = vwList("points", UInt32.self), vwCast = vwList("cast", UInt16.self)
+/// As the page works out a lamp's level
+func vwLevel(_ l: VwLamp, _ off: Set<String>, _ needsRuns: Bool) -> Double {
+    let own = min(max(l.level, 0), 1)
+    if l.problem != nil {
+        if needsRuns { return 0 }
+        if l.switches.isEmpty { return own }
+    }
+    if l.switches.isEmpty { return needsRuns ? 0 : own }
+    var on = true
+    for id in l.switches where off.contains(id.uuidString + "/" + String(l.gang)) { on.toggle() }
+    return on ? own : 0
+}
+/// As the page sums the light
+func vwColors(_ off: Set<String>, _ moment: VwMoment) -> [Float] {
+    let n = vwHead.points
+    var o = [Float](repeating: 0, count: n * 3)
+    var glow = [[Float]](repeating: [0, 0, 0], count: vwHead.meshLamps.count)
+    var at = 0
+    for s in vwHead.sources {
+        let first = at
+        at += s.count
+        var c: [Float] = [0, 0, 0]
+        if let id = s.lamp {
+            guard let l = vwHead.lamps.first(where: { $0.id == id }) else { continue }
+            let level = vwLevel(l, off, true)
+            guard level > 0 else { continue }
+            let power = l.lumens * level * min(max(l.maintenance, 0.1), 1)
+            c = l.rgb.map { Float($0 * power) }
+            if let k = vwHead.meshLamps.firstIndex(of: id) {
+                let shine = 900 + 1600 * min(power / 1500, 1)
+                glow[k] = l.rgb.map { Float($0 * shine) }
+            }
+        } else {
+            let power = moment.skyLux * s.sky * 0.6
+            guard power > 0 else { continue }
+            c = moment.skyRGB.map { Float($0 * power) }
+        }
+        var p = 0
+        for k in first..<(first + s.count) {
+            p += Int(vwPoints[k])
+            let e = ProjectViewer.unquantize(vwCast[k])
+            o[p * 3] += e * c[0]
+            o[p * 3 + 1] += e * c[1]
+            o[p * 3 + 2] += e * c[2]
+        }
+    }
+    if moment.share > 0 {
+        let sunCast = vwList("sun." + moment.id, UInt8.self)
+        let sun = Float(sunCast.count == n ? moment.sunLux : 0)
+        let fill = Float(moment.fillLux), sky = Float(moment.skyLux)
+        for v in 0..<n {
+            let room = Int(vwRoom[v])
+            if room == RoomMap.wall { continue }
+            let up = Float(vwUp[v]) / 127, shade = Float(vwShade[v]) / 255
+            var soft = fill * (0.75 + 0.25 * up)
+            if room >= 0 { soft *= shade } else { soft += sky * (0.3 + 0.3 * up) }
+            var straight: Float = 0
+            if sun > 0 {
+                straight = Float(sunCast[v]) / 255 * sun
+                if room >= 0, let given = moment.given, room < given.count { straight += given[room] * sun * shade }
+            }
+            for k in 0..<3 { o[v * 3 + k] += soft * Float(moment.skyRGB[k]) + straight * Float(moment.sunRGB[k]) }
+        }
+    }
+    for i in stride(from: 0, to: vwBorrow.count, by: 2) {
+        let v = Int(vwBorrow[i]), from = Int(vwBorrow[i + 1])
+        for k in 0..<3 { o[v * 3 + k] = o[from * 3 + k] }
+    }
+    for i in stride(from: 0, to: vwGlow.count, by: 2) {
+        let v = Int(vwGlow[i]), g = glow[Int(vwGlow[i + 1])]
+        if g[0] + g[1] + g[2] > 0 { for k in 0..<3 { o[v * 3 + k] = g[k] } }
+    }
+    return o
+}
+func vwSame(_ a: [Float], _ b: [Float], _ slack: Float) -> Bool {
+    a.count == b.count && zip(a, b).allSatisfy { abs($0 - $1) <= 0.003 * abs($1) + slack }
+}
+let vwNight = vwHead.moments.first { $0.id == "night" }!
+check(vwHead.moments.count == DayLight.moments.count && vwNight.share == 0, "the times of day, night without daylight")
+check(vwSame(vwColors([], vwNight), vwJob.baker.colors(LightingState(), design: rtD), 0.01), "the page lights the lamps as the core does")
+var vwOff = LightingState()
+vwOff.off = [LightingCircuits.key(rtSwitch.id, 0)]
+check(vwSame(vwColors(vwOff.off, vwNight), vwJob.baker.colors(vwOff, design: rtD), 0.01), "and turns them off by their switch")
+let vwLevels = LightingCircuits.build(rtD).levels(LightingState(), design: rtD)
+check(vwHead.lamps.allSatisfy { close(vwLevel($0, [], true), vwLevels[$0.id] ?? -1) }, "lamp levels as the core gives them")
+var vwNoon = LightingState()
+vwNoon.hour = 12
+vwJob.baker.setSun(DayLight.at(hour: 12, amount: 1, north: rtPlan.north?.unit).sun)
+vwJob.baker.finishAll()
+let vwNoonMoment = vwHead.moments.first { $0.id == "noon" }!
+check(vwNoonMoment.sunLux > 0 && vwNoonMoment.given != nil, "the sun at noon")
+check(vwSame(vwColors([], vwNoonMoment), vwJob.baker.colors(vwNoon, design: rtD), 8), "and the daylight at noon as the core gives it")
+let vwPage = ProjectViewer.page(title: "A <b>", script: "var a='</script>'", packed: "QUJD")
+check(vwPage.hasPrefix("<!DOCTYPE html>") && vwPage.contains("A &lt;b&gt;") && vwPage.contains("<\\/script>'") && !vwPage.contains("'</script>'")
+      && vwPage.contains("id=\"e3data\">QUJD</script>"), "the page around it")
+print("PASS viewer file (\(vwData.count / 1024) KB, \(vwHead.sources.count) sources)")
 print("ALL PASS")

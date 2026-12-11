@@ -11,6 +11,8 @@ struct ExportSheet: View {
     @State private var working: ExportKind?
     @State private var shared: SharedFiles?
     @State private var errorText: String?
+    /// How far the viewer's light has been worked out
+    @State private var percent = 0.0
 
     private var stamp: ExportStamp { ExportDocuments.prepared(project).stamp }
     private var layerCount: Int { PlanLayers.all.count }
@@ -34,6 +36,17 @@ struct ExportSheet: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 4)
+                }
+
+                Section {
+                    row(.viewer, icon: "lightbulb.max.fill", color: .orange, title: tr("Project viewer (HTML)", "ملف عرض المشروع (HTML)"),
+                        detail: tr("One file that opens in any browser, with no app: the plan by its layers and the lit 3D model. Turn the lamps on and off from their switches, pick the time of day, walk into the rooms. For viewing only.",
+                                   "ملف واحد يفتح في أي متصفح بدون تطبيق: المخطط بطبقاته والمجسم ثلاثي الأبعاد مضاءً. شغّل اللمبات وأطفئها من مفاتيحها، واختر وقت اليوم، وادخل الغرف. للعرض فقط."),
+                        file: ProjectViewer.fileName(stamp))
+                } header: {
+                    Text(tr("Interactive viewer", "ملف العرض التفاعلي"))
+                } footer: {
+                    Text(tr("Works the light out first: it takes a little while.", "يحسب الإضاءة أولًا، فيأخذ بعض الوقت."))
                 }
 
                 Section {
@@ -111,6 +124,9 @@ struct ExportSheet: View {
                 }
             }
             .sheet(item: $shared) { files in ShareSheet(items: files.urls) }
+            .task {
+                if DemoMode.screen == "exportviewer" { export(.viewer) }
+            }
         }
     }
 
@@ -128,7 +144,11 @@ struct ExportSheet: View {
                 }
                 Spacer(minLength: 4)
                 if working == kind {
-                    ProgressView()
+                    if kind == .viewer, percent > 0 {
+                        Text("\(Int(percent * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView()
+                    }
                 } else {
                     Image(systemName: "square.and.arrow.up").foregroundStyle(.blue)
                 }
@@ -144,9 +164,18 @@ struct ExportSheet: View {
         let project = self.project
         let dir = projectDir
         let settings = SettingsStore.current
+        var light = ExportDocuments.ViewerLight()
+        if kind == .viewer {
+            percent = 0
+            if let dir { IESLibrary.shared.useProject(dir) }
+            light.photometry = IESLibrary.shared.photometry
+            light.state = LightingModel.savedState(project.id)
+            if DemoMode.isActive { light.points = 30_000 }
+            light.progress = { p in Task { @MainActor in percent = p } }
+        }
         Task.detached(priority: .userInitiated) {
             do {
-                let made = try ExportDocuments.make(kind, project: project, projectDir: dir, settings: settings)
+                let made = try ExportDocuments.make(kind, project: project, projectDir: dir, settings: settings, light: light)
                 let urls = kind == .project ? made : AppFolders.keep(made, projectName: project.name)
                 await MainActor.run {
                     working = nil

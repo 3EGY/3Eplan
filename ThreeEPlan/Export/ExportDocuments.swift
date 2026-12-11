@@ -9,13 +9,34 @@ enum ExportKind: String, CaseIterable, Identifiable {
     case model3D
     /// The whole project in one .3EQTO file, to open on another phone
     case project
+    /// The project in one HTML file to look at: the plan by its layers, the lit model and its switches
+    case viewer
     var id: String { rawValue }
 }
 
 enum ExportDocuments {
     enum ExportError: LocalizedError {
-        case nothingToExport
-        var errorDescription: String? { tr("There is nothing to export yet", "لا يوجد ما يُصدَّر بعد") }
+        case nothingToExport, viewerMissing
+        var errorDescription: String? {
+            switch self {
+            case .nothingToExport: return tr("There is nothing to export yet", "لا يوجد ما يُصدَّر بعد")
+            case .viewerMissing: return tr("This build of the app has no viewer script", "هذه النسخة من التطبيق لا تحتوي على سكربت العارض")
+            }
+        }
+    }
+
+    /// What the viewer file needs besides the project: the lighting library, the switches as they were left, how many
+    /// points to light, and where to tell how far the work has got
+    struct ViewerLight {
+        var photometry: [String: Photometry] = [:]
+        var state = LightingState()
+        var points = 80_000
+        var progress: ((Double) -> Void)?
+    }
+
+    /// The viewer's page script, built from the web site into the app's resources
+    static var viewerScript: String? {
+        Bundle.main.url(forResource: "viewer", withExtension: "js").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
     }
 
     /// The plan as exported (carrying the saved project name) and the stamp for this export
@@ -27,7 +48,7 @@ enum ExportDocuments {
 
     /// Makes the file(s) of one kind in a fresh folder and returns them for sharing. The export center then keeps a copy
     /// in the app's folder in Files (Exports/<project>/); the project file is written straight there.
-    static func make(_ kind: ExportKind, project: Project, projectDir: URL?, settings: TradeSettings) throws -> [URL] {
+    static func make(_ kind: ExportKind, project: Project, projectDir: URL?, settings: TradeSettings, light: ViewerLight = ViewerLight()) throws -> [URL] {
         if kind == .package {
             return [try ExportPackager.makePackage(project: project, projectDir: projectDir, settings: settings)]
         }
@@ -64,7 +85,29 @@ enum ExportDocuments {
         case .project:
             guard let projectDir else { throw ExportError.nothingToExport }
             return [try ProjectStore.writePackage(project, from: projectDir)]
+        case .viewer:
+            return try write(try viewerPage(project: project, plan: plan, stamp: stamp, light: light), ProjectViewer.fileName(stamp))
         }
+    }
+
+    /// The project viewer: the light is worked out here, deflated with the rest of the package and written into the page
+    /// with its script
+    static func viewerPage(project: Project, plan: FloorPlanData, stamp: ExportStamp, light: ViewerLight) throws -> Data {
+        guard let script = viewerScript else { throw ExportError.viewerMissing }
+        let job = ProjectViewer.Job(plan: plan, design: project.design, photometry: light.photometry, points: light.points)
+        var told = Date.distantPast
+        while !job.isDone {
+            let p = job.step(seconds: 0.25)
+            if Date().timeIntervalSince(told) > 0.2 {
+                light.progress?(p)
+                told = Date()
+            }
+        }
+        light.progress?(1)
+        let package = ProjectViewer.package(job, plan: plan, design: project.design, stamp: stamp, state: light.state)
+        let packed = try (package as NSData).compressed(using: .zlib) as Data
+        let page = ProjectViewer.page(title: project.name + " – 3Eplan", script: script, packed: packed.base64EncodedString())
+        return Data(page.utf8)
     }
 
     /// Dimensioned plan with the elements of every trade, and the stamp band underneath

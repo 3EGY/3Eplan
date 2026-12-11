@@ -2,14 +2,14 @@
 import * as THREE from 'three'
 import type { Plan, Vec3 } from './model'
 import { maxHeight, planBounds } from './model'
-import { disposeAll, parse, Stage, toScene } from './view3d'
+import { disposeAll, parse, Stage, toScene } from './stage3d'
 
 export interface LampLook { id: string; level: number; color: string; lumens: number; beam: number; shape: string }
 export interface Beam { id: string; at: Vec3; axis: Vec3 }
 export interface SwitchDot { id: string; at: Vec3; on: boolean }
 
 /** A part of the model and where its points are in the core's list */
-interface Piece { mesh: THREE.Mesh; first: number; count: number; colors: THREE.BufferAttribute; look: THREE.MeshBasicMaterial; type: string }
+interface Piece { mesh: THREE.Mesh; first: number; count: number; colors: THREE.BufferAttribute; look: THREE.MeshBasicMaterial; type: string; layer: string }
 
 /** The core gives lux; this many are 1 on screen, before the exposure */
 const unit = 1000
@@ -186,7 +186,7 @@ export class LightStage extends Stage {
       colors.setUsage(THREE.DynamicDrawUsage)
       mesh.geometry.setAttribute('color', colors)
       mesh.material = look
-      pieces.push({ mesh, first: Number(d.v0 ?? 0), count: position.count, colors, look, type: d.type ?? '' })
+      pieces.push({ mesh, first: Number(d.v0 ?? 0), count: position.count, colors, look, type: d.type ?? '', layer: d.layer ?? '' })
     })
     const first = !this.model
     if (this.model) {
@@ -196,7 +196,7 @@ export class LightStage extends Stage {
     this.model = g
     this.pieces = pieces
     this.scene.add(g)
-    this.showCeilings(this.ceilings)
+    this.hideLayers(this.hidden)
     this.showMap(this.map)
     if (first) this.overview(plan)
   }
@@ -301,8 +301,16 @@ export class LightStage extends Stage {
 
   showCeilings(on: boolean) {
     this.ceilings = on
-    for (const p of this.pieces) if (p.type === 'ceiling') p.mesh.visible = on || this.inside
+    for (const p of this.pieces) if (p.type === 'ceiling') p.mesh.visible = (on || this.inside) && !this.hidden.has(p.layer)
     this.draw()
+  }
+
+  /** Layers left out of the view, by their CAD ids */
+  private hidden = new Set<string>()
+  hideLayers(hidden: Set<string>) {
+    this.hidden = hidden
+    for (const p of this.pieces) if (p.type !== 'ceiling') p.mesh.visible = !hidden.has(p.layer)
+    this.showCeilings(this.ceilings)
   }
 
   // MARK: - Lamps

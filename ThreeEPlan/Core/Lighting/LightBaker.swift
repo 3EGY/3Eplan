@@ -855,3 +855,41 @@ final class LightBaker {
         return 150
     }
 }
+
+// MARK: - For the viewer file
+
+extension LightBaker {
+    /// What a page needs to light the model itself, as `colors` does: each source's points and its lux there for one lumen
+    struct Baked {
+        struct Source {
+            /// nil: the sky through a window
+            var lamp: UUID?
+            var sky: Double
+            /// Points in rising order, and the lux at each for one lumen
+            var points: [Int32]
+            var cast: [Float]
+        }
+        var sources: [Source]
+        var shade: [Float]
+    }
+
+    var baked: Baked {
+        var out: [Baked.Source] = []
+        for (i, s) in sources.enumerated() {
+            let light = i < cast.count ? cast[i] : []
+            let n = min(s.reach.count, light.count)
+            var pairs: [(Int32, Float)] = []
+            pairs.reserveCapacity(n)
+            for k in 0..<n where light[k] != 0 { pairs.append((s.reach[k], light[k])) }
+            pairs.sort { $0.0 < $1.0 }
+            out.append(Baked.Source(lamp: s.lamp, sky: s.sky, points: pairs.map { $0.0 }, cast: pairs.map { $0.1 }))
+        }
+        return Baked(sources: out, shade: shade.count == mesh.count ? shade : Array(repeating: 1, count: mesh.count))
+    }
+
+    /// The sun's light as it stands now (`setSun`), once worked out: on each point it reaches, and given to each room
+    var bakedSun: (cast: [Float], given: [Float])? {
+        guard sunDirection != nil, sunCast.count == mesh.count, queue.isEmpty else { return nil }
+        return (sunCast, sunGiven)
+    }
+}

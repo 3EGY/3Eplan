@@ -268,7 +268,7 @@ struct ProjectDetailView: View {
             guard let screen = DemoMode.screen else { return }
             try? await Task.sleep(for: .milliseconds(800))
             if screen == "note" { editingAnnotation = plan.annotations.first }
-            if screen == "export" { showExport = true }
+            if screen == "export" || screen == "exportviewer" { showExport = true }
             if screen.hasPrefix("light") { showLighting = true }
             if screen == "linkcard" { editingTrade = .electrical }
             if screen == "door" { editingOpening = plan.opening("D2") ?? plan.openings.first }

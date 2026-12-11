@@ -86,6 +86,25 @@ final class ExportTests: XCTestCase {
         XCTAssertNotNil(image.pngData())
     }
 
+    /// The viewer file: one HTML page with the viewer script and the package, deflated, that opens again
+    func testViewerFileHoldsThePackageAndTheScript() throws {
+        let (project, stamp) = sample()
+        var light = ExportDocuments.ViewerLight()
+        light.points = 6000
+        let urls = try ExportDocuments.make(.viewer, project: project, projectDir: nil, settings: TradeSettings(), light: light)
+        let url = try XCTUnwrap(urls.first)
+        XCTAssertEqual(url.lastPathComponent, stamp.fileBase + "_Viewer.html")
+        let html = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(html.hasPrefix("<!DOCTYPE html>"))
+        XCTAssertTrue(html.contains("e3boot") && html.contains("E3V1"), "the page and its script")
+        XCTAssertGreaterThan(html.utf8.count, 300_000, "three.js is inside")
+        let start = try XCTUnwrap(html.range(of: "id=\"e3data\">")).upperBound
+        let end = try XCTUnwrap(html.range(of: "</script>", range: start..<html.endIndex)).lowerBound
+        let packed = try XCTUnwrap(Data(base64Encoded: String(html[start..<end])))
+        let package = try (packed as NSData).decompressed(using: .zlib) as Data
+        XCTAssertEqual(String(decoding: package.prefix(4), as: UTF8.self), "E3V1")
+    }
+
     /// The project's 3D model holds every trade element with its details, in GLB, OBJ and USDZ
     func testProject3DModelCarriesEveryTradeElement() throws {
         let (project, _) = sample()

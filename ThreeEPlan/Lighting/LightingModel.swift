@@ -78,6 +78,13 @@ final class LightingModel: ObservableObject {
     }
 
     private static func stateKey(_ id: UUID) -> String { "lighting." + id.uuidString }
+
+    /// The switches and the time of day as they were left in the lighting view
+    static func savedState(_ id: UUID) -> LightingState {
+        guard let data = UserDefaults.standard.data(forKey: stateKey(id)),
+              let kept = try? JSONDecoder().decode(LightingState.self, from: data) else { return LightingState() }
+        return kept
+    }
     private static let showKey = "lighting.view"
 
     // MARK: - The work

@@ -6,7 +6,8 @@
     "strings": "node scripts/strings.mjs",
     "dev": "node scripts/strings.mjs && vite",
     "check": "tsc --noEmit",
-    "build": "node scripts/strings.mjs && tsc --noEmit && vite build"
+    "viewer": "vite build --config vite.viewer.config.ts",
+    "build": "node scripts/strings.mjs && tsc --noEmit && vite build --config vite.viewer.config.ts && vite build"
   },
   "dependencies": {
     "@bjorn3/browser_wasi_shim": "^0.4.2",
