@@ -55,7 +55,10 @@ struct WallElevationEditor: View {
                 elevation
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .toast($toast)
-                if let item = selected { inspector(item) }
+                if let item = selected {
+                    inspector(item)
+                    LampLinkStrip(item: item, plan: plan, design: design, onDesign: { design = $0 }).padding(.horizontal)
+                }
                 wallSwitcher
             }
             .navigationTitle(wallTitle)
@@ -66,8 +69,8 @@ struct WallElevationEditor: View {
             .placementDialogs(pending: $pending, plan: plan, design: design, settings: settings, place: place)
             .sheet(item: $editingItem) { item in
                 ItemForm(plan: plan, design: design, settings: settings, item: item,
-                         onSave: { value in
-                             var d = design
+                         onSave: { value, links in
+                             var d = links ?? design
                              d.put(value)
                              TradeEditor.normalizeGroups(&d)
                              design = d

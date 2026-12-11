@@ -32,6 +32,8 @@ final class LightingModel: ObservableObject {
     @Published var toast: ToastMessage?
     /// A lamp was tapped in the scene
     var onLamp: (UUID) -> Void = { _ in }
+    /// A button with no lamps was tapped
+    var onEmptyButton: (UUID, Int) -> Void = { _, _ in }
 
     private let worker = LightWorker()
     private let folder: URL
@@ -173,6 +175,11 @@ final class LightingModel: ObservableObject {
         }
     }
 
+    /// The elements, for screens that change them
+    var editable: Binding<TradeDesign> {
+        Binding(get: { self.design }, set: { new in self.change { $0 = new } })
+    }
+
     private func saveNow() {
         saving?.cancel()
         saving = nil
@@ -196,7 +203,7 @@ final class LightingModel: ObservableObject {
     func resetLight(_ id: UUID) {
         change { d in
             guard var item = d.item(id) else { return }
-            item.light = nil
+            item.resetLight()
             d.put(item)
         }
     }
@@ -207,10 +214,9 @@ final class LightingModel: ObservableObject {
         let spec = item.lightSpec
         let others = design.items.filter { $0.id != id && $0.typeId == item.typeId && (!inRoom || $0.roomId == item.roomId) }
         setLight(others.map(\.id)) { s in
-            let switchId = s.switchId, gang = s.gang
+            let choice = s.choice
             s = spec
-            s.switchId = switchId
-            s.gang = gang
+            s.choice = choice
         }
         toast = ToastMessage(text: tr("Applied to \(others.count) lamps", "تم التطبيق على \(others.count) لمبة"))
     }
@@ -309,8 +315,9 @@ final class LightingModel: ObservableObject {
         }
         if let problem = s.problem, state.needsRuns {
             toast = ToastMessage(text: item.code + ": " + problem.title, isError: true)
-        } else if s.gangs.indices.contains(gang), s.gangs[gang].isEmpty {
-            toast = ToastMessage(text: tr("No lamps on this button yet. Lay the runs to join it to its lamps.", "لا توجد لمبات على هذا الزر. مدّ الخطوط لتوصيله باللمبات."), isError: true)
+        } else if s.lamps(gang).isEmpty {
+            onEmptyButton(item.id, gang)
+            return
         }
         flip(item.id, gang)
     }

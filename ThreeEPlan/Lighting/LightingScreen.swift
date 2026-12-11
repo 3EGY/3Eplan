@@ -4,7 +4,7 @@ import SwiftUI
 /// the time of day, and how much light each room gets.
 struct LightingScreen: View {
     private enum Panel: Identifiable, Equatable {
-        case switches, view, report, library, lamp(UUID)
+        case switches, view, report, library, lamp(UUID), links(UUID, Int)
 
         var id: String {
             switch self {
@@ -13,6 +13,7 @@ struct LightingScreen: View {
             case .report: return "report"
             case .library: return "library"
             case .lamp(let id): return id.uuidString
+            case .links(let id, let gang): return id.uuidString + "/\(gang)"
             }
         }
     }
@@ -55,7 +56,10 @@ struct LightingScreen: View {
         }
         .onAppear {
             model.onLamp = { id in panel = .lamp(id) }
+            model.onEmptyButton = { id, gang in panel = .links(id, gang) }
             model.open()
+            if DemoMode.screen == "lightlinks", let s = model.design.items.first(where: { $0.gangCount > 1 }) { panel = .links(s.id, 0) }
+            if DemoMode.screen == "lightfrom", let lamp = model.design.items.first(where: \.isLamp) { panel = .links(lamp.id, 0) }
             if DemoMode.screen == "lightlamp", let lamp = model.design.items.first(where: \.isLamp) { panel = .lamp(lamp.id) }
             if DemoMode.screen == "lightswitches" { panel = .switches }
             if DemoMode.screen == "lightmap" { panel = .report }
@@ -180,9 +184,17 @@ struct LightingScreen: View {
             content(panel)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done", "تم")) { self.panel = nil }.fontWeight(.semibold) } }
         }
-        .presentationDetents(panel == .library ? [.large] : [.fraction(0.42), .large])
+        .presentationDetents(detents(panel))
         .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.42)))
         .presentationContentInteraction(.scrolls)
+    }
+
+    private func detents(_ panel: Panel) -> Set<PresentationDetent> {
+        switch panel {
+        case .library: return [.large]
+        case .links: return DemoMode.isActive ? [.large] : [.fraction(0.42), .large]
+        default: return [.fraction(0.42), .large]
+        }
     }
 
     @ViewBuilder
@@ -194,6 +206,8 @@ struct LightingScreen: View {
         case .report: LightReportPanel(model: model)
         case .library: IESLibraryList()
         case .lamp(let id): LampPanel(model: model, id: id)
+        case .links(let id, let gang):
+            LampLinkEditor(itemId: id, plan: plan, wiring: settingsStore.settings.wiring, design: model.editable, gang: gang)
         }
     }
 }
@@ -300,12 +314,13 @@ private struct LightTimeBar: View {
 // MARK: - Panels
 
 private struct LampPanel: View {
+    @EnvironmentObject private var settingsStore: SettingsStore
     @ObservedObject var model: LightingModel
     let id: UUID
 
     var body: some View {
         if let item = model.design.item(id) {
-            LampLightForm(item: item, plan: model.plan, design: model.design, spec: spec,
+            LampLightForm(item: item, plan: model.plan, design: model.editable, wiring: settingsStore.settings.wiring, spec: spec,
                           onShare: { model.share(id, inRoom: $0) }, onReset: { model.resetLight(id) })
                 .onAppear { model.stage.choose(id.uuidString) }
                 .onDisappear { model.stage.choose(nil) }
@@ -408,7 +423,7 @@ private struct LightSwitchesPanel: View {
     /// Lamps that no switch works
     private var loose: [LightingCircuits.Lamp] {
         var worked = Set<UUID>()
-        for s in model.circuits.switches { for g in s.gangs { worked.formUnion(g) } }
+        for s in model.circuits.switches { worked.formUnion(s.allLamps) }
         return model.circuits.lamps.filter { !worked.contains($0.id) }
     }
 
@@ -497,6 +512,7 @@ private struct LightSwitchesPanel: View {
 
 /// One switch: its buttons, the lamps of each, and its dimmer
 private struct SwitchRows: View {
+    @EnvironmentObject private var settingsStore: SettingsStore
     @ObservedObject var model: LightingModel
     let info: LightingCircuits.Switch
     let onLamp: (UUID) -> Void
@@ -521,12 +537,17 @@ private struct SwitchRows: View {
             ForEach(info.gangs.indices, id: \.self) { g in
                 gang(g, item)
             }
+            NavigationLink {
+                LampLinkEditor(itemId: info.id, plan: model.plan, wiring: settingsStore.settings.wiring, design: model.editable)
+            } label: {
+                Label(tr("Choose its lamps", "اختيار لمبات المفتاح"), systemImage: "checklist").font(.subheadline)
+            }
         }
     }
 
     @ViewBuilder
     private func gang(_ g: Int, _ item: PlanItem) -> some View {
-        let lamps = info.gangs[g]
+        let lamps = info.lamps(g)
         Toggle(isOn: isOn(g)) {
             LampChips(title: info.gangs.count > 1 ? tr("Button \(g + 1)", "الزر \(g + 1)") : tr("Lamps", "اللمبات"), lamps: lamps, model: model, onLamp: onLamp)
         }

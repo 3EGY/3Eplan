@@ -4,7 +4,9 @@ import SwiftUI
 struct LampLightForm: View {
     let item: PlanItem
     let plan: FloorPlanData
-    let design: TradeDesign
+    /// The project's elements: choosing the switch may lay runs again
+    @Binding var design: TradeDesign
+    let wiring: WiringSettings
     @Binding var spec: LightSpec
     /// Gives this light to the other lamps of the type: in the room (true) or in the whole project
     var onShare: ((Bool) -> Void)?
@@ -13,14 +15,25 @@ struct LampLightForm: View {
     @ObservedObject var library = IESLibrary.shared
     @State private var choosing = false
 
+    init(item: PlanItem, plan: FloorPlanData, design: Binding<TradeDesign>, wiring: WiringSettings, spec: Binding<LightSpec>,
+         onShare: ((Bool) -> Void)? = nil, onReset: (() -> Void)? = nil) {
+        self.item = item
+        self.plan = plan
+        _design = design
+        self.wiring = wiring
+        _spec = spec
+        self.onShare = onShare
+        self.onReset = onReset
+    }
+
     var body: some View {
         Form {
             powerSection
+            switchSection
             colorSection
             spreadSection
             pictureSection
             directionSection
-            switchSection
             moreSection
         }
         .navigationTitle(tr("Light settings", "إعدادات الإضاءة"))
@@ -249,40 +262,20 @@ struct LampLightForm: View {
         }
     }
 
-    private var switches: [PlanItem] { design.items.filter(\.isLightSwitch) }
-
-    private var chosenSwitch: PlanItem? { spec.switchId.flatMap { id in switches.first { $0.id == id } } }
-
-    private func name(_ s: PlanItem) -> String {
-        let room = s.roomId.flatMap { plan.room($0)?.name } ?? s.catalog.title
-        return s.code + " · " + room
-    }
-
     private var switchSection: some View {
-        Section {
-            Picker(tr("Worked by", "تعمل من"), selection: switchId) {
-                Text(tr("Automatic", "تلقائي")).tag(UUID?.none)
-                ForEach(switches) { s in Text(verbatim: name(s)).tag(UUID?.some(s.id)) }
-            }
-            if let s = chosenSwitch, s.gangCount > 1 {
-                Picker(tr("Button", "الزر"), selection: $spec.gang) {
-                    Text(tr("Automatic", "تلقائي")).tag(Int?.none)
-                    ForEach(0..<s.gangCount, id: \.self) { g in Text(tr("Button \(g + 1)", "الزر \(g + 1)")).tag(Int?.some(g)) }
+        let circuits = LightingCircuits.build(design)
+        let problem = circuits.lamp(item.id)?.problem
+        let note = problem?.title ?? LampLinks.caption(item.id, circuits, design)
+        return Section(tr("Switch", "المفتاح")) {
+            NavigationLink {
+                LampLinkEditor(itemId: item.id, plan: plan, wiring: wiring, design: $design)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(tr("Works from", "تعمل من"), systemImage: "lightswitch.on")
+                    Text(verbatim: note).font(.caption).foregroundStyle(problem == nil ? Color.secondary : Color.orange)
                 }
             }
-        } header: {
-            Text(tr("Switch", "المفتاح"))
-        } footer: {
-            Text(chosenSwitch == nil ? tr("Automatic: the switch its wires come from.", "تلقائي: المفتاح الذي يصل منه السلك.")
-                                     : tr("Lay the runs again so that the wires follow.", "أعد مدّ الخطوط لتصل الأسلاك إلى المفتاح المختار."))
         }
-    }
-
-    private var switchId: Binding<UUID?> {
-        Binding(get: { chosenSwitch?.id }, set: { id in
-            spec.switchId = id
-            spec.gang = nil
-        })
     }
 
     private var moreSection: some View {

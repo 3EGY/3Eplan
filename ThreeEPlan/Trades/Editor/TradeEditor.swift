@@ -113,7 +113,8 @@ struct TradeEditor: View {
                                               onClose: { selectedId = nil },
                                               onCopy: { startCopy(item) },
                                               design: design,
-                                              onRun: { editingRoute = $0 })
+                                              onRun: { editingRoute = $0 },
+                                              onDesign: { design = $0 })
                                 .padding(10)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -143,7 +144,7 @@ struct TradeEditor: View {
             .onChange(of: mode) { _, _ in copyingId = nil; clearTransient() }
             .sheet(item: $editingItem) { item in
                 ItemForm(plan: plan, design: design, settings: settings, item: item,
-                         onSave: { value in update(value); editingItem = nil },
+                         onSave: { value, links in update(value, in: links); editingItem = nil },
                          onDelete: { delete(item.id); editingItem = nil })
             }
             .sheet(isPresented: $showRuns) {
@@ -178,6 +179,7 @@ struct TradeEditor: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: syncLimits) { TradeSettingsView(initialTrade: trade) }
             .onAppear(perform: syncLimits)
+            .onAppear(perform: showDemo)
             .sheet(isPresented: $showExport) { ExportSheet(project: exportProject, projectDir: projectDir) }
             .fullScreenCover(item: $elevationWall) { wall in
                 WallElevationEditor(plan: plan, design: $design, startWall: wall, trade: $trade, typeId: $typeId, status: $status)
@@ -535,8 +537,8 @@ struct TradeEditor: View {
     }
 
     /// Replaces an element and keeps plate groups consistent.
-    private func update(_ item: PlanItem) {
-        var d = design
+    private func update(_ item: PlanItem, in base: TradeDesign? = nil) {
+        var d = base ?? design
         d.put(item)
         TradeEditor.normalizeGroups(&d)
         design = d
@@ -613,6 +615,14 @@ struct TradeEditor: View {
         design.maxBends = s.maxBends
     }
 
+    /// For pictures of the editor: a switch chosen, its runs laid
+    private func showDemo() {
+        guard DemoMode.screen == "linkcard" else { return }
+        design = RoutePlanner.run(plan, design: design, trade: .electrical, settings: settings.wiring).design
+        mode = .select
+        selectedId = design.items.first { $0.gangCount > 1 }?.id
+    }
+
     private func persist(_ value: TradeDesign) {
         do { try onSave(value) }
         catch { toast = ToastMessage(text: tr("Could not save: ", "تعذّر الحفظ: ") + error.localizedDescription, isError: true) }
@@ -667,6 +677,8 @@ struct ItemInspectorCard: View {
     /// The design, to list the runs joined to the element and their wires
     var design: TradeDesign? = nil
     var onRun: ((TradeRoute) -> Void)? = nil
+    /// Lamps and switches were given to one another
+    var onDesign: ((TradeDesign) -> Void)? = nil
 
     private var detail: String {
         var parts: [String] = []
@@ -704,6 +716,9 @@ struct ItemInspectorCard: View {
                 if let onRotate { action(tr("Rotate", "تدوير"), "rotate.right", onRotate) }
                 if let onWall { action(tr("Wall", "الحائط"), "rectangle.split.3x1", onWall) }
                 action(tr("Delete", "حذف"), "trash", onDelete, role: .destructive)
+            }
+            if let design, let onDesign {
+                LampLinkStrip(item: item, plan: plan, design: design, onDesign: onDesign)
             }
             if let design, let onRun {
                 ItemRunsStrip(item: item, design: design, onRun: onRun)

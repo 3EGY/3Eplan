@@ -37,8 +37,8 @@ extension ProjectDetailView {
         Color.clear
             .sheet(item: $editingItem) { item in
                 ItemForm(plan: plan, design: project.design, settings: settingsStore.settings, item: item,
-                         onSave: { value in
-                             saveItem(value)
+                         onSave: { value, links in
+                             saveItem(value, links)
                              editingItem = nil
                          },
                          onDelete: {
@@ -196,7 +196,8 @@ extension ProjectDetailView {
                           onClose: { picked = nil },
                           onCopy: { startPlacing(.copyItem(item.id)) },
                           design: project.design,
-                          onRun: { editingRoute = $0 })
+                          onRun: { editingRoute = $0 },
+                          onDesign: { new in changeDesign { d in d = new } })
     }
 
     private func changeDesign(_ change: (inout TradeDesign) -> Void) {
@@ -207,8 +208,9 @@ extension ProjectDetailView {
         persist()
     }
 
-    private func saveItem(_ item: PlanItem) {
+    private func saveItem(_ item: PlanItem, _ links: TradeDesign? = nil) {
         changeDesign { d in
+            if let links { d = links }
             d.put(item)
             TradeEditor.normalizeGroups(&d)
         }

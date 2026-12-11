@@ -10,11 +10,13 @@ struct ItemForm: View {
     let plan: FloorPlanData
     let design: TradeDesign
     let settings: TradeSettings
-    let onSave: (PlanItem) -> Void
+    /// The element, and the design with the lamps and switches given to one another here (nothing: none were)
+    let onSave: (PlanItem, TradeDesign?) -> Void
     let onDelete: () -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var item: PlanItem
+    @State private var linked: TradeDesign?
     @State private var height: String
     @State private var fromLeft: String
     @State private var width: String
@@ -23,7 +25,7 @@ struct ItemForm: View {
     @State private var showDelete = false
 
     init(plan: FloorPlanData, design: TradeDesign, settings: TradeSettings, item: PlanItem,
-         onSave: @escaping (PlanItem) -> Void, onDelete: @escaping () -> Void) {
+         onSave: @escaping (PlanItem, TradeDesign?) -> Void, onDelete: @escaping () -> Void) {
         self.plan = plan
         self.design = design
         self.settings = settings
@@ -81,7 +83,7 @@ struct ItemForm: View {
         let summary = LightText.number(spec.watts, 1) + " " + tr("W", "واط") + " · " + LightText.number(spec.lumens) + " " + tr("lm", "لومن")
         return Section(tr("Light", "الإضاءة")) {
             NavigationLink {
-                LampLightForm(item: item, plan: plan, design: design, spec: lightSpec, onReset: { item.light = nil })
+                LampLightForm(item: item, plan: plan, design: links, wiring: settings.wiring, spec: lightSpec, onReset: { item.resetLight() })
             } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Label(tr("Light settings", "إعدادات الإضاءة"), systemImage: "lightbulb.max")
@@ -89,6 +91,50 @@ struct ItemForm: View {
                 }
             }
         }
+    }
+
+    /// The lamps a switch works, or the switch of a lamp
+    private var linkSection: some View {
+        let chosen = links.wrappedValue
+        let circuits = LightingCircuits.build(chosen)
+        return Section(item.isLamp ? tr("Switch", "المفتاح") : tr("Lamps", "اللمبات")) {
+            NavigationLink {
+                LampLinkEditor(itemId: item.id, plan: plan, wiring: settings.wiring, design: links)
+            } label: {
+                VStack(alignment: .leading, spacing: 3) {
+                    Label(item.isLamp ? tr("The switch that works it", "المفتاح الذي يشغّلها") : tr("The lamps it works", "اللمبات التي يشغّلها"),
+                          systemImage: item.isLamp ? "lightswitch.on" : "lightbulb.2")
+                    ForEach(linkNotes(circuits, chosen), id: \.self) { note in
+                        Text(verbatim: note).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private func linkNotes(_ circuits: LightingCircuits, _ chosen: TradeDesign) -> [String] {
+        if item.isLamp { return [LampLinks.caption(item.id, circuits, chosen)] }
+        guard let info = circuits.lightSwitch(item.id) else { return [] }
+        return info.gangs.indices.map { g in
+            let codes = LampLinks.codes(info.lamps(g), chosen)
+            return info.gangs.count > 1 ? LampLinks.buttonName(g) + ": " + codes : codes
+        }
+    }
+
+    /// The design as chosen here so far; a lamp's own choice goes with the form
+    private var links: Binding<TradeDesign> {
+        Binding(get: {
+            var d = linked ?? design
+            if var own = d.item(item.id), own.typeId != item.typeId || own.light != item.light {
+                own.typeId = item.typeId
+                own.light = item.light
+                d.put(own)
+            }
+            return d
+        }, set: { new in
+            linked = new
+            if item.isLamp { item.light = new.item(item.id)?.light }
+        })
     }
 
     private var lightSpec: Binding<LightSpec> {
@@ -171,6 +217,7 @@ struct ItemForm: View {
                         }
                     }
                 }
+                if item.isLamp || item.isLightSwitch { linkSection }
                 if item.isLamp { lightSection }
                 Section(tr("Notes", "ملاحظات")) {
                     TextField(tr("Notes", "ملاحظات"), text: $item.notes, axis: .vertical).lineLimit(2...5)
@@ -184,7 +231,7 @@ struct ItemForm: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(tr("Cancel", "إلغاء")) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(tr("Save", "حفظ")) { if let p = proposed { onSave(p) } }.fontWeight(.semibold).disabled(proposed == nil)
+                    Button(tr("Save", "حفظ")) { if let p = proposed { onSave(p, linked) } }.fontWeight(.semibold).disabled(proposed == nil)
                 }
             }
             .onChange(of: item.typeId) { _, id in

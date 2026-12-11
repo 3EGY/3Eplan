@@ -144,7 +144,7 @@ struct ProjectListView: View {
         }
         .onAppear {
             if let screen = DemoMode.screen {
-                if screen.hasPrefix("light") || ["model", "plan", "note", "export", "door"].contains(screen), let first = store.projects.first {
+                if screen.hasPrefix("light") || ["model", "plan", "note", "export", "door", "linkcard"].contains(screen), let first = store.projects.first {
                     path = [first.id]
                 }
             } else if !didShowOnboarding {

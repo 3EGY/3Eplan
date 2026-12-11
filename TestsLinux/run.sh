@@ -57,6 +57,7 @@ swiftc \
   ThreeEPlan/Core/Export/Model3D.swift \
   ThreeEPlan/Core/Export/ProjectModel3D.swift \
   ThreeEPlan/Core/Lighting/DayLight.swift \
+  ThreeEPlan/Core/Lighting/LampLinks.swift \
   ThreeEPlan/Core/Lighting/LightBaker.swift \
   ThreeEPlan/Core/Lighting/LightMesh.swift \
   ThreeEPlan/Core/Lighting/LightSpec.swift \
