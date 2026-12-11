@@ -1369,4 +1369,144 @@ check(PlanDrawing.build(plan: naSaved, design: TradeDesign(), stamp: stamp).shap
       && PlanDrawing.build(plan: { var p = naPlan; p.north = naScattered; return p }(), design: TradeDesign(), stamp: stamp)
         .shapes(in: PlanLayers.north).isEmpty, "north arrow in the drawing only when north is known")
 print("PASS north and quick alignment")
+// MARK: - Lighting
+let liMade = Photometry.made(beam: 40, field: 70, shape: .down)
+check(close(liMade.beam, 40, 1.5) && close(liMade.field, 70, 2.5), "a made lamp keeps its angles")
+check(Photometry.made(beam: 360, field: 360, shape: .round).beam == 360, "a bare bulb shines all around")
+let liIES = try! Photometry.read(Data(BuiltInLights.photometry("std:spot38")!.iesText().utf8), fileName: "spot.ies")
+check(close(liIES.lumens, 600, 12) && close(liIES.beam, 38, 2) && close(liIES.watts, 7, 0.01) && liIES.format == .ies, "IES file written and read")
+let liText = "IESNA:LM-63-1995\r\n[MANUFAC] Maker\r\n[LUMINAIRE] Asymmetric 3000K\r\nTILT=NONE\r\n1 1000 2.0 3 2 1 2 0.1 0.6 0\r\n1.0 1.0 18.5\r\n0 45 90\r\n0 90\r\n"
+    + "100 50 0\r\n100, 20, 0\r\n"
+let liAsym = try! Photometry.read(Data(liText.utf8), fileName: "a.ies")
+check(liAsym.planes == [0, 90, 180, 270] && close(liAsym.value(plane: 0, gamma: 45), 100) && close(liAsym.value(plane: 270, gamma: 45), 40)
+      && close(liAsym.value(plane: 45, gamma: 45), 70) && liAsym.name == "Asymmetric 3000K" && liAsym.kelvin == 3000 && close(liAsym.length, 0.6),
+      "IES quarter turn mirrored, multiplier taken")
+func liLDT(symmetry: Int, planes: Int, rows: [[Double]], angles: [Double]) -> String {
+    var l = ["Maker", "1", String(symmetry), String(planes), String(360 / Double(planes)), String(angles.count), "90", "", "Lamp, one", "X-1", "a.ldt", "", "600", "100", "50",
+             "600", "100", "0", "0", "0", "0", "100", "100", "1.0", "0", "1", "1", "LED", "1500", "830", "1B", "14,5"]
+    l += Array(repeating: "0", count: 10)
+    l += (0..<planes).map { String(Double($0) * 360 / Double(planes)) }
+    l += angles.map { String($0) }
+    for r in rows { l += r.map { String($0).replacingOccurrences(of: ".", with: ",") } }
+    return l.joined(separator: "\r\n")
+}
+let liAngles = (0...18).map { Double($0) * 10 }
+let liCosine = liAngles.map { max(0, cos($0 * .pi / 180)) * 1000 / Double.pi }
+let liRound = try! Photometry.read(Data(liLDT(symmetry: 1, planes: 24, rows: [liCosine], angles: liAngles).utf8), fileName: "a.ldt")
+check(close(liRound.lumens, 1500, 30) && close(liRound.watts, 14.5) && liRound.kelvin == 3000 && liRound.name == "Lamp, one" && liRound.planes == [0],
+      "EULUMDAT file read, decimal commas too")
+let liLong = try! Photometry.read(Data(liLDT(symmetry: 4, planes: 8, rows: [liCosine, liCosine.map { $0 * 2 }, liCosine.map { $0 * 3 }], angles: liAngles).utf8), fileName: "b.ldt")
+check(close(liLong.value(plane: 0, gamma: 0), 3 * 477.46, 2) && close(liLong.value(plane: 90, gamma: 0), 477.46, 1) && close(liLong.value(plane: 180, gamma: 0), 3 * 477.46, 2),
+      "EULUMDAT turned so that 0 is along the lamp")
+check((try? Photometry.read(Data("hello".utf8), fileName: "x.ies")) == nil && (try? Photometry.read(Data([0xff, 0xfe, 0]), fileName: "x.ldt")) == nil, "other files are refused")
+let liTable = LightTable(liMade)
+check(liTable.planeCount == 1 && liTable.values.count == LightTable.angleCount, "lookup table")
+
+// Lamp settings saved with the project; older ones open without
+var liItem = rtLampA
+liItem.light = LightSpec(watts: 10, lumens: 900, kelvin: 4000, beam: 24, field: 40)
+liItem.light?.ies = "a.ies"
+let liBack = try! JSONDecoder().decode(PlanItem.self, from: JSONEncoder().encode(liItem))
+check(liBack.light == liItem.light && (try! JSONDecoder().decode(PlanItem.self, from: JSONEncoder().encode(rtLampA))).light == nil, "lamp settings saved and read")
+check((try! JSONDecoder().decode(LightSpec.self, from: Data("{\"watts\":5,\"shape\":\"?\"}".utf8))).lumens == 800, "lamp settings missing a value open")
+var liWarm = LightSpec(), liCool = LightSpec()
+liWarm.kelvin = 2700
+liCool.kelvin = 6500
+check(liWarm.rgb.r > liWarm.rgb.b && liCool.rgb.b > liCool.rgb.r, "warm is redder, cool is bluer")
+
+// Circuits: a lamp lights only with its runs laid to a switch that is fed
+let liOn = LightingCircuits.build(rtD)
+check(liOn.lamps.count == 2 && liOn.lamps.allSatisfy { $0.problem == nil && $0.switches == [rtSwitch.id] }
+      && liOn.lightSwitch(rtSwitch.id)?.gangs.first?.count == 2, "lamps work from their switch")
+check(LightingCircuits.build(rtDesign).lamps.allSatisfy { $0.problem == .noSwitch }, "no runs, no light")
+func liWithout(_ kind: CircuitKind) -> LightingCircuits.Problem? {
+    var d = rtD
+    d.routes.removeAll { $0.kind == kind }
+    return LightingCircuits.build(d).lamp(rtLampA.id)?.problem
+}
+check(liWithout(.switchFeed) == .switchNotFed && liWithout(.homeRun) == .boxNotWired && liWithout(.lighting) == .noSwitch, "why a lamp stays dark")
+var liNoPanel = rtD
+liNoPanel.removeItem(rtPanel.id)
+check(LightingCircuits.build(liNoPanel).lamp(rtLampA.id)?.problem == .noPanel, "no panel, no light")
+var liBare = rtD
+for i in liBare.routes.indices where liBare.routes[i].kind == .lighting { liBare.routes[i].conductors = [.wire(.neutral, .black, 1.5)] }
+check(LightingCircuits.build(liBare).lamp(rtLampA.id)?.problem == .wires, "a run with no live wire")
+var liState = LightingState()
+check(liOn.levels(liState, design: rtD)[rtLampA.id] == 1, "on at first")
+liState.off = [LightingCircuits.key(rtSwitch.id, 0)]
+check(liOn.levels(liState, design: rtD)[rtLampA.id] == 0, "turned off at its switch")
+liState = LightingState()
+check(LightingCircuits.build(rtDesign).levels(liState, design: rtDesign).values.allSatisfy { $0 == 0 }, "dark without runs")
+liState.needsRuns = false
+check(LightingCircuits.build(rtDesign).levels(liState, design: rtDesign).values.allSatisfy { $0 == 1 }, "unless runs are not asked for")
+let liStateBack = try! JSONDecoder().decode(LightingState.self, from: JSONEncoder().encode(liState))
+check(liStateBack == liState && (try! JSONDecoder().decode(LightingState.self, from: Data("{}".utf8))) == LightingState(), "lighting state saved and read")
+
+// Two-way switches and a double switch
+var liTwo = rtDesign
+liTwo.removeItem(rtSwitch.id)
+func liPut(_ type: String, _ at: Vec3, _ wall: String) -> PlanItem {
+    var item = PlanItem(code: "L-\(liTwo.items.count)", typeId: type, position: at)
+    item.roomId = "R1"
+    item.wallId = wall
+    liTwo.put(item)
+    return item
+}
+let liWayA = liPut("el.sw2way", Vec3(2.6, 0, 1.2), "W1"), liWayB = liPut("el.sw2way", Vec3(0, 2.5, 1.2), "W4")
+let liTwoD = RoutePlanner.run(rtPlan, design: liTwo, trade: .electrical, settings: rtWiring).design
+let liTwoC = LightingCircuits.build(liTwoD)
+check(Set(liTwoC.lamp(rtLampA.id)?.switches ?? []) == Set([liWayA.id, liWayB.id]) && liTwoC.lamp(rtLampA.id)?.problem == nil, "two switches work one lamp")
+var liFlip = LightingState()
+liFlip.off = [LightingCircuits.key(liWayA.id, 0)]
+check(liTwoC.levels(liFlip, design: liTwoD)[rtLampA.id] == 0, "off from one end")
+liFlip.off.insert(LightingCircuits.key(liWayB.id, 0))
+check(liTwoC.levels(liFlip, design: liTwoD)[rtLampA.id] == 1, "and on from the other")
+var liDouble = rtDesign
+if let i = liDouble.items.firstIndex(where: { $0.id == rtSwitch.id }) { liDouble.items[i].typeId = "el.sw2" }
+let liDoubleC = LightingCircuits.build(RoutePlanner.run(rtPlan, design: liDouble, trade: .electrical, settings: rtWiring).design)
+check(liDoubleC.lightSwitch(rtSwitch.id)?.gangs.map(\.count) == [1, 1], "a double switch has a lamp on each button")
+
+// Time of day
+check(DayLight.at(hour: 12).share > 0.9 && DayLight.at(hour: 23).share == 0 && DayLight.at(hour: 12, amount: 0).share == 0 && DayLight.at(hour: 23).sun == nil, "day and night")
+check(DayLight.at(hour: 9, north: Vec2(0, 1)).sun!.x > 0 && DayLight.at(hour: 15, north: Vec2(0, 1)).sun!.x < 0 && DayLight.at(hour: 12).sun!.y < 0, "the sun goes from east to west, by the south")
+
+// Light on the surfaces
+check(RoomMap(plan).at(2, 1.5) == 0 && RoomMap(plan).at(2, -2) == RoomMap.outside && RoomMap(plan).at(1, -0.06) == RoomMap.wall, "which room a spot is in")
+let liBaker = LightBaker(plan: rtPlan, design: rtD, points: 4000)
+let liStart = Date()
+liBaker.finishAll()
+let liNight = LightingState()
+let liLit = liBaker.colors(liNight, design: rtD)
+check(liBaker.isDone && liLit.count == liBaker.mesh.count * 3 && liBaker.mesh.model.parts.reduce(0) { $0 + $1.positions.count } == liBaker.mesh.count, "every point of the model has its light")
+let liRoom = liBaker.report(liNight, design: rtD).first!
+check(liRoom.lamps == 2 && liRoom.working == 2 && liRoom.average > 60 && liRoom.average < 500 && close(liRoom.now, liRoom.average, 0.01) && liRoom.lowest > 10, "light of a room in lux")
+// Straight under one lamp of 1600 lm over 120 degrees: about 1600 / 3 candela
+let liOne = LightBaker(plan: rtPlan, design: rtDesign, points: 2000)
+liOne.finishAll()
+var liAll = LightingState()
+liAll.needsRuns = false
+check(close(liOne.report(liAll, design: rtDesign).first!.average, liRoom.average, 1), "the same with the runs left out")
+var liDark = LightingState()
+liDark.off = [LightingCircuits.key(rtSwitch.id, 0)]
+check(liBaker.colors(liDark, design: rtD).allSatisfy { $0 == 0 }, "at night with the lamps off it is dark")
+check(liBaker.colors(liNight, design: rtDesign).allSatisfy { $0 == 0 }, "and with no runs laid")
+var liNoon = liDark
+liNoon.hour = 12
+liBaker.setSun(DayLight.at(hour: 12).sun)
+liBaker.finishAll()
+let liDay = liBaker.colors(liNoon, design: rtD)
+check(liDay.contains { $0 > 100 } && liDay.allSatisfy { $0.isFinite && $0 >= 0 }, "daylight at noon")
+// Turning a lamp down keeps what was worked out
+var liDim = rtD
+for i in liDim.items.indices where liDim.items[i].isLamp { liDim.items[i].light = LightSpec.standard("el.lceil"); liDim.items[i].light!.lumens = 800 }
+let liKept = LightBaker(plan: rtPlan, design: liDim, points: 4000, reuse: liBaker)
+check(liKept.isDone && close(liKept.report(liNight, design: liDim).first!.average, liRoom.average / 2, 0.5), "half the lumens, half the lux, at once")
+for i in liDim.items.indices where liDim.items[i].isLamp { liDim.items[i].light!.beam = 30; liDim.items[i].light!.field = 50 }
+let liNarrow = LightBaker(plan: rtPlan, design: liDim, points: 4000, reuse: liBaker)
+check(!liNarrow.isDone, "another beam is worked out again")
+liNarrow.finishAll()
+check(liNarrow.report(liNight, design: liDim).first!.highest > 400, "a narrow beam is brighter under the lamp")
+let liGLB = liBaker.mesh.model.glb()
+check(liGLB.count > 10000 && liBaker.mesh.model.parts.allSatisfy { $0.info.contains { $0.0 == "v0" } }, "the lit model as a file")
+print("PASS lighting (\(liBaker.mesh.count) points, \(String(format: "%.1f", Date().timeIntervalSince(liStart))) s, \(Int(liRoom.average)) lux)")
 print("ALL PASS")

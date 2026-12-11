@@ -56,6 +56,13 @@ swiftc \
   ThreeEPlan/Core/Drawing/DrawingDetails.swift \
   ThreeEPlan/Core/Export/Model3D.swift \
   ThreeEPlan/Core/Export/ProjectModel3D.swift \
+  ThreeEPlan/Core/Lighting/DayLight.swift \
+  ThreeEPlan/Core/Lighting/LightBaker.swift \
+  ThreeEPlan/Core/Lighting/LightMesh.swift \
+  ThreeEPlan/Core/Lighting/LightSpec.swift \
+  ThreeEPlan/Core/Lighting/LightingCircuits.swift \
+  ThreeEPlan/Core/Lighting/Photometry.swift \
+  ThreeEPlan/Core/Lighting/RayScene.swift \
   "$tmp/DeviceInfoStub.swift" \
   TestsLinux/main.swift \
   -o "$tmp/test"

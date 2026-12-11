@@ -119,7 +119,12 @@ private struct Layout {
         for room in plan.rooms {
             let inRoom = items.filter { roomId(of: $0) == room.id }
             let switches = inRoom.filter { RoutePlanner.lightingSwitches.contains($0.typeId) }
-            let lamps = inRoom.filter { RoutePlanner.lights.contains($0.typeId) }
+            // Lamps of the room, and those anywhere that one of its switches was chosen for
+            let lamps = items.filter { i in
+                guard RoutePlanner.lights.contains(i.typeId) else { return false }
+                if let sw = chosenSwitch(for: i, in: items) { return roomId(of: sw) == room.id }
+                return roomId(of: i) == room.id
+            }
             let sockets = inRoom.filter { RoutePlanner.generalSockets.contains($0.typeId) }
             // Appliance switch to its unit, nearest first
             var targetsLeft = inRoom.filter { t in RoutePlanner.applianceTargets.values.contains { $0.contains(t.typeId) } }
@@ -134,8 +139,15 @@ private struct Layout {
             // Lights go with the nearest switch, then on from light to light
             if !switches.isEmpty {
                 var groups: [UUID: [PlanItem]] = [:]
+                let twoWay = switches.filter { $0.typeId == "el.sw2way" }
                 for lamp in lamps {
-                    if let sw = switches.min(by: { distance(lamp, $0) < distance(lamp, $1) }) { groups[sw.id, default: []].append(lamp) }
+                    guard var sw = chosenSwitch(for: lamp, in: switches) ?? switches.min(by: { distance(lamp, $0) < distance(lamp, $1) }) else { continue }
+                    // Two-way switches work the same lamps: the wires go to the first of them
+                    if sw.typeId == "el.sw2way", let first = twoWay.first { sw = first }
+                    groups[sw.id, default: []].append(lamp)
+                }
+                if let first = twoWay.first, groups[first.id] != nil {
+                    for other in twoWay.dropFirst() { layTravellers(from: other, to: first) }
                 }
                 for sw in switches {
                     var last = sw
@@ -178,6 +190,20 @@ private struct Layout {
             for (outlet, router) in outlets { lay(.data, layer: .data, from: outlet, to: router, hub: router) }
         }
         return boxes
+    }
+
+    /// The light switch chosen for a lamp in its settings
+    func chosenSwitch(for lamp: PlanItem, in list: [PlanItem]) -> PlanItem? {
+        guard let id = lamp.light?.switchId else { return nil }
+        return list.first { $0.id == id && RoutePlanner.lightingSwitches.contains($0.typeId) }
+    }
+
+    /// The wires between two switches that work the same lamps
+    mutating func layTravellers(from a: PlanItem, to b: PlanItem) {
+        let before = design.routes.count
+        lay(.lighting, layer: .lighting, from: a, to: b)
+        guard design.routes.count > before else { return }
+        design.routes[design.routes.count - 1].conductors = [.wire(.traveller, .red, 1.5), .wire(.traveller, .black, 1.5)]
     }
 
     /// A room box in the ceiling, a little into the room from the switch by the door (else the first socket)

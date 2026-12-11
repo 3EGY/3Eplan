@@ -30,6 +30,8 @@ struct PlanItem: Codable, Identifiable, Equatable {
     var autoAdjusted = false
     /// Where the element came from: plan, wall, camera, scan, auto
     var source = "plan"
+    /// How a lamp lights (nothing: the usual of its type)
+    var light: LightSpec?
 
     var catalog: CatalogItem { Catalog.item(typeId) }
     var trade: Trade { catalog.trade }
@@ -56,7 +58,7 @@ struct PlanItem: Codable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, code, typeId, status, layer, position, wallId, roomId, notes, groupId, rotation, size, autoAdjusted, source
+        case id, code, typeId, status, layer, position, wallId, roomId, notes, groupId, rotation, size, autoAdjusted, source, light
         /// Saved by version 0.4 and earlier (ElectricalPoint)
         case kind
     }
@@ -81,6 +83,7 @@ struct PlanItem: Codable, Identifiable, Equatable {
         size = try c.decodeIfPresent(Vec3.self, forKey: .size)
         autoAdjusted = try c.decodeIfPresent(Bool.self, forKey: .autoAdjusted) ?? false
         source = try c.decodeIfPresent(String.self, forKey: .source) ?? "plan"
+        light = try? c.decodeIfPresent(LightSpec.self, forKey: .light)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -99,6 +102,7 @@ struct PlanItem: Codable, Identifiable, Equatable {
         try c.encodeIfPresent(size, forKey: .size)
         try c.encode(autoAdjusted, forKey: .autoAdjusted)
         try c.encode(source, forKey: .source)
+        try c.encodeIfPresent(light, forKey: .light)
     }
 
     /// Element kinds of the 0.4 electrical editor → catalog types
