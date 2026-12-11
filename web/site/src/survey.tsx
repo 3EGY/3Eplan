@@ -20,6 +20,7 @@ import { askText, attempt, cls, Icon, IconButton, message, openMenu, openSheet, 
 import type { ModelHit, ModelOptions } from './view3d'
 
 const ModelView = lazy(() => import('./view3d').then((m) => ({ default: m.ModelView })))
+const Lighting = lazy(() => import('./lighting').then((m) => ({ default: m.Lighting })))
 
 type Tool = 'inspect' | 'measure' | 'note'
 interface Move { id: string; distance: number; origin: ReturnType<Session['snapshot']>; marked: boolean }
@@ -55,10 +56,12 @@ function stairCenter(id: string): Vec2 | null {
 /** Something that goes where the plan is tapped next */
 interface Carry { kind: 'item' | 'copy' | 'stair'; id: string }
 
-export function Survey({ s }: { s: Session }) {
+export type SurveyMode = 'model' | 'plan' | 'light'
+
+export function Survey({ s, start = 'model' }: { s: Session; start?: SurveyMode }) {
   const rev = s.rev.value
   const plan = s.plan
-  const [mode, setMode] = useState<'model' | 'plan'>('model')
+  const [mode, setMode] = useState<SurveyMode>(start)
   const [room, setRoom] = useState<string | null>(null)
   const [tool, setTool] = useState<Tool>('inspect')
   const [hidden, setHidden] = useHidden(s.project.id)
@@ -355,7 +358,7 @@ export function Survey({ s }: { s: Session }) {
   return (
     <div class="work">
       <div class="surveyhead">
-        <Segmented value={mode} onChange={(m) => { if (move) endMove(true); setMode(m); setPlacing(null); setCarry(null); setWallStart(null) }} options={[['model', L('3D model')], ['plan', L('Floor plan')]]} />
+        <Segmented value={mode} onChange={(m) => { if (move) endMove(true); setMode(m); setPlacing(null); setCarry(null); setWallStart(null) }} options={[['model', L('3D model')], ['plan', L('Floor plan')], ['light', tr('Lighting', 'الإضاءة')]]} />
         <div class="chips">
           <button class={cls('chip', 'small', !room && 'on')} onClick={() => setRoom(null)}>{L('All')}</button>
           {plan.rooms.map((r) => (
@@ -367,7 +370,11 @@ export function Survey({ s }: { s: Session }) {
           <button class="chip small" onClick={() => addRoom(s)}><Icon name="plus" size={15} />{tr('Room', 'غرفة')}</button>
         </div>
       </div>
-      <div class="work split">
+      {mode === 'light' ? (
+        <Suspense fallback={<div class="work"><div class="boot"><span class="spinner" /></div></div>}>
+          <Lighting s={s} room={room} openTrade={() => openTrade(s, 'electrical')} />
+        </Suspense>
+      ) : <div class="work split">
         <div class="main">
           <div class={cls('stage', mode === 'model' && 'model')}>
             {mode === 'model'
@@ -438,7 +445,7 @@ export function Survey({ s }: { s: Session }) {
                 : chosen.object ? <ObjectCard s={s} object={chosen.object} close={() => setPicked(null)} />
                   : layersOpen && <LayersPanel layers={layers} hidden={hidden} onChange={setHidden} open={openMember} close={() => setLayersOpen(false)} />
         )}
-      </div>
+      </div>}
     </div>
   )
 }

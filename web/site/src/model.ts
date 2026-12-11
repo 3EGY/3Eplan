@@ -55,9 +55,14 @@ export interface Plan {
 export type Trade = 'electrical' | 'plumbing' | 'finishes' | 'carpentry' | 'furniture'
 export type Status = 'existing' | 'proposed'
 export interface Conductor { role: string; color: string; sizeMM2: number; cable: string }
+/** How a lamp lights */
+export interface LightSpec {
+  watts: number; lumens: number; kelvin: number; beam: number; field: number; shape: 'down' | 'upDown' | 'round'; cri: number; level: number
+  maintenance: number; tilt: number; turn: number; color?: string; ies?: string; switchId?: string; gang?: number
+}
 export interface Item {
   id: string; code: string; typeId: string; status: Status; layer: string; position: Vec3; wallId?: string; roomId?: string
-  notes: string; groupId?: string; rotation: number; size?: Vec3; autoAdjusted: boolean; source: string
+  notes: string; groupId?: string; rotation: number; size?: Vec3; autoAdjusted: boolean; source: string; light?: LightSpec
 }
 export interface Route {
   id: string; code: string; layer: string; startId: string; endId: string; waypoints: Vec2[]; elevation: number
@@ -68,6 +73,9 @@ export interface Design {
   items: Item[]; routes: Route[]; finishes: Finish[]; counters: Record<string, number>; nextRoute: number
   maxRunMeters: number; maxBends: number
 }
+/** Lamps that give light, and the switches that work them */
+export const isLamp = (typeId: string) => ['el.lceil', 'el.lspot', 'el.lchand', 'el.lpanel', 'el.lstrip', 'el.lwall', 'el.lout'].includes(typeId)
+export const isLightSwitch = (typeId: string) => ['el.sw1', 'el.sw2', 'el.sw3', 'el.sw2way', 'el.swdim'].includes(typeId)
 export interface Project { id: string; name: string; createdAt: string; updatedAt: string; plan: Plan; design: Design; spatial?: unknown }
 
 export interface Settings {

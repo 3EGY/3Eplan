@@ -63,5 +63,9 @@ export async function deleteDrawing(id: string) {
 export const getValue = <T>(key: string) => run<T | undefined>('values', 'readonly', (s) => s.get(key))
 export const putValue = (key: string, value: unknown) => run('values', 'readwrite', (s) => s.put(value, key))
 
+export const deleteValue = (key: string) => run('values', 'readwrite', (s) => s.delete(key))
+/** Every value whose key starts so */
+export const valuesUnder = <T>(prefix: string) => run<T[]>('values', 'readonly', (s) => s.getAll(IDBKeyRange.bound(prefix, prefix + '\uffff')))
+
 export const loadSettings = () => getValue<Settings>('settings')
 export const saveSettings = (s: Settings) => putValue('settings', s)

@@ -28,10 +28,10 @@ export interface ModelHit {
 }
 
 /** Plan (z up) to three.js (y up) and back */
-const toScene = (p: Vec3) => new THREE.Vector3(p.x, p.z, -p.y)
-const toPlan = (p: THREE.Vector3): Vec3 => ({ x: p.x, y: -p.z, z: p.y })
+export const toScene = (p: Vec3) => new THREE.Vector3(p.x, p.z, -p.y)
+export const toPlan = (p: THREE.Vector3): Vec3 => ({ x: p.x, y: -p.z, z: p.y })
 
-const parse = (bytes: Uint8Array): Promise<THREE.Group> =>
+export const parse = (bytes: Uint8Array): Promise<THREE.Group> =>
   new GLTFLoader().parseAsync(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer, '').then((g) => g.scene)
 
 function light(scene: THREE.Scene) {
@@ -97,7 +97,7 @@ export class Stage {
   private observer: ResizeObserver
   private size = { w: 1, h: 1 }
   /** What was framed, until the person moves the view */
-  private framed: { min: THREE.Vector3; max: THREE.Vector3 } | null = null
+  protected framed: { min: THREE.Vector3; max: THREE.Vector3 } | null = null
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true })
@@ -183,7 +183,7 @@ export class Stage {
 }
 
 /** The model's part an object belongs to */
-function owner(o: THREE.Object3D | null): Record<string, string> | null {
+export function owner(o: THREE.Object3D | null): Record<string, string> | null {
   for (; o; o = o.parent) if (o.userData.type || o.userData.kind) return o.userData
   return null
 }

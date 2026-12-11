@@ -483,13 +483,29 @@ final class LightBaker {
     /// What the surfaces of the rooms give back of this source's light
     private func prepareBounce(_ s: Source) {
         bounce = [:]
+        var landed = 0.0
+        var onSpots: [Int: [Double]] = [:]
+        for r in s.rooms {
+            var list: [Double] = []
+            list.reserveCapacity(patches[r].count)
+            for p in patches[r] {
+                // Over all of the spot, not only its middle: a lamp may hang right under it
+                let e = direct(s, Float(p.place.x), Float(p.place.y), Float(p.place.z), Float(p.normal.x), Float(p.normal.y), Float(p.normal.z),
+                               wide: Float(p.area / Double.pi))
+                list.append(Double(e))
+                landed += Double(e) * p.area
+            }
+            onSpots[r] = list
+        }
+        // No more light lands than the lamp gives
+        let share = landed > 1 ? 1 / landed : 1.0
         for r in s.rooms {
             var b = Bounce()
             var given = 0.0, reflect = 0.0, all = 0.0
-            for p in patches[r] {
+            let list = onSpots[r] ?? []
+            for (i, p) in patches[r].enumerated() {
                 let q = [Float(p.place.x), Float(p.place.y), Float(p.place.z), Float(p.normal.x), Float(p.normal.y), Float(p.normal.z)]
-                let e = Double(direct(s, q[0], q[1], q[2], q[3], q[4], q[5]))
-                let back = e * p.reflect * p.area
+                let back = list[i] * share * p.reflect * p.area
                 given += back
                 reflect += p.reflect * p.area
                 all += p.area
@@ -568,7 +584,7 @@ final class LightBaker {
         return e + soft * (0.5 + 0.5 * open) + bounce.rest * open
     }
 
-    private func direct(_ s: Source, _ px: Float, _ py: Float, _ pz: Float, _ nx: Float, _ ny: Float, _ nz: Float) -> Float {
+    private func direct(_ s: Source, _ px: Float, _ py: Float, _ pz: Float, _ nx: Float, _ ny: Float, _ nz: Float, wide: Float = 0) -> Float {
         var sum: Float = 0
         let n = s.points.count / 3
         let ax = s.axis[0], ay = s.axis[1], az = s.axis[2]
@@ -605,7 +621,7 @@ final class LightBaker {
                 candela = a + (b - a) * ct
             }
             if candela < 1e-7 { continue }
-            let e: Float = candela * facing * inv / max(d2, 0.0025)
+            let e: Float = candela * facing * inv / max(d2 + wide, 0.0025)
             if e < 2e-8 { continue }
             if d > 0.06, rays.blocked(px, py, pz, lx * inv, ly * inv, lz * inv, d - 0.04) { continue }
             sum += e

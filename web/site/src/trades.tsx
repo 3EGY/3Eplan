@@ -6,6 +6,7 @@ import { openExport } from './exports'
 import { deleteItem, itemColor, ItemPalette, ItemRuns, layerTitle, layRuns, openFinishes, openItem, openItemPicker, openLights, openRun, openRuns, placeItem, runInfos, StatusPicker } from './forms'
 import { scanMessage } from './home'
 import { cm, meters, tr, unit } from './i18n'
+import { LightButton } from './lamps'
 import type { Item, Route, Status, Vec2, Wall } from './model'
 import { pointInPolygon, segmentDistance, sub, v2 } from './model'
 import { PlanView, zoomPlan } from './plan2d'
@@ -317,6 +318,7 @@ export function ItemCard({ s, item, close, move, copy, wall }: { s: Session; ite
       </div>
       <div class="actions wrap">
         {button(tr('Edit', 'تعديل'), 'sliders', () => openItem(s, item, close))}
+        <LightButton s={s} item={item} />
         {button(tr('Move', 'نقل'), 'move', move)}
         {button(tr('Copy', 'نسخ'), 'copy', copy)}
         {type.mount === 'floor' && button(tr('Rotate', 'تدوير'), 'rotate', rotate)}

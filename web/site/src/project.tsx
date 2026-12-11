@@ -14,6 +14,7 @@ import { RoomSheet } from './rooms'
 import type { Session } from './state'
 import { go } from './state'
 import * as store from './store'
+import type { SurveyMode } from './survey'
 import { Survey } from './survey'
 import { openTakeoff } from './takeoff'
 import { ask, askText, attempt, forwardIcon, Icon, IconButton, message, NavBar, openMenu, openSheet, Section, Segmented, toast } from './ui'
@@ -57,6 +58,7 @@ export const openTrade = (s: Session, trade: string) => go(`/p/${s.project.id}/t
 export function ProjectScreen({ session: s }: { session: Session }) {
   s.rev.value
   const [tab, setTab] = useState<'overview' | 'survey'>('overview')
+  const [start, setStart] = useState<SurveyMode>('model')
   const [backup, setBackup] = useState(false)
   useEffect(() => { void store.getValue(backupKey(s.project.id)).then((v) => setBackup(!!v)) }, [s, s.rev.value])
   useEffect(() => findStairs(s), [s])
@@ -76,11 +78,11 @@ export function ProjectScreen({ session: s }: { session: Session }) {
           ])} />
         </>} />
       <div class="pagetabs">
-        <Segmented value={tab} onChange={setTab} options={[
+        <Segmented value={tab} onChange={(t) => { setStart('model'); setTab(t) }} options={[
           ['overview', L('Workspace.overview')], ['survey', L('Workspace.survey')],
         ]} />
       </div>
-      {tab === 'overview' ? <Overview s={s} survey={() => setTab('survey')} /> : <Survey s={s} />}
+      {tab === 'overview' ? <Overview s={s} survey={(mode) => { setStart(mode); setTab('survey') }} /> : <Survey s={s} start={start} />}
     </div>
   )
 }
@@ -106,7 +108,7 @@ function Wide({ icon, color, title, detail, onClick }: { icon: string; color: st
   )
 }
 
-function Overview({ s, survey }: { s: Session; survey: () => void }) {
+function Overview({ s, survey }: { s: Session; survey: (mode: SurveyMode) => void }) {
   const { plan, design } = s
   const warn = design.routes.length > 0 && call<{ warning: boolean }[]>('runs.info').some((r) => r.warning)
   const detail = (trade: string) => {
@@ -148,7 +150,8 @@ function Overview({ s, survey }: { s: Session; survey: () => void }) {
         <div class="sectionhead"><b>{L('Workspace.workflow')}</b></div>
         <section class="group"><div class="card wides">
           <Wide icon="list" color="#1ba3a3" title={tr('Quantities', 'الحصر')} detail={tr('Counts, lengths and areas of every trade, with Excel export', 'أعداد وأطوال ومساحات كل التخصصات مع تصدير Excel')} onClick={() => openTakeoff(s)} />
-          <Wide icon="cube" color="#0a7aff" title={L('Workspace.survey')} detail={L('Workspace.survey.help')} onClick={survey} />
+          <Wide icon="cube" color="#0a7aff" title={L('Workspace.survey')} detail={L('Workspace.survey.help')} onClick={() => survey('model')} />
+          <Wide icon="light" color="#f5a300" title={tr('Realistic lighting', 'الإضاءة الواقعية')} detail={tr('Lamps and their switches, the time of day, light in lux, and IES files', 'اللمبات ومفاتيحها، ووقت اليوم، وشدة الإضاءة باللوكس، وملفات IES')} onClick={() => survey('light')} />
           <Wide icon="image" color="#5856d6" title={L('Workspace.photos')} detail={L('Workspace.photos.help')} onClick={() => openSheet((c) => <PhotoGallery session={s} close={c} />)} />
         </div></section>
       </div>

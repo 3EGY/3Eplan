@@ -36,7 +36,12 @@ async function instantiate() {
   if (state.settings) call('settings', { settings: state.settings })
   const p = state.project?.()
   if (p) call('project.open', { project: p })
+  for (const again of onStart) again()
 }
+
+/** What else to hand the core again when it starts anew */
+const onStart: (() => void)[] = []
+export const onCoreStart = (again: () => void) => { onStart.push(again) }
 
 /** The core is one compressed file (WebAssembly, gzip), kept by the browser's cache */
 export async function loadCore(progress?: (fraction: number) => void) {
