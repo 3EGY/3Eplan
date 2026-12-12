@@ -13,6 +13,7 @@ Collections created:
   Ceilings         ceilings (hidden by default)
   Openings_Ref     wireframe reference boxes for doors and windows (not rendered); custom properties hold type and size
   Columns          manually tagged columns become boxes; detected pilasters are already part of the walls, so only a marker with size properties is added
+  Stairs           every step of the staircases
   Annotations      user notes and measurements (Empty objects; custom properties hold text and photo paths)
   Photo_Cameras    one camera per site photo (same position, direction and field of view as the photo; the photo is the camera background).
                    Switch the viewport to a camera (numpad 0) to overlay the whitebox on the real photo
@@ -115,23 +116,85 @@ def wall_pieces(length, height, openings):
         z0 = max(0.0, o["sillHeight"])
         z1 = min(height, o["sillHeight"] + o["height"])
         if b - a > 0.01 and z1 - z0 > 0.01:
-            spans.append((a, b, z0, z1))
+            spans.append((a, b, z0, z1, o.get("below", "wall") == "wall", o.get("above", "wall") == "wall"))
     spans.sort()
     pieces = []
     cursor = 0.0
-    for a, b, z0, z1 in spans:
+    for a, b, z0, z1, below, above in spans:
         a = max(a, cursor)
         if a > cursor + eps:
             pieces.append((cursor, a, 0.0, height))
         if b > a + eps:
-            if z0 > eps:
+            if below and z0 > eps:
                 pieces.append((a, b, 0.0, z0))
-            if z1 < height - eps:
+            if above and z1 < height - eps:
                 pieces.append((a, b, z1, height))
         cursor = max(cursor, b)
     if cursor < length - eps:
         pieces.append((cursor, length, 0.0, height))
     return pieces
+
+
+def stair_steps(st):
+    """Same algorithm as Stair.layout in the app: (corner points, top level, is landing) of every step, from the bottom up.
+    A corner of winding steps is one block."""
+    yaw, w, t = st["yaw"], st["width"], st["tread"]
+    shape = st.get("shape", "straight")
+    turns = {"straight": 0, "lShape": 1, "uShape": 1, "threeFlights": 2}.get(shape, 0)
+    winders = st.get("winders") or 0
+    corner = min(winders, 4) if shape in ("lShape", "threeFlights") and winders >= 2 else 1
+    n = min(max(st["steps"], 2 if turns == 0 else turns + 1 + turns * corner), 200)
+    riser, base = st["rise"] / n, st.get("base", 0.0)
+    side = 1.0 if st.get("turnsRight", True) else -1.0
+    depth, gap = max(st.get("landing") or w, 0.01), st.get("gap")
+
+    free = n - turns * corner
+    if turns == 0:
+        flights = [n]
+    elif turns == 1:
+        first = min(max(st.get("firstSteps") or free // 2, 1), free - 1)
+        flights = [first, free - first]
+    else:
+        middle = min(max(st.get("middleSteps") or free // 4, 1), free - 2)
+        rest = free - middle
+        first = min(max(st.get("firstSteps") or (rest + 1) // 2, 1), rest - 1)
+        flights = [first, middle, rest - first]
+    middle_tread = t
+    if turns == 2 and gap is not None and gap > t * flights[1] * 0.5:
+        middle_tread = gap / flights[1]
+
+    x, y = st["start"]["x"], st["start"]["y"]
+    dx, dy = math.cos(yaw), math.sin(yaw)
+    across, k, out = w, 0, []
+
+    def block(u0, u1, v0, v1):
+        # u to the right hand, v ahead of the point reached
+        pts = [(x + dy * u + dx * v, y - dx * u + dy * v) for u, v in ((u0, v0), (u1, v0), (u1, v1), (u0, v1))]
+        area = sum(p[0] * q[1] - q[0] * p[1] for p, q in zip(pts, pts[1:] + pts[:1]))
+        return pts if area > 0 else pts[::-1]
+
+    for i, count in enumerate(flights):
+        deep = middle_tread if i == 1 else t
+        for j in range(count):
+            k += 1
+            out.append((block(-across / 2, across / 2, j * deep, (j + 1) * deep), base + riser * k, False))
+        x, y = x + dx * deep * count, y + dy * deep * count
+        if i + 1 == len(flights):
+            break
+        if shape == "uShape":
+            reach = side * (across + max(gap or 0.0, 0.0))
+            k += 1
+            out.append((block(-side * across / 2, reach + side * across / 2, 0.0, depth), base + riser * k, True))
+            x, y = x + dy * reach, y - dx * reach
+            dx, dy = -dx, -dy
+        else:
+            ahead = depth if i == 0 else w
+            out.append((block(-across / 2, across / 2, 0.0, ahead), base + riser * (k + 1), corner == 1))
+            k += corner
+            x, y = x + dx * ahead / 2 + dy * side * across / 2, y + dy * ahead / 2 - dx * side * across / 2
+            dx, dy = dy * side, -dx * side
+            across = ahead
+    return out, riser, base
 
 
 def end_extensions(wall, walls):
@@ -207,6 +270,7 @@ def build(scene_path):
     ceilings_col = get_collection("Ceilings", hide_viewport=True, hide_render=True)
     openings_col = get_collection("Openings_Ref", hide_render=True)
     columns_col = get_collection("Columns")
+    stairs_col = get_collection("Stairs")
     notes_col = get_collection("Annotations", hide_render=True)
 
     wall_mat = get_material("Whitebox_Wall", (0.95, 0.95, 0.95, 1))
@@ -288,6 +352,19 @@ def build(scene_path):
         obj["width_mm"] = round(col["width"] * 1000)
         obj["depth_mm"] = round(col["depth"] * 1000)
         obj["source"] = col.get("source", "")
+
+    for st in data.get("stairs", []):
+        steps, riser, base = stair_steps(st)
+        for i, (pts, top, landing) in enumerate(steps):
+            slab = min(max(st.get("waist") or 0.15, 0.02), 1.0)
+            z0 = base if st.get("under") == "solid" else max(base, top - (slab if landing else riser + slab))
+            if top <= z0:
+                continue
+            (ax, ay), (bx, by), (cx, cy), (dx, dy) = pts
+            obj = make_box(f"Stair_{st['id']}_{i + 1}", ((ax + cx) / 2, (ay + cy) / 2, (z0 + top) / 2),
+                           (math.hypot(bx - ax, by - ay), math.hypot(dx - ax, dy - ay), top - z0),
+                           math.atan2(by - ay, bx - ax), stairs_col, wall_mat)
+            obj["stair"] = st["id"]
 
     for a in data.get("annotations", []):
         p = a["position"]

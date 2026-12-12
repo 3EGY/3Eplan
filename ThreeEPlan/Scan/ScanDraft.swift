@@ -14,16 +14,13 @@ struct ScanDraft: Identifiable {
     var id: UUID { info.id }
 }
 
-/// Unfinished scans live in Application Support/ScanDrafts/<id>/: draft.json (names, photos), rooms.json (the rooms
+/// Unfinished scans live in the app's folder, Unfinished Scans/<id>/: draft.json (names, photos), rooms.json (the rooms
 /// RoomPlan built), photos/ and worldmap.arexperience. Building the project moves these files into it.
 enum ScanDraftStorage {
     static let infoFile = "draft.json"
     static let roomsFile = "rooms.json"
 
-    static var root: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent("ScanDrafts", isDirectory: true)
-    }
+    static var root: URL { AppFolders.scans }
 
     static func directory(_ id: UUID) -> URL { root.appendingPathComponent(id.uuidString, isDirectory: true) }
 

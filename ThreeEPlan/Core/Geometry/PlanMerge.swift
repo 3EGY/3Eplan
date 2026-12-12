@@ -97,6 +97,10 @@ enum PlanMerge {
             p.columns[i].center = t.apply(p.columns[i].center)
             p.columns[i].yaw += t.angle
         }
+        for i in p.stairs.indices {
+            p.stairs[i].start = t.apply(p.stairs[i].start)
+            p.stairs[i].yaw += t.angle
+        }
         for i in p.fixtures.indices {
             p.fixtures[i].center = t.apply(p.fixtures[i].center)
             p.fixtures[i].yaw += t.angle
@@ -304,6 +308,11 @@ enum PlanMerge {
             copy.id = uniqueId("C", taken: &columnIds)
             copy.wallIds = c.wallIds.compactMap { id in carrierNear(id, c.center) }
             plan.columns.append(copy)
+        }
+        for s in addition.stairs {
+            var copy = s
+            copy.id = Stair.newId(in: plan.stairs.map(\.id))
+            plan.stairs.append(copy)
         }
         var fixtureIds = Set(plan.fixtures.map(\.id))
         for f in addition.fixtures {

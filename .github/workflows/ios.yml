@@ -3,6 +3,10 @@ name: Build and test
 on:
   push:
     branches: [ "main", "phase-*/**" ]
+    # The web site has its own workflow
+    paths-ignore:
+      - "web/**"
+      - ".github/workflows/web.yml"
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -23,9 +27,23 @@ jobs:
 
   ios:
     name: iOS build, unit tests and unsigned IPA
-    runs-on: macos-15-intel
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/site/package-lock.json
+
+      # The project viewer's page script (web/site/src/viewer), for the HTML export
+      - name: Viewer script
+        working-directory: web/site
+        run: |
+          npm ci
+          npm run viewer
+          cp public/viewer.js ../../ThreeEPlan/Resources/viewer.js
 
       - name: Generate Xcode project
         run: |
@@ -44,6 +62,20 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Put the app group in the app and the widget
+        run: |
+          # The build is unsigned; an ad-hoc signature carries the shared-folder entitlement for the signing tool to keep
+          APP=$(ls -d build/Build/Products/Release-iphoneos/*.app | head -1)
+          for F in "$APP"/Frameworks/*.framework "$APP"/Frameworks/*.dylib; do
+            [ -e "$F" ] && codesign --force --sign - "$F"
+          done
+          for EXT in "$APP"/PlugIns/*.appex; do
+            [ -d "$EXT" ] && codesign --force --sign - --entitlements ThreeEPlanWidget/ThreeEPlanWidget.entitlements "$EXT"
+          done
+          codesign --force --sign - --entitlements ThreeEPlan/ThreeEPlan.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+          ls "$APP/PlugIns"
 
       - name: Package IPA
         run: |
@@ -72,9 +104,35 @@ jobs:
           sys.exit("no iPhone simulator found")
           ')
           echo "Simulator: $UDID"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcodebuild test \
             -project ThreeEPlan.xcodeproj \
             -scheme ThreeEPlan \
             -destination "id=$UDID" \
             -derivedDataPath build-tests \
             CODE_SIGNING_ALLOWED=NO
+
+      - name: Pictures of the lighting screen
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          APP=$(ls -d build-tests/Build/Products/Debug-iphonesimulator/*.app | head -1)
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          for S in home export exportviewer lightin lightlinks lightfrom linkcard; do
+            xcrun simctl launch --terminate-running-process "$UDID" com.essam.3E.plan -demo $S -AppleLanguages "(ar)" -AppleLocale ar
+            if [ "$S" = exportviewer ]; then sleep 120; else sleep 45; fi
+            xcrun simctl io "$UDID" screenshot "shots/$S.png"
+          done
+
+      - name: Upload the pictures
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: lighting-pictures
+          path: shots
+          if-no-files-found: ignore

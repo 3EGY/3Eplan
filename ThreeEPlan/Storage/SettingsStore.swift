@@ -5,7 +5,10 @@ final class SettingsStore: ObservableObject {
     private static let key = "tradeSettings.v1"
 
     @Published var settings: TradeSettings {
-        didSet { save() }
+        didSet {
+            TradeLook.current = settings.look
+            save()
+        }
     }
 
     init() {
@@ -15,6 +18,7 @@ final class SettingsStore: ObservableObject {
         } else {
             settings = TradeSettings()
         }
+        TradeLook.current = settings.look
     }
 
     func reset() { settings = TradeSettings() }

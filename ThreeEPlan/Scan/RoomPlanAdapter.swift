@@ -199,7 +199,8 @@ enum RoomPlanAdapter {
                                  sitePhotos: sitePhotos)
         plan.recomputeDerived()
         WallCleanup.run(&plan)
-        let design = scannedItems(objects, plan: plan, conv: { conv(position($0)) })
+        var design = scannedItems(objects, plan: plan, conv: { conv(position($0)) })
+        Stair.adopt(plan: &plan, design: &design)
         return ScanResult(plan: plan, design: design, floorY: Double(floorY))
     }
 

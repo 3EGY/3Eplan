@@ -76,12 +76,23 @@ struct TradeSettings: Codable, Equatable {
         var deductDoorsFromSkirting = true
     }
 
+    /// Wall sizes the walls of every project can follow (each wall can be unlinked to keep its own)
+    struct Building: Codable, Equatable {
+        var wallThickness = 0.12
+        var wallHeight = 3.0
+    }
+
+    var building = Building()
     var electrical = Electrical()
     var plumbing = Plumbing()
     var finishes = Finishes()
     var carpentry = Carpentry()
     /// Per-type default centre heights (metres) that override the catalog value
     var heightOverrides: [String: Double] = [:]
+    /// Symbol sizes, network colours, element sizes and colours
+    var look = TradeLook()
+    /// Conduit sizes, wires and colours, under the floor or not, for each kind of run
+    var wiring = WiringSettings()
     /// Route review limits
     var maxRunMeters = 20.0
     var maxBends = 2
@@ -93,11 +104,14 @@ struct TradeSettings: Codable, Equatable {
     /// Decodes settings saved by an older build: unknown keys are ignored and missing keys keep their defaults.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        building = (try? c.decode(Building.self, forKey: .building)) ?? Building()
         electrical = (try? c.decode(Electrical.self, forKey: .electrical)) ?? Electrical()
         plumbing = (try? c.decode(Plumbing.self, forKey: .plumbing)) ?? Plumbing()
         finishes = (try? c.decode(Finishes.self, forKey: .finishes)) ?? Finishes()
         carpentry = (try? c.decode(Carpentry.self, forKey: .carpentry)) ?? Carpentry()
         heightOverrides = (try? c.decode([String: Double].self, forKey: .heightOverrides)) ?? [:]
+        look = (try? c.decode(TradeLook.self, forKey: .look)) ?? TradeLook()
+        wiring = (try? c.decode(WiringSettings.self, forKey: .wiring)) ?? WiringSettings()
         maxRunMeters = (try? c.decode(Double.self, forKey: .maxRunMeters)) ?? 20
         maxBends = (try? c.decode(Int.self, forKey: .maxBends)) ?? 2
     }
@@ -149,5 +163,14 @@ extension TradeSettings.Electrical {
         socketBelowHeight = v(.socketBelowHeight, socketBelowHeight)
         avoidOpenings = v(.avoidOpenings, avoidOpenings)
         mergeDistance = v(.mergeDistance, mergeDistance)
+    }
+}
+
+extension TradeSettings.Building {
+    init(from decoder: Decoder) throws {
+        self.init()
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        wallThickness = (try? c.decode(Double.self, forKey: .wallThickness)) ?? wallThickness
+        wallHeight = (try? c.decode(Double.self, forKey: .wallHeight)) ?? wallHeight
     }
 }

@@ -3,11 +3,49 @@ import SceneKit
 import SwiftUI
 import UIKit
 
-/// Plan coordinates (metres, Z up) ↔ AR world (Y up) of the session the room was scanned in.
+/// Plan coordinates (metres, Z up) ↔ AR world (Y up) of a camera session. In the session the room was scanned in
+/// (or one that recognised its saved map) the plan lies as it is; after lining up with two corners it is turned and
+/// shifted on the floor.
 struct SpatialMapping: Equatable {
-    let floorY: Double
-    func world(_ p: Vec3) -> SIMD3<Float> { SIMD3<Float>(Float(p.x), Float(p.z + floorY), Float(-p.y)) }
-    func plan(_ w: SIMD3<Float>) -> Vec3 { Vec3(Double(w.x), Double(-w.z), Double(w.y) - floorY) }
+    var floorY: Double
+    var placement: PlanPlacement = .identity
+
+    func world(_ p: Vec3) -> SIMD3<Float> {
+        let q = placement.apply(p.xy)
+        return SIMD3<Float>(Float(q.x), Float(p.z + floorY), Float(-q.y))
+    }
+
+    func plan(_ w: SIMD3<Float>) -> Vec3 {
+        let p = placement.inverse(Self.flat(w))
+        return Vec3(p.x, p.y, Double(w.y) - floorY)
+    }
+
+    /// A plan direction in the AR world
+    func worldDirection(_ d: Vec2) -> SIMD3<Float> {
+        let q = placement.applyDirection(d)
+        return SIMD3<Float>(Float(q.x), 0, Float(-q.y))
+    }
+
+    /// A world point in the session's horizontal axes (x, −z), as PlanPlacement uses them
+    static func flat(_ w: SIMD3<Float>) -> Vec2 { Vec2(Double(w.x), Double(-w.z)) }
+
+    /// The plan's frame as an ARKit anchor: plan (x, y, z) sits at anchor (x, z, −y). ARKit keeps the anchor in step with
+    /// the room as it corrects itself, and saves it in a room map.
+    var anchorTransform: simd_float4x4 {
+        let c = Float(cos(placement.yaw)), s = Float(sin(placement.yaw))
+        return simd_float4x4(SIMD4<Float>(c, 0, -s, 0), SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(s, 0, c, 0),
+                             SIMD4<Float>(Float(placement.origin.x), Float(floorY), Float(-placement.origin.y), 1))
+    }
+}
+
+extension SpatialMapping {
+    /// Where an anchor made from `anchorTransform` says the plan is now
+    init(anchor t: simd_float4x4) {
+        let x = t.columns.0
+        self.init(floorY: Double(t.columns.3.y),
+                  placement: PlanPlacement(yaw: atan2(Double(-x.z), Double(x.x)),
+                                           origin: Vec2(Double(t.columns.3.x), Double(-t.columns.3.z))))
+    }
 }
 
 /// What a tap in the camera view touched, nearest first.
@@ -55,8 +93,18 @@ struct ARPlacementView: UIViewRepresentable {
     let mapping: SpatialMapping
     let design: TradeDesign
     let selectedId: UUID?
+    /// The chosen room or wall is highlighted; the rest fades
+    var target: PlacementTarget = .anywhere
+    /// The plan is drawn only once the camera is lined up with it
+    var showModel = true
+    /// Lining up: taps report the real point they hit instead
+    var aligning = false
+    /// Points tapped while lining up
+    var marks: [SIMD3<Float>] = []
     let onTap: ([PlacementHit]) -> Void
     let onTracking: (TrackingInfo) -> Void
+    /// Lining up: the real point tapped (nil when nothing was hit) and the tap's x on the screen
+    var onAlignTap: ((SIMD3<Float>?, CGFloat) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(parent: self) }
 
@@ -78,7 +126,12 @@ struct ARPlacementView: UIViewRepresentable {
     func updateUIView(_ uiView: ARSCNView, context: Context) {
         let c = context.coordinator
         c.parent = self
-        if c.lastDesign != design || c.lastSelected != selectedId { c.renderItems() }
+        let moved = c.lastMapping != mapping || c.lastShowModel != showModel
+        if moved || c.lastTarget != target { c.buildSurfaces() }
+        if moved || c.lastDesign != design || c.lastSelected != selectedId { c.renderItems() }
+        c.lastMapping = mapping
+        c.lastShowModel = showModel
+        if c.lastMarks != marks { c.renderMarks() }
     }
 
     static func dismantleUIView(_ view: ARSCNView, coordinator: Coordinator) {
@@ -93,6 +146,10 @@ struct ARPlacementView: UIViewRepresentable {
         weak var view: ARSCNView?
         var lastDesign: TradeDesign?
         var lastSelected: UUID?
+        var lastTarget: PlacementTarget?
+        var lastMapping: SpatialMapping?
+        var lastShowModel: Bool?
+        var lastMarks: [SIMD3<Float>] = []
         private var timer: Timer?
         private var lastTracking: TrackingInfo?
 
@@ -114,29 +171,37 @@ struct ARPlacementView: UIViewRepresentable {
         // MARK: Surfaces
 
         func buildSurfaces() {
+            lastTarget = parent.target
             guard let root = view?.scene.rootNode else { return }
             root.childNode(withName: "surfaces", recursively: false)?.removeFromParentNode()
+            guard parent.showModel else { return }
             let group = SCNNode()
             group.name = "surfaces"
             let mapping = parent.mapping
+            let target = parent.target
+            let targetRoom: String? = target.room(in: parent.plan)?.id
             for wall in parent.plan.walls {
                 let length = PlacementEngine.wallLength(wall)
                 guard length > 0.05, wall.height > 0.1 else { continue }
                 let plane = SCNPlane(width: CGFloat(length), height: CGFloat(wall.height))
-                plane.materials = [Self.material(UIColor.systemCyan.withAlphaComponent(0.10))]
+                let inTarget: Bool = target.accepts(wall: wall)
+                let chosenWall: Bool = target.wallId == wall.id
+                let fill: UIColor = chosenWall ? UIColor.systemOrange.withAlphaComponent(0.22)
+                    : UIColor.systemCyan.withAlphaComponent(inTarget ? 0.10 : 0.03)
+                plane.materials = [Self.material(fill)]
                 let node = SCNNode(geometry: plane)
                 node.name = "wall:" + wall.id
                 let mid = wall.midpoint
                 let center = mapping.world(Vec3(mid.x, mid.y, wall.height / 2))
-                let d = wall.direction
-                let x = simd_normalize(SIMD3<Float>(Float(d.x), 0, Float(-d.y)))
+                let x = simd_normalize(mapping.worldDirection(wall.direction))
                 let y = SIMD3<Float>(0, 1, 0)
                 let z = simd_cross(x, y)
                 node.simdTransform = simd_float4x4(SIMD4<Float>(x, 0), SIMD4<Float>(y, 0), SIMD4<Float>(z, 0), SIMD4<Float>(center, 1))
-                node.addChildNode(Self.outline(width: Float(length), height: Float(wall.height)))
+                let outlineColor: UIColor = chosenWall ? UIColor.systemOrange : UIColor.systemCyan.withAlphaComponent(inTarget ? 0.8 : 0.2)
+                node.addChildNode(Self.outline(width: Float(length), height: Float(wall.height), color: outlineColor))
                 group.addChildNode(node)
             }
-            for room in parent.plan.rooms where room.floorPolygon.count >= 3 {
+            for room in parent.plan.rooms where room.floorPolygon.count >= 3 && (targetRoom == nil || targetRoom == room.id) {
                 for (prefix, z, alpha) in [("floor:", 0.0, 0.05), ("ceil:", room.height, 0.04)] {
                     let path = UIBezierPath()
                     path.move(to: CGPoint(x: room.floorPolygon[0].x, y: room.floorPolygon[0].y))
@@ -147,8 +212,10 @@ struct ARPlacementView: UIViewRepresentable {
                     let node = SCNNode(geometry: shape)
                     node.name = prefix + room.id
                     // Local XY is the plan; local Z points up
-                    node.simdTransform = simd_float4x4(SIMD4<Float>(1, 0, 0, 0), SIMD4<Float>(0, 0, -1, 0), SIMD4<Float>(0, 1, 0, 0),
-                                                       SIMD4<Float>(0, Float(mapping.floorY + z), 0, 1))
+                    let origin = mapping.world(Vec3(0, 0, z))
+                    node.simdTransform = simd_float4x4(SIMD4<Float>(mapping.worldDirection(Vec2(1, 0)), 0),
+                                                       SIMD4<Float>(mapping.worldDirection(Vec2(0, 1)), 0),
+                                                       SIMD4<Float>(0, 1, 0, 0), SIMD4<Float>(origin, 1))
                     group.addChildNode(node)
                 }
             }
@@ -164,7 +231,7 @@ struct ARPlacementView: UIViewRepresentable {
             return m
         }
 
-        private static func outline(width: Float, height: Float) -> SCNNode {
+        private static func outline(width: Float, height: Float, color: UIColor) -> SCNNode {
             let w = width / 2, h = height / 2
             let corners = [SCNVector3(-w, -h, 0), SCNVector3(w, -h, 0), SCNVector3(w, h, 0), SCNVector3(-w, h, 0)]
             let source = SCNGeometrySource(vertices: corners)
@@ -172,7 +239,7 @@ struct ARPlacementView: UIViewRepresentable {
             let element = SCNGeometryElement(indices: indices, primitiveType: .line)
             let geometry = SCNGeometry(sources: [source], elements: [element])
             let m = SCNMaterial()
-            m.diffuse.contents = UIColor.systemCyan.withAlphaComponent(0.8)
+            m.diffuse.contents = color
             m.lightingModel = .constant
             geometry.materials = [m]
             return SCNNode(geometry: geometry)
@@ -185,35 +252,35 @@ struct ARPlacementView: UIViewRepresentable {
             lastSelected = parent.selectedId
             guard let root = view?.scene.rootNode else { return }
             root.childNode(withName: "items", recursively: false)?.removeFromParentNode()
+            guard parent.showModel else { return }
             let group = SCNNode()
             group.name = "items"
             let mapping = parent.mapping
+            let plan = parent.plan
             for item in parent.design.items {
                 let selected = item.id == parent.selectedId
-                let color = item.ink
-                let node: SCNNode
-                if item.catalog.mount == .floor {
-                    let s = item.resolvedSize
-                    let box = SCNBox(width: CGFloat(s.x), height: CGFloat(s.z), length: CGFloat(s.y), chamferRadius: 0.01)
-                    let m = SCNMaterial()
-                    m.diffuse.contents = color.withAlphaComponent(selected ? 0.55 : 0.30)
-                    m.lightingModel = .constant
-                    box.materials = [m]
-                    node = SCNNode(geometry: box)
-                    node.simdPosition = mapping.world(Vec3(item.position.x, item.position.y, s.z / 2))
-                    node.simdEulerAngles = SIMD3<Float>(0, Float(item.rotation * .pi / 180), 0)
-                } else {
-                    let sphere = SCNSphere(radius: selected ? 0.06 : 0.045)
-                    let m = SCNMaterial()
-                    m.diffuse.contents = color
-                    m.emission.contents = selected ? color : UIColor.black
-                    sphere.materials = [m]
-                    node = SCNNode(geometry: sphere)
-                    node.simdPosition = mapping.world(item.position)
-                }
+                // The element's real shape where it is in the room
+                let node = ItemNodes.node(for: item, plan: plan, place: { p in
+                    let w = mapping.world(p)
+                    return SCNVector3(w.x, w.y, w.z)
+                }, highlighted: selected)
                 node.name = "item:" + item.id.uuidString
-                node.addChildNode(Self.label(item.catalog.code + (item.status == .existing ? "" : " ✦"),
-                                             above: item.catalog.mount == .floor ? Float(item.resolvedSize.z / 2) + 0.06 : 0.08))
+                // Small things get a marker ring so they stay easy to see and tap
+                if item.catalog.mount != .floor, max(item.resolvedSize.x, item.resolvedSize.z) < 0.2 {
+                    let ring = SCNNode(geometry: SCNSphere(radius: selected ? 0.05 : 0.035))
+                    let m = SCNMaterial()
+                    m.diffuse.contents = item.ink.withAlphaComponent(0.25)
+                    m.lightingModel = .constant
+                    m.writesToDepthBuffer = false
+                    ring.geometry?.materials = [m]
+                    ring.simdPosition = mapping.world(item.position)
+                    node.addChildNode(ring)
+                }
+                let top = item.catalog.mount == .floor ? item.resolvedSize.z + 0.08
+                    : item.catalog.mount == .ceiling ? item.position.z - item.resolvedSize.z - 0.12 : item.position.z + item.resolvedSize.z / 2 + 0.06
+                let label = Self.label(item.catalog.code + (item.status == .existing ? "" : " ✦"), above: 0)
+                label.simdPosition = mapping.world(Vec3(item.position.x, item.position.y, top))
+                node.addChildNode(label)
                 group.addChildNode(node)
             }
             root.addChildNode(group)
@@ -236,11 +303,43 @@ struct ARPlacementView: UIViewRepresentable {
             return node
         }
 
+        /// Small orange balls where the corners were tapped
+        func renderMarks() {
+            lastMarks = parent.marks
+            guard let root = view?.scene.rootNode else { return }
+            root.childNode(withName: "marks", recursively: false)?.removeFromParentNode()
+            let group = SCNNode()
+            group.name = "marks"
+            for p in parent.marks {
+                let ball = SCNSphere(radius: 0.025)
+                let m = SCNMaterial()
+                m.diffuse.contents = UIColor.systemOrange
+                m.lightingModel = .constant
+                ball.materials = [m]
+                let node = SCNNode(geometry: ball)
+                node.simdPosition = p
+                group.addChildNode(node)
+            }
+            root.addChildNode(group)
+        }
+
         // MARK: Taps
 
         @objc func tapped(_ gesture: UITapGestureRecognizer) {
             guard let view else { return }
-            let results = view.hitTest(gesture.location(in: view), options: [
+            let location = gesture.location(in: view)
+            if parent.aligning {
+                // The real surface under the finger: a wall, the floor or a corner between them
+                var point: SIMD3<Float>?
+                if let query = view.raycastQuery(from: location, allowing: .estimatedPlane, alignment: .any),
+                   let hit = view.session.raycast(query).first {
+                    let c = hit.worldTransform.columns.3
+                    point = SIMD3<Float>(c.x, c.y, c.z)
+                }
+                parent.onAlignTap?(point, location.x)
+                return
+            }
+            let results = view.hitTest(location, options: [
                 .searchMode: SCNHitTestSearchMode.all.rawValue,
                 .backFaceCulling: false,
                 .ignoreHiddenNodes: true,

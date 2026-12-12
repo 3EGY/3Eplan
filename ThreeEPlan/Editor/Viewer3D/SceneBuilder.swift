@@ -15,6 +15,16 @@ struct ViewOptions: Equatable {
     var ceilingOpacity: CGFloat = 0.55
     /// Trade elements drawn in the model (empty = none)
     var items: [PlanItem] = []
+    /// Conduit and pipe runs between those elements
+    var routes: [TradeRoute] = []
+    /// Doors and windows drawn in their openings (in AI images the openings stay empty)
+    var showOpenings = true
+    /// Objects the scanner saw
+    var showObjects = false
+    /// Layers left out, by their id (A-WALL, A-WINDOW…)
+    var hiddenLayers: Set<String> = []
+    /// The element drawn as selected
+    var picked: SurveyPick?
 }
 
 extension Vec3 {
@@ -42,15 +52,16 @@ enum SceneBuilder {
         let wb = WhiteboxBuilder.build(plan)
         let wallMat = material(wallColor)
         let selMat = material(selectedColor.withAlphaComponent(0.9))
+        func shown(_ layer: String) -> Bool { !options.hiddenLayers.contains(layer) }
 
-        for box in wb.walls {
+        for box in wb.walls where shown(PlanLayers.wall) {
             let node = boxNode(box, material: box.ownerId == options.selectedWallId ? selMat : wallMat)
             node.name = "wall:\(box.ownerId)"
             root.addChildNode(node)
         }
 
-        for slab in wb.floors {
-            let tint = slab.roomId == options.selectedRoomId
+        for slab in wb.floors where shown(PlanLayers.floor) {
+            let tint = slab.roomId == options.selectedRoomId || options.picked == .room(slab.roomId)
                 ? UIColor.systemBlue.withAlphaComponent(0.18).blended(over: UIColor(white: 0.9, alpha: 1))
                 : UIColor(white: 0.88, alpha: 1)
             let node = slabNode(slab, material: material(tint), depth: 0.02)
@@ -62,17 +73,21 @@ enum SceneBuilder {
             for slab in wb.ceilings {
                 let node = slabNode(slab, material: material(UIColor(white: 0.95, alpha: 1), transparency: options.ceilingOpacity), depth: 0.02)
                 node.name = "ceiling:\(slab.roomId)"
+                // See-through: taps go to what is under it
+                node.categoryBitMask = labelCategory
                 root.addChildNode(node)
             }
         }
 
         let selColumn = material(selectedColor.withAlphaComponent(0.9))
-        for box in wb.columns {
+        for box in wb.columns where shown(PlanLayers.column) {
             let node = boxNode(box, material: box.ownerId == options.selectedColumnId ? selColumn : wallMat)
             node.name = "column:\(box.ownerId)"
             root.addChildNode(node)
         }
-        if options.showDimensions {
+        addParts(root, plan: plan, options: options)
+
+        if options.showDimensions && shown(PlanLayers.column) {
             for c in plan.columns where options.selectedRoomId == nil || plan.rooms.first(where: { $0.id == options.selectedRoomId }).map({ Geo.pointInPolygon(c.center, $0.floorPolygon) || Geo.distanceToEdges(c.center, polygon: $0.floorPolygon) < 0.5 }) == true {
                 root.addChildNode(label(L10n.column(c), at: Vec3(c.center.x, c.center.y, c.height + 0.15),
                                         color: c.id == options.selectedColumnId ? selectedColor : .systemIndigo, fontSize: 11))
@@ -84,7 +99,14 @@ enum SceneBuilder {
         }
 
         if !options.items.isEmpty {
-            addItems(root, plan: plan, items: options.items, roomFilter: options.selectedRoomId)
+            let items = options.items.filter { shown(PlanLayers.itemLayerId($0)) }
+            addItems(root, plan: plan, items: items, roomFilter: options.selectedRoomId, picked: options.picked)
+            if !options.routes.isEmpty {
+                var design = TradeDesign()
+                design.items = options.items
+                design.routes = options.routes.filter { shown(PlanLayers.routeLayerId($0.layer)) }
+                addRoutes(root, design: design, roomFilter: options.selectedRoomId, picked: options.picked)
+            }
         }
 
         if options.includeAnnotations && options.showPhotos {
@@ -92,7 +114,7 @@ enum SceneBuilder {
         }
 
         if options.includeAnnotations {
-            addAnnotations(root, plan: plan)
+            if shown(PlanLayers.note) { addAnnotations(root, plan: plan) }
             if let p = options.pendingPoint {
                 let s = SCNNode(geometry: SCNSphere(radius: 0.04))
                 s.geometry?.firstMaterial = flatMaterial(measureColor)
@@ -102,32 +124,86 @@ enum SceneBuilder {
         }
     }
 
+    // MARK: - Doors, windows, stairs and scanned objects
+
+    /// The same parts as the exported 3D model: door leaves, see-through windows in their frames, the glass above and
+    /// below them, stairs with the arrow that points up, and what the scanner saw
+    private static func addParts(_ root: SCNNode, plan: FloorPlanData, options: ViewOptions) {
+        var model = Model3D(name: "")
+        if options.showOpenings { Model3D.addOpenings(&model, plan: plan) }
+        Model3D.addStairs(&model, plan: plan)
+        if options.showObjects { Model3D.addFixtures(&model, plan: plan) }
+        for part in model.parts {
+            var details: [String: String] = [:]
+            for (key, value) in part.info where details[key] == nil { details[key] = value }
+            guard let id = details["id"], model.materials.indices.contains(part.material) else { continue }
+            if let layer = details["layer"], options.hiddenLayers.contains(layer) { continue }
+            guard let geometry = ItemNodes.geometry(part, place: { $0.scn }) else { continue }
+            let pick: SurveyPick
+            let name: String
+            switch details["type"] ?? "" {
+            case "stairs":
+                pick = .stair(id)
+                name = "stair:" + id
+            case "scanned object":
+                pick = .object(id)
+                name = "object:" + id
+            default:
+                pick = .opening(id)
+                name = "opening:" + id
+            }
+            let look = model.materials[part.material]
+            let mat = material(options.picked == pick ? selectedColor : look.color.ui, transparency: CGFloat(look.opacity))
+            let node = SCNNode(geometry: geometry)
+            if look.opacity < 0.999 {
+                mat.blendMode = .alpha
+                mat.writesToDepthBuffer = false
+                node.renderingOrder = 10
+            }
+            geometry.materials = [mat]
+            node.name = name
+            root.addChildNode(node)
+        }
+    }
+
     // MARK: - Trade elements
 
-    /// Furniture and floor fixtures as translucent boxes; wall and ceiling points as small coloured markers.
-    private static func addItems(_ root: SCNNode, plan: FloorPlanData, items: [PlanItem], roomFilter: String?) {
+    /// Every element with its real shape (the same as the 3D model and its exports)
+    private static func addItems(_ root: SCNNode, plan: FloorPlanData, items: [PlanItem], roomFilter: String?, picked: SurveyPick?) {
         for item in items where roomFilter == nil || item.roomId == roomFilter {
-            let color = item.ink
-            let node: SCNNode
-            if item.catalog.mount == .floor {
-                let s = item.resolvedSize
-                let box = SCNBox(width: CGFloat(s.x), height: CGFloat(s.y), length: CGFloat(s.z), chamferRadius: 0.015)
-                box.firstMaterial = material(color.withAlphaComponent(0.55))
-                node = SCNNode(geometry: box)
-                node.position = SCNVector3(Float(item.position.x), Float(item.position.y), Float(s.z / 2))
-                node.eulerAngles.z = Float(item.rotation * .pi / 180)
-            } else {
-                let marker = SCNBox(width: 0.09, height: 0.09, length: 0.09, chamferRadius: 0.02)
-                marker.firstMaterial = flatMaterial(color)
-                node = SCNNode(geometry: marker)
-                node.position = item.position.scn
-                if let id = item.wallId, let wall = plan.wall(id) {
-                    // Sit on the wall face, facing into the room
-                    node.eulerAngles.z = Float(atan2(wall.direction.y, wall.direction.x))
-                }
-            }
+            let node = ItemNodes.node(for: item, plan: plan, place: { $0.scn }, highlighted: picked == .item(item.id))
             node.name = "item:\(item.id.uuidString)"
-            node.categoryBitMask = labelCategory
+            root.addChildNode(node)
+        }
+    }
+
+    /// Runs as tubes: up from the element, along the ceiling (or the floor), down to the other one, side by side where
+    /// they share a stretch
+    private static func addRoutes(_ root: SCNNode, design: TradeDesign, roomFilter: String?, picked: SurveyPick?) {
+        let lanes = RouteDrawing.lanes(design.routes, in: design, gap: RouteDrawing.tubeGap)
+        for route in design.routes {
+            guard let lane = lanes[route.id] else { continue }
+            if let roomFilter, ![route.startId, route.endId].contains(where: { design.item($0)?.roomId == roomFilter }) { continue }
+            let points = RouteDrawing.path3D(route, lane: lane, in: design)
+            let colour = (Model3D.color(route.layer) ?? Model3D.color(route.layer.trade ?? .electrical)).ui
+            let material = SCNMaterial()
+            material.diffuse.contents = picked == .route(route.id) ? selectedColor : colour
+            material.lightingModel = .blinn
+            if route.underFloor { material.transparency = 0.75 }
+            let radius = CGFloat(max(Double(route.diameterMM), 16) / 2000)
+            let node = SCNNode()
+            node.name = "route:\(route.id.uuidString)"
+            for (p, q) in zip(points, points.dropFirst()) {
+                let v = q - p
+                guard v.length > 0.001 else { continue }
+                let tube = SCNCylinder(radius: radius, height: CGFloat(v.length))
+                tube.radialSegmentCount = 10
+                tube.materials = [material]
+                let piece = SCNNode(geometry: tube)
+                piece.position = ((p + q) * 0.5).scn
+                piece.simdOrientation = simd_quatf(from: simd_float3(0, 1, 0), to: simd_normalize(v.simd))
+                node.addChildNode(piece)
+            }
             root.addChildNode(node)
         }
     }
@@ -139,8 +215,10 @@ enum SceneBuilder {
 
         for room in plan.rooms where room.floorPolygon.count >= 3 {
             let c = Geo.centroid(room.floorPolygon)
-            let text = String(localized: "\(room.name) \(Fmt.area(room.area)) m² · Height \(Fmt.mm(room.height))")
-            root.addChildNode(label(text, at: Vec3(c.x, c.y, 0.15), color: .label, fontSize: 13))
+            if !options.hiddenLayers.contains(PlanLayers.roomText) {
+                let text = String(localized: "\(room.name) \(Fmt.area(room.area)) m² · Height \(Fmt.mm(room.height))")
+                root.addChildNode(label(text, at: Vec3(c.x, c.y, 0.15), color: .label, fontSize: 13))
+            }
 
             // Vertical ceiling-height ruler in one corner of the room
             guard roomFilter == nil || roomFilter == room.id else { continue }

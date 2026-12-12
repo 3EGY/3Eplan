@@ -6,7 +6,7 @@ import UIKit
 
 /// Multi-room scan flow: scan a room → name it → scan the next one (same ARSession, so rooms line up automatically) → merge into the whole home.
 /// A new scan is saved on the phone after every room, so it can be continued later (see ScanDraftStorage).
-final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate {
+final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate, RoomCaptureSessionDelegate {
     enum Phase: Equatable {
         case idle, locating, scanning, processing, naming, betweenRooms, building, done
         case failed(String)
@@ -25,6 +25,37 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
     @Published private(set) var savedRoomCount = 0
     /// Continuing a scan without finding its saved rooms: the rooms scanned now, to be joined at a door
     @Published private(set) var laterRooms: ScanOutput?
+
+    // Cooling and power saving
+    /// This room is scanned with the light preview (camera at 30 fps and a 2D sketch, no live 3D model)
+    @Published private(set) var lightPreview = false
+    @Published private(set) var sketch: LiveSketch?
+    /// What RoomPlan asks for, shown in the light preview
+    @Published private(set) var instruction: String?
+    /// The phone is hot: finish this room so the scan can rest; it is finished for you at this time
+    @Published private(set) var restDeadline: Date?
+    /// The scan rests: camera and depth sensor off until the phone cools
+    @Published private(set) var cooling = false
+    /// After the rest: finding the room again so the next rooms line up
+    @Published private(set) var relocatingAfterRest = false
+    private lazy var lightSession: RoomCaptureSession = {
+        // The same AR session as the full preview, so the rooms keep lining up. Once a room used it, the rest of the
+        // scan does too: only one capture session drives the AR session from then on.
+        let session = RoomCaptureSession(arSession: self.arSession)
+        session.delegate = self
+        self.lightUsed = true
+        return session
+    }()
+    private var lightUsed = false
+    private var liveRoom: CapturedRoom?
+    private var lastSketch = Date.distantPast
+    private var decision = CoolScanDecision()
+    private var restAfterRoom = false
+    private var sessionResting = false
+    private var autoTicks = 0
+    /// North from the phone's compass while scanning, in the scan's axes (which are the plan's)
+    private let compass = CompassReader()
+    private var north = NorthEstimate()
     private(set) var output: ScanOutput?
     let extending: ScanExtension?
     let projectName: String
@@ -125,6 +156,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
 
     func start() {
         guard phase == .idle else { return }
+        compass.start()
+        choosePreview()
         if let worldMap {
             locate(worldMap)
         } else if isResumed {
@@ -138,7 +171,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
 
     // MARK: - Adding rooms or continuing a scan: finding the saved room map first
 
-    private func locate(_ map: ARWorldMap) {
+    private func locate(_ map: ARWorldMap, afterRest: Bool = false) {
+        relocatingAfterRest = afterRest
         phase = .locating
         let config = ARWorldTrackingConfiguration()
         config.initialWorldMap = map
@@ -157,7 +191,9 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         guard let frame = arSession.currentFrame, case .normal = frame.camera.trackingState else { return }
         locateTimer?.invalidate()
         locateTimer = nil
-        located = true
+        // After a rest the rooms are found again in this scan's own frame: nothing changes about where they belong
+        if !relocatingAfterRest { located = true }
+        relocatingAfterRest = false
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         run()
     }
@@ -167,9 +203,12 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         guard phase == .locating else { return }
         locateTimer?.invalidate()
         locateTimer = nil
-        located = false
+        let afterRest = relocatingAfterRest
+        relocatingAfterRest = false
+        if !afterRest { located = false }
         arSession.run(ARWorldTrackingConfiguration(), options: [.resetTracking, .removeExistingAnchors])
-        if isResumed { startJoiningAtDoor() }
+        // Not found again after a rest: the next rooms are in a new frame, joined to the others at a door at the end
+        if isResumed || afterRest, frameStart == nil { startJoiningAtDoor() }
         run()
     }
 
@@ -184,7 +223,12 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         guard phase == .scanning else { return }
         phase = .processing
         stopAutoTimer()
-        captureView.captureSession.stop(pauseARSession: false)
+        restDeadline = nil
+        if lightPreview {
+            lightSession.stop(pauseARSession: false)
+        } else {
+            captureView.captureSession.stop(pauseARSession: false)
+        }
     }
 
     func confirmName(_ name: String) {
@@ -192,6 +236,94 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         roomNames.append(trimmed.isEmpty ? RoomName.generic(existingRoomCount + roomNames.count + 1) : trimmed)
         phase = .betweenRooms
         saveDraft()
+        if restAfterRoom { startRest() }
+    }
+
+    // MARK: - Cooling down
+
+    /// How warm the phone is now, from the scan screen (on the main thread)
+    func heatChanged(_ level: HeatLevel, lowPower: Bool, charging: Bool) {
+        decision = CoolScan.decide(level, lowPower: lowPower, charging: charging, settings: CoolScanSettings.load())
+        switch phase {
+        case .scanning:
+            checkHeatWhileScanning()
+        case .processing, .naming:
+            if decision.stopNow || decision.finishRoomSoon { restAfterRoom = true }
+        case .betweenRooms:
+            if !cooling, decision.stopNow || decision.finishRoomSoon { startRest() }
+        default:
+            break
+        }
+    }
+
+    private func checkHeatWhileScanning() {
+        if decision.stopNow {
+            finishRoomToRest()
+        } else if decision.finishRoomSoon {
+            if restDeadline == nil { restDeadline = Date().addingTimeInterval(CoolScan.hotGrace) }
+        } else {
+            restDeadline = nil
+        }
+    }
+
+    /// Light preview for this room when cooling is on, and for every room after the first that used it
+    private func choosePreview() {
+        lightPreview = lightUsed || CoolScan.useLightPreview(.now, lowPower: ProcessInfo.processInfo.isLowPowerModeEnabled,
+                                                             settings: CoolScanSettings.load())
+    }
+
+    /// Finish this room now; once it is named the scan rests until the phone cools
+    func finishRoomToRest() {
+        guard phase == .scanning else { return }
+        restAfterRoom = true
+        finishRoom()
+    }
+
+    /// Camera and depth sensor off: the room map is kept first, so the scan can find the rooms again after
+    private func startRest() {
+        restAfterRoom = false
+        guard !cooling else { return }
+        cooling = true
+        stopAutoTimer()
+        let session = arSession
+        session.getCurrentWorldMap { [weak self] map, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if let map { self.worldMap = map }
+                guard self.cooling else { return }
+                // Without a fresh map the rooms couldn't be found again after: the camera stays on (no room is being
+                // captured) and only the screen rests
+                guard map != nil else { return }
+                session.pause()
+                self.sessionResting = true
+            }
+        }
+    }
+
+    /// Cool enough (or the user goes on anyway): find the scanned rooms again, then scan the next room
+    func endRest(scanNext: Bool) {
+        guard cooling else { return }
+        cooling = false
+        guard sessionResting else {
+            if scanNext { run() }
+            return
+        }
+        sessionResting = false
+        if let map = worldMap {
+            if scanNext {
+                locate(map, afterRest: true)
+            } else {
+                // Running again on the room map, so the camera after the scan still finds the rooms
+                let config = ARWorldTrackingConfiguration()
+                config.initialWorldMap = map
+                config.planeDetection = [.horizontal, .vertical]
+                arSession.run(config, options: [.resetTracking, .removeExistingAnchors])
+            }
+        } else {
+            arSession.run(ARWorldTrackingConfiguration(), options: [.resetTracking, .removeExistingAnchors])
+            if frameStart == nil { startJoiningAtDoor() }
+            if scanNext { run() }
+        }
     }
 
     func rescanLastRoom() {
@@ -199,15 +331,34 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
             capturedRooms.removeLast()
             saveDraft()
         }
-        run()
+        if restAfterRoom {
+            // Hot: rest first, the room is scanned again with "Next room"
+            phase = .betweenRooms
+            startRest()
+        } else {
+            run()
+        }
     }
 
-    func nextRoom() { run() }
+    func nextRoom() {
+        if cooling {
+            endRest(scanNext: true)
+        } else {
+            run()
+        }
+    }
 
     func retry() { run() }
 
     func finishAll(projectName: String) {
         guard !capturedRooms.isEmpty else { return }
+        // Rested to cool down: the map kept before the camera went off is the scan's map (the camera is still finding
+        // the rooms again when the scan ends)
+        let restedMap: ARWorldMap? = (sessionResting || relocatingAfterRest) ? worldMap : nil
+        if cooling { endRest(scanNext: false) }
+        locateTimer?.invalidate()
+        locateTimer = nil
+        relocatingAfterRest = false
         phase = .building
         stopAutoTimer()
         // The AR session is kept running: the camera placement right after the scan uses the same coordinates.
@@ -225,6 +376,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         let split: Int? = ScanResume.splitIndex(frameStart: frameStart, roomCount: rooms.count)
         let photoSplit = min(photoStart, photos.count)
         let mapURL = workDir.appendingPathComponent(ScanController.worldMapFile)
+        // Read only in the rooms' own axes (before any rooms joined at a door), so it belongs to the rooms built first
+        let north: NorthEstimate? = self.north.isEmpty ? nil : self.north
 
         Task {
             // Wait for photos and saves still being written in the background
@@ -234,6 +387,10 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
             let keepMap: Bool = !separate && (!adding || placedByMap)
             _ = await withCheckedContinuation { (c: CheckedContinuation<Bool, Never>) in
                 guard keepMap else { c.resume(returning: false); return }
+                if let restedMap, let data = try? NSKeyedArchiver.archivedData(withRootObject: restedMap, requiringSecureCoding: true) {
+                    drafts.async { c.resume(returning: (try? data.write(to: mapURL, options: .atomic)) != nil) }
+                    return
+                }
                 session.getCurrentWorldMap { map, _ in
                     guard let map, let data = try? NSKeyedArchiver.archivedData(withRootObject: map, requiringSecureCoding: true) else {
                         c.resume(returning: false)
@@ -259,7 +416,9 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
                         self.phase = .failed(saved.failure ?? later.failure ?? String(localized: "Couldn’t merge the rooms"))
                         return
                     }
-                    self.output = ScanOutput(plan: first.plan, design: first.design, workDir: workDir,
+                    var firstPlan = first.plan
+                    if let north { firstPlan.north = north }
+                    self.output = ScanOutput(plan: firstPlan, design: first.design, workDir: workDir,
                                              spatial: SpatialAnchor(floorY: first.floorY, worldMapFile: mapFile))
                     self.laterRooms = ScanOutput(plan: second.plan, design: second.design, workDir: workDir)
                     self.phase = .done
@@ -273,7 +432,10 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
                 if let result = built.result {
                     let spatial: SpatialAnchor? = (adding && !placedByMap) ? nil
                         : SpatialAnchor(floorY: result.floorY, worldMapFile: mapFile)
-                    self.output = ScanOutput(plan: result.plan, design: result.design, workDir: workDir,
+                    var plan = result.plan
+                    // Rooms placed by hand later are turned, so their compass readings would not fit
+                    if let north, !adding || placedByMap { plan.north = north }
+                    self.output = ScanOutput(plan: plan, design: result.design, workDir: workDir,
                                              spatial: spatial, placedByMap: placedByMap)
                     self.phase = .done
                 } else {
@@ -286,10 +448,12 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
     static let worldMapFile = "worldmap.arexperience"
 
     func shutdown() {
+        compass.stop()
         stopAutoTimer()
         locateTimer?.invalidate()
         locateTimer = nil
         captureView.captureSession.stop()
+        if lightUsed { lightSession.stop() }
         captureView.captureSession.arSession.pause()
         // A new scan that never finished a room leaves nothing behind
         if draftId != nil, capturedRooms.isEmpty {
@@ -332,7 +496,16 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
 
     private func run() {
         phase = .scanning
-        captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+        restDeadline = nil
+        choosePreview()
+        if lightPreview {
+            liveRoom = nil
+            sketch = nil
+            instruction = nil
+            lightSession.run(configuration: RoomCaptureSession.Configuration())
+        } else {
+            captureView.captureSession.run(configuration: RoomCaptureSession.Configuration())
+        }
         roomAutoCount = 0
         lastShotTransform = nil
         previousTickTransform = nil
@@ -340,6 +513,8 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
         autoTimer = Timer.scheduledTimer(withTimeInterval: Self.autoInterval, repeats: true) { [weak self] _ in
             self?.autoTick()
         }
+        // Still hot (going on anyway after a rest): the warning and the time left start again
+        checkHeatWhileScanning()
     }
 
     private func stopAutoTimer() {
@@ -358,7 +533,24 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
     }
 
     private func autoTick() {
-        guard autoPhotoEnabled, phase == .scanning, roomAutoCount < Self.maxAutoPerRoom,
+        autoTicks += 1
+        if phase == .scanning, let restDeadline, Date() >= restDeadline {
+            finishRoomToRest()
+            return
+        }
+        if lightPreview, phase == .scanning, let room = liveRoom, Date().timeIntervalSince(lastSketch) > 1 {
+            lastSketch = Date()
+            sketch = LiveSketch.make(room, camera: arSession.currentFrame?.camera.transform)
+        }
+        // North: the compass against the camera's direction, twice a second, in the rooms' own axes only
+        if phase == .scanning, frameStart == nil, autoTicks % 2 == 0, let frame = arSession.currentFrame,
+           let reading = compass.north(camera: frame.camera.transform) {
+            north.add(angle: reading.angle, weight: reading.weight)
+        }
+        // Cooling: fewer automatic photos, none when hot
+        let every = max(1, Int((decision.photoInterval / Self.autoInterval).rounded()))
+        guard !decision.photosPaused, autoTicks % every == 0 else { return }
+        guard autoPhotoEnabled, phase == .scanning, roomAutoCount < min(Self.maxAutoPerRoom, decision.photosPerRoom),
               let frame = captureView.captureSession.arSession.currentFrame,
               case .normal = frame.camera.trackingState else {
             previousTickTransform = nil
@@ -432,12 +624,55 @@ final class ScanController: NSObject, ObservableObject, RoomCaptureViewDelegate 
                 self.phase = .failed(String(localized: "Couldn’t process this room: \(error.localizedDescription)"))
                 return
             }
-            self.capturedRooms.append(processedResult)
-            let taken = (self.extending?.existingRoomNames ?? []) + self.roomNames
-            self.suggestedName = RoomPlanAdapter.suggestName(for: processedResult, existing: taken)
-            self.phase = .naming
-            // Saved straight away with the suggested name, so the room is kept even before it is named
-            self.saveDraft()
+            self.roomFinished(processedResult)
+        }
+    }
+
+    private func roomFinished(_ room: CapturedRoom) {
+        capturedRooms.append(room)
+        let taken = (extending?.existingRoomNames ?? []) + roomNames
+        suggestedName = RoomPlanAdapter.suggestName(for: room, existing: taken)
+        phase = .naming
+        // Saved straight away with the suggested name, so the room is kept even before it is named
+        saveDraft()
+    }
+
+    // MARK: - RoomCaptureSessionDelegate (light preview)
+
+    // Only the light preview's session reports here (the full preview's session reports to its view)
+
+    func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
+        guard session !== captureView.captureSession else { return }
+        DispatchQueue.main.async { self.liveRoom = room }
+    }
+
+    func captureSession(_ session: RoomCaptureSession, didProvide instruction: RoomCaptureSession.Instruction) {
+        guard session !== captureView.captureSession else { return }
+        let text = instruction.text
+        DispatchQueue.main.async {
+            if self.instruction != text { self.instruction = text }
+        }
+    }
+
+    func captureSession(_ session: RoomCaptureSession, didEndWith data: CapturedRoomData, error: Error?) {
+        guard session !== captureView.captureSession else { return }
+        DispatchQueue.main.async {
+            // Only a room the user finished (not the scan being closed)
+            guard self.phase == .processing else { return }
+            if let error {
+                self.phase = .failed(String(localized: "Couldn’t process this room: \(error.localizedDescription)"))
+                return
+            }
+            Task {
+                do {
+                    let room = try await RoomBuilder(options: [.beautifyObjects]).capturedRoom(from: data)
+                    await MainActor.run { self.roomFinished(room) }
+                } catch {
+                    await MainActor.run {
+                        self.phase = .failed(String(localized: "Couldn’t process this room: \(error.localizedDescription)"))
+                    }
+                }
+            }
         }
     }
 }

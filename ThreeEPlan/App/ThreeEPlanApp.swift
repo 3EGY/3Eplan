@@ -4,6 +4,7 @@ import SwiftUI
 struct ThreeEPlanApp: App {
     @StateObject private var store = ProjectStore()
     @StateObject private var settings = SettingsStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         #if DEBUG
@@ -18,6 +19,10 @@ struct ThreeEPlanApp: App {
                 .environmentObject(settings)
                 .environment(\.layoutDirection, L10n.isArabic ? .rightToLeft : .leftToRight)
                 .preferredColorScheme(DemoMode.isActive ? .light : nil)
+                .onAppear { ScreenAwake.shared.apply() }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active { ScreenAwake.shared.apply() }
         }
     }
 }

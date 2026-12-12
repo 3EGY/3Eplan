@@ -1,4 +1,5 @@
 import ImageIO
+import SceneKit
 import UIKit
 import XCTest
 @testable import ThreeEPlan
@@ -11,6 +12,34 @@ final class ExportTests: XCTestCase {
         let project = Project(id: UUID(), name: "مشروع/تجربة: A", createdAt: now, updatedAt: now, plan: plan,
                               design: SampleData.design(for: plan))
         return (project, ExportDocuments.prepared(project).stamp)
+    }
+
+    /// The .3EQTO file holds the project and every file of its folder, compressed where that helps
+    func testProjectFileKeepsEverything() throws {
+        let (project, _) = sample()
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("Project-" + UUID().uuidString, isDirectory: true)
+        try fm.createDirectory(at: dir.appendingPathComponent("photos"), withIntermediateDirectories: true)
+        let photo = Data((0..<3000).map { UInt8(truncatingIfNeeded: $0 &* 7919) })
+        try photo.write(to: dir.appendingPathComponent("photos/IMG_1.jpg"))
+        let backup = try JSONCoding.encoder.encode(project.plan)
+        try backup.write(to: dir.appendingPathComponent("plan_before_cleanup.json"))
+        try Data("old".utf8).write(to: dir.appendingPathComponent("project.json"))
+
+        let url = try ProjectStore.writePackage(project, from: dir)
+        XCTAssertEqual(url.lastPathComponent, "مشروع-تجربة- A.3EQTO")
+        let data = try Data(contentsOf: url)
+        // Unpacked, the package holds project.json (bigger than the backup), the backup and the photo
+        XCTAssertLessThan(data.count, backup.count + photo.count, "text files are compressed")
+
+        let opened = try ProjectPackage.open(data)
+        XCTAssertEqual(opened.project.id, project.id)
+        XCTAssertEqual(opened.project.plan.walls, project.plan.walls)
+        XCTAssertEqual(opened.project.design.items.count, project.design.items.count)
+        XCTAssertEqual(opened.manifest?.projectName, project.name)
+        XCTAssertEqual(Set(opened.files.map(\.path)), ["photos/IMG_1.jpg", "plan_before_cleanup.json"])
+        XCTAssertEqual(opened.files.first { $0.path == "photos/IMG_1.jpg" }?.data, photo)
+        XCTAssertEqual(opened.files.first { $0.path == "plan_before_cleanup.json" }?.data, backup)
     }
 
     func testFileNamesFollowTheProjectName() throws {
@@ -55,6 +84,87 @@ final class ExportTests: XCTestCase {
             c.cgContext.drawPDFPage(page)
         }
         XCTAssertNotNil(image.pngData())
+    }
+
+    /// The viewer file: one HTML page with the viewer script and the package, deflated, that opens again
+    func testViewerFileHoldsThePackageAndTheScript() throws {
+        let (project, stamp) = sample()
+        var light = ExportDocuments.ViewerLight()
+        light.points = 6000
+        let urls = try ExportDocuments.make(.viewer, project: project, projectDir: nil, settings: TradeSettings(), light: light)
+        let url = try XCTUnwrap(urls.first)
+        XCTAssertEqual(url.lastPathComponent, stamp.fileBase + "_Viewer.html")
+        let html = try String(contentsOf: url, encoding: .utf8)
+        XCTAssertTrue(html.hasPrefix("<!DOCTYPE html>"))
+        XCTAssertTrue(html.contains("e3boot") && html.contains("E3V1"), "the page and its script")
+        XCTAssertGreaterThan(html.utf8.count, 300_000, "three.js is inside")
+        let start = try XCTUnwrap(html.range(of: "id=\"e3data\">")).upperBound
+        let end = try XCTUnwrap(html.range(of: "</script>", range: start..<html.endIndex)).lowerBound
+        let packed = try XCTUnwrap(Data(base64Encoded: String(html[start..<end])))
+        let package = try (packed as NSData).decompressed(using: .zlib) as Data
+        XCTAssertEqual(String(decoding: package.prefix(4), as: UTF8.self), "E3V1")
+    }
+
+    /// The project's 3D model holds every trade element with its details, in GLB, OBJ and USDZ
+    func testProject3DModelCarriesEveryTradeElement() throws {
+        let (project, _) = sample()
+        let urls = try ExportDocuments.make(.model3D, project: project, projectDir: nil, settings: TradeSettings())
+        let names = urls.map(\.lastPathComponent)
+        XCTAssertTrue(names.contains { $0.hasSuffix("_3D.glb") }, "\(names)")
+        XCTAssertTrue(names.contains { $0.hasSuffix("_3D.obj") } && names.contains { $0.hasSuffix("_3D.mtl") }, "\(names)")
+        XCTAssertTrue(names.contains { $0.hasSuffix("_3D.usdz") }, "SceneKit writes USDZ: \(names)")
+        let plan = ExportDocuments.prepared(project).plan
+        let model = Model3D.project(plan, design: project.design)
+        let codes = Set(model.parts.compactMap { p in p.info.first { $0.0 == "code" }?.1 })
+        for item in project.design.items {
+            XCTAssertTrue(codes.contains(item.code), "element \(item.code) is in the 3D model")
+        }
+        let obj = try String(contentsOf: try XCTUnwrap(urls.first { $0.pathExtension == "obj" }), encoding: .utf8)
+        XCTAssertTrue(obj.contains("# element: "), "OBJ carries the element details")
+        XCTAssertNotNil(Model3DScene.node(model).childNodes.first, "the model shows in SceneKit")
+    }
+
+    /// A drawing's layers become 3D with their saved settings, and the model writes USDZ
+    func testDrawingLayersBecome3D() throws {
+        var drawing = CADDrawing(name: "Plan", source: .dxf, metresPerUnit: 0.001, layers: [
+            CADDrawing.Layer(id: "WALLS", aci: 7, visible: true), CADDrawing.Layer(id: "DOORS", aci: 3, visible: true),
+        ], entities: [
+            .line(Vec2(0, 0), Vec2(5000, 0), layer: "WALLS"), .line(Vec2(0, 250), Vec2(5000, 250), layer: "WALLS"),
+            .line(Vec2(1000, 0), Vec2(1900, 0), layer: "DOORS"),
+        ])
+        drawing.layers3D = ["DOORS": Layer3D(role: .doors, height: 2.2, thickness: 0.05, base: 0, solid: false)]
+        let model = Drawing3D.model(drawing)
+        XCTAssertEqual(Set(model.parts.map(\.name)), ["WALLS", "DOORS"])
+        let doorTop = model.parts.first { $0.name == "DOORS" }?.positions.map(\.z).max() ?? 0
+        XCTAssertEqual(doorTop, 2.2, accuracy: 0.0001)
+        let urls = try Model3DScene.files(model, formats: [.usdz, .glb], base: "Plan_3D", stamp: nil, keepIn: nil)
+        XCTAssertEqual(urls.map(\.pathExtension).sorted(), ["glb", "usdz"])
+    }
+
+    /// A drawing's layered PDF opened again: the same layers, colours and hidden layers, as with a DXF
+    func testPDFLayersComeBackAsDrawingLayers() throws {
+        var drawing = CADDrawing(name: "Layers", source: .image, layers: [
+            CADDrawing.Layer(id: "WALLS", aci: 1, visible: true),
+            CADDrawing.Layer(id: "DOORS", aci: 3, visible: false),
+        ], entities: [
+            .line(Vec2(0, 0), Vec2(100, 0), layer: "WALLS"),
+            .line(Vec2(100, 0), Vec2(100, 60), layer: "WALLS"),
+            .polyline([Vec2(10, 0), Vec2(20, 10), Vec2(30, 0)], closed: false, layer: "DOORS"),
+        ])
+        drawing.metresPerUnit = 0.01
+        let pdf = LayeredPDF.data(drawing, stamp: ExportStamp(projectName: "Layers", projectCreatedAt: Date()))
+        let document = try XCTUnwrap(PDFDrawingReader.document(pdf))
+        let page = try XCTUnwrap(document.page(at: 1))
+        let read = PDFDrawingReader.drawing(PDFDrawingReader.lines(page), name: "Layers", pageNumber: 1)
+        let walls = try XCTUnwrap(read.layer("WALLS"))
+        let doors = try XCTUnwrap(read.layer("DOORS"))
+        XCTAssertEqual(read.layers.first?.id, "WALLS", "the PDF's own layer order")
+        XCTAssertTrue(walls.visible)
+        XCTAssertFalse(doors.visible, "a layer the PDF hides starts hidden")
+        XCTAssertEqual(walls.aci, 1)
+        XCTAssertEqual(doors.aci, 3)
+        XCTAssertEqual(read.entities.filter { $0.layer == "WALLS" }.count, 2)
+        XCTAssertEqual(read.entities.filter { $0.layer == "DOORS" }.count, 1)
     }
 
     func testDXFDeclaresEveryLayerAndCarriesTheStamp() throws {

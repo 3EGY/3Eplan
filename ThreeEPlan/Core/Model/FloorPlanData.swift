@@ -57,9 +57,13 @@ struct FloorPlanData: Codable, Equatable {
     var sitePhotos: [SitePhoto] = []
     /// Columns: pilasters (formed by several wall segments, detected automatically) and freestanding columns (added manually or detected)
     var columns: [Column] = []
+    /// Staircases: found while scanning, or placed by the user
+    var stairs: [Stair] = []
+    /// Where north is on the plan, learnt from the phone's compass while scanning and using the camera
+    var north: NorthEstimate? = nil
 
     enum CodingKeys: String, CodingKey {
-        case schemaVersion, meta, rooms, walls, openings, fixtures, annotations, sitePhotos, columns
+        case schemaVersion, meta, rooms, walls, openings, fixtures, annotations, sitePhotos, columns, stairs, north
     }
 
     enum ColumnKind: String, Codable {
@@ -126,6 +130,8 @@ struct FloorPlanData: Codable, Equatable {
                     "Wall start/end lie on the room-side face of the wall; thickness extrudes toward `outward`",
                     "Opening centerOffset is the distance from the wall start to the opening center",
                     "Opening hinge left/right is as seen standing in the room facing the wall (looking toward outward); style is set by the user, missing means unconfirmed",
+                    "Opening above / below say what closes the wall over and under it: wall (default), glass or open",
+                    "stairs climb from start along yaw (radians); base is the level of their bottom, rise the height climbed",
                     "measuredLength is a tape-measured wall length entered by the user; prefer it when present",
                     "Walls with isCurved = true are curved walls approximated as straight lines",
                     "sitePhotos are on-site photos; cameraPosition/cameraDirection/cameraUp/verticalFov recreate the camera",
@@ -158,6 +164,13 @@ struct FloorPlanData: Codable, Equatable {
         var outward: Vec2
         var measuredLength: Double?
         var isCurved: Bool
+        /// The thickness follows the building settings (missing: yes while it is still the default 12 cm)
+        var thicknessLinked: Bool? = nil
+        /// The height follows the building settings (missing: no, a scanned wall keeps its measured height)
+        var heightLinked: Bool? = nil
+
+        var followsBuildingThickness: Bool { thicknessLinked ?? (abs(thickness - 0.12) < 0.0005) }
+        var followsBuildingHeight: Bool { heightLinked ?? false }
 
         var direction: Vec2 { (end - start).normalized }
         var midpoint: Vec2 { (start + end) * 0.5 }
@@ -202,6 +215,16 @@ struct FloorPlanData: Codable, Equatable {
         var hinge: HingeSide?
         /// Whether a swing door opens out of the room (default: opens inward)
         var opensOutward: Bool?
+        /// What closes the wall above and below it (missing: masonry)
+        var above: OpeningFill?
+        var below: OpeningFill?
+        /// How solid the glass looks in 3D, 0…1 (missing: the usual see-through)
+        var opacity: Double?
+
+        static let usualGlass = 0.35
+        var fillAbove: OpeningFill { above ?? .wall }
+        var fillBelow: OpeningFill { below ?? .wall }
+        var glassOpacity: Double { min(max(opacity ?? Opening.usualGlass, 0.05), 1) }
     }
 
     /// Fixed fixtures (toilet, stove, …) that determine plumbing and electrical points; a reference layer
@@ -250,6 +273,8 @@ extension FloorPlanData {
         annotations = try c.decode([Annotation].self, forKey: .annotations)
         sitePhotos = try c.decodeIfPresent([SitePhoto].self, forKey: .sitePhotos) ?? []
         columns = try c.decodeIfPresent([Column].self, forKey: .columns) ?? []
+        stairs = try c.decodeIfPresent([Stair].self, forKey: .stairs) ?? []
+        north = try c.decodeIfPresent(NorthEstimate.self, forKey: .north)
     }
 
     func wall(_ id: String) -> Wall? { walls.first { $0.id == id } }
@@ -266,6 +291,8 @@ extension FloorPlanData {
     var totalArea: Double { rooms.reduce(0) { $0 + $1.area } }
 
     func opening(_ id: String) -> Opening? { openings.first { $0.id == id } }
+    func stair(_ id: String) -> Stair? { stairs.first { $0.id == id } }
+    func column(_ id: String) -> Column? { columns.first { $0.id == id } }
 
     /// The two endpoints of a door/window on the wall line (the room-side face of the wall)
     func segment(of o: Opening) -> (Vec2, Vec2)? {
@@ -287,6 +314,7 @@ extension FloorPlanData {
     var bounds: (min: Vec2, max: Vec2) {
         var pts = walls.flatMap { [$0.start, $0.end] }
         pts += rooms.flatMap(\.floorPolygon)
+        pts += stairs.flatMap(\.corners)
         guard let first = pts.first else { return (Vec2(0, 0), Vec2(1, 1)) }
         var lo = first, hi = first
         for p in pts {

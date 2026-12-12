@@ -65,8 +65,10 @@ struct PlanDrawing {
 
 enum PlanLayers {
     static let floor = "A-FLOOR", wall = "A-WALL", column = "A-COLUMN", door = "A-DOOR", window = "A-WINDOW",
-               opening = "A-OPENING", roomText = "A-ROOM-TEXT", dimension = "A-DIM", note = "A-NOTE",
+               opening = "A-OPENING", stair = "A-STAIR", roomText = "A-ROOM-TEXT", dimension = "A-DIM", note = "A-NOTE", north = "A-NORTH",
                finish = "F-FINISH", sheet = "3E-SHEET"
+    /// Shown in the app only
+    static let ceiling = "A-CEILING", object = "A-OBJECT", photo = "A-PHOTO"
 
     static var architecture: String { tr("Architecture", "معماري") }
 
@@ -80,9 +82,11 @@ enum PlanLayers {
             DrawingLayer(id: door, title: tr("Doors", "الأبواب"), section: a, color: DrawingColor(0.18, 0.55, 0.34), aci: 3, lineWeight: 25, fill: 0, trade: nil),
             DrawingLayer(id: window, title: tr("Windows", "الشبابيك"), section: a, color: DrawingColor(0.10, 0.45, 0.90), aci: 5, lineWeight: 25, fill: 0, trade: nil),
             DrawingLayer(id: opening, title: tr("Openings", "الفتحات"), section: a, color: DrawingColor(0.50, 0.50, 0.50), aci: 9, lineWeight: 18, fill: 0, trade: nil),
+            DrawingLayer(id: stair, title: tr("Stairs", "الدرج"), section: a, color: DrawingColor(0.60, 0.35, 0.10), aci: 32, lineWeight: 25, fill: 0, trade: nil),
             DrawingLayer(id: roomText, title: tr("Room names and areas", "أسماء الغرف والمساحات"), section: a, color: DrawingColor(0.05, 0.05, 0.05), aci: 7, lineWeight: 13, fill: 0, trade: nil),
             DrawingLayer(id: dimension, title: tr("Wall dimensions", "أبعاد الحوائط"), section: a, color: DrawingColor(0.10, 0.35, 0.75), aci: 150, lineWeight: 13, fill: 0, trade: nil),
             DrawingLayer(id: note, title: tr("Notes and measurements", "الملاحظات والقياسات"), section: a, color: DrawingColor(0.95, 0.50, 0.05), aci: 30, lineWeight: 13, fill: 0, trade: nil),
+            DrawingLayer(id: north, title: tr("North arrow", "سهم الشمال"), section: a, color: DrawingColor(0.80, 0.10, 0.10), aci: 1, lineWeight: 25, fill: 0.9, trade: nil),
         ]
         for trade in Trade.allCases {
             if trade == .finishes {
@@ -157,25 +161,9 @@ enum PlanLayers {
 
     static let existingColor = DrawingColor(0.20, 0.55, 0.30)
 
+    /// The network's colour (or the trade's), with the ones set in Settings
     private static func color(_ trade: Trade, _ network: SystemLayer) -> DrawingColor {
-        switch network {
-        case .power: return DrawingColor(0.78, 0.15, 0.14)
-        case .lighting: return DrawingColor(0.80, 0.50, 0.02)
-        case .data: return DrawingColor(0.10, 0.32, 0.78)
-        case .fire: return DrawingColor(0.76, 0.28, 0.04)
-        case .camera: return DrawingColor(0.49, 0.22, 0.70)
-        case .coldWater: return DrawingColor(0.05, 0.55, 0.85)
-        case .hotWater: return DrawingColor(0.85, 0.25, 0.25)
-        case .drain: return DrawingColor(0.40, 0.40, 0.40)
-        case .none:
-            switch trade {
-            case .electrical: return DrawingColor(0.85, 0.45, 0.05)
-            case .plumbing: return DrawingColor(0.10, 0.45, 0.85)
-            case .finishes: return DrawingColor(0.55, 0.30, 0.75)
-            case .carpentry: return DrawingColor(0.55, 0.36, 0.20)
-            case .furniture: return DrawingColor(0.15, 0.55, 0.45)
-            }
-        }
+        Model3D.color(network) ?? Model3D.color(trade)
     }
 
     private static func aci(_ trade: Trade, _ network: SystemLayer) -> Int {
@@ -208,7 +196,21 @@ extension PlanDrawing {
         var d = PlanDrawing(layers: PlanLayers.all, bounds: (b.min - Vec2(1, 1), b.max + Vec2(1, 1)), stamp: stamp)
         d.addArchitecture(plan)
         d.addTrades(plan, design)
+        d.addNorth(plan)
         return d
+    }
+
+    /// A north arrow beside the plan's top-right corner, when the compass readings agree well enough
+    private mutating func addNorth(_ plan: FloorPlanData) {
+        guard let north = plan.north, north.isReliable, let u = north.unit else { return }
+        let b = plan.bounds
+        let c = Vec2(b.max.x + 0.55, b.max.y - 0.55)
+        let side = u.perpendicular
+        let tip = c + u * 0.4, tail = c - u * 0.4
+        add(PlanLayers.north, .circle(c, radius: 0.45, filled: false))
+        add(PlanLayers.north, .polyline([tip, c + side * 0.13, c - side * 0.13], closed: true, filled: true))
+        add(PlanLayers.north, .line(c, tail))
+        add(PlanLayers.north, .text("N", at: tip + u * 0.22, height: 0.18, angle: 0, align: .center))
     }
 
     /// Angle in degrees that keeps text readable (never upside down)
@@ -329,6 +331,11 @@ extension PlanDrawing {
                              angle: Self.readable(p0, p1), align: .center))
         }
 
+        // Stairs: steps, the walking line and an arrow up
+        for s in plan.stairs {
+            for shape in s.planShapes() { add(PlanLayers.stair, shape) }
+        }
+
         // Wall lengths: dimension line outside the wall with extension lines and ticks
         for w in plan.walls where w.length >= 0.05 {
             let n = w.outward
@@ -375,46 +382,37 @@ extension PlanDrawing {
     }
 
     private mutating func addTrades(_ plan: FloorPlanData, _ design: TradeDesign) {
-        // Routes (conduits and pipes) under the element symbols
-        for route in design.routes where route.layer.isRoutable {
-            let path = route.horizontalPath(in: design)
-            guard path.count >= 2 else { continue }
+        // Runs (conduits and pipes) under the element symbols: side by side where they share a stretch,
+        // a slash per wire, dashed under the floor, risers at the ends
+        let runs = design.routes.filter { $0.layer.isRoutable }
+        let lanes = RouteDrawing.lanes(runs, in: design)
+        for route in runs {
+            guard let path = lanes[route.id] else { continue }
             let layer = PlanLayers.routeLayerId(route.layer)
-            add(layer, .polyline(path, closed: false, filled: false))
-            add(layer, .text("\(route.code) Ø\(route.diameterMM)", at: (path[0] + path[1]) * 0.5 + Vec2(0, 0.1),
-                             height: 0.08, angle: Self.readable(path[0], path[1]), align: .center))
+            for shape in RouteDrawing.shapes(route, path: path, in: design) { add(layer, shape) }
         }
 
         for item in design.items {
             let layer = PlanLayers.itemLayerId(item)
             let p = item.position.xy
-            if item.catalog.mount == .floor {
+            // The CAD symbol (real size for furniture and fixtures), then the element's code
+            for shape in PlanSymbolLibrary.shapes(for: item, in: plan) { add(layer, shape) }
+            if PlanSymbolLibrary.isToScale(item.typeId) {
                 let size = item.resolvedSize
-                let a = item.rotation * .pi / 180
-                let u = Vec2(cos(a), sin(a)), v = u.perpendicular
-                let hw = size.x / 2, hd = size.y / 2
-                add(layer, .polyline([p - u * hw - v * hd, p + u * hw - v * hd, p + u * hw + v * hd, p - u * hw + v * hd],
-                                     closed: true, filled: true))
-                let h = min(0.1, max(0.05, min(size.x, size.y) * 0.25))
-                add(layer, .text(item.catalog.code, at: p + v * (h * 0.6), height: h, angle: Self.readable(p, p + u), align: .center))
-                add(layer, .text(item.code, at: p - v * (h * 0.7), height: h * 0.8, angle: Self.readable(p, p + u), align: .center))
+                let h = min(0.08, max(0.045, min(size.x, size.y) * 0.18))
+                let at = PlanSymbolLibrary.placement(of: item, in: plan)
+                let inside = item.catalog.mount == .wall ? p + at.inward * (size.y + h * 1.2) : p
+                add(layer, .text(item.code, at: inside, height: h, angle: 0, align: .center))
                 continue
             }
-            let r = 0.09
-            add(layer, .circle(p, radius: r, filled: true))
-            if item.status == .existing { add(layer, .circle(p, radius: r * 0.7, filled: false)) }
-            if item.catalog.mount == .ceiling {
-                let k = r * 0.7071
-                add(layer, .line(p + Vec2(-k, -k), p + Vec2(k, k)))
-                add(layer, .line(p + Vec2(-k, k), p + Vec2(k, -k)))
-            }
-            add(layer, .text(item.catalog.code, at: p, height: 0.055, angle: 0, align: .center))
             // Label toward the room: code and mounting height
-            let inward = item.wallId.flatMap { plan.wall($0) }.map { $0.outward * -1 } ?? Vec2(0, -1)
+            let at = PlanSymbolLibrary.placement(of: item, in: plan)
+            let reach = TradeLook.symbolRadius * TradeLook.current.scale(for: item.trade) * 2.4 + 0.07
             let label = item.catalog.mount == .wall
                 ? "\(item.code) · " + tr("h ", "ع ") + Units.cm(item.position.z)
                 : item.code
-            add(layer, .text(label, at: p + inward * 0.2, height: 0.065, angle: 0, align: .center))
+            let offset = item.catalog.mount == .wall ? at.inward * reach : Vec2(0, -reach)
+            add(layer, .text(label, at: p + offset, height: 0.065, angle: 0, align: .center))
         }
 
         // Finishes written under the room name

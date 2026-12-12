@@ -55,7 +55,10 @@ struct WallElevationEditor: View {
                 elevation
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .toast($toast)
-                if let item = selected { inspector(item) }
+                if let item = selected {
+                    inspector(item)
+                    LampLinkStrip(item: item, plan: plan, design: design, onDesign: { design = $0 }).padding(.horizontal)
+                }
                 wallSwitcher
             }
             .navigationTitle(wallTitle)
@@ -66,8 +69,8 @@ struct WallElevationEditor: View {
             .placementDialogs(pending: $pending, plan: plan, design: design, settings: settings, place: place)
             .sheet(item: $editingItem) { item in
                 ItemForm(plan: plan, design: design, settings: settings, item: item,
-                         onSave: { value in
-                             var d = design
+                         onSave: { value, links in
+                             var d = links ?? design
                              d.put(value)
                              TradeEditor.normalizeGroups(&d)
                              design = d
@@ -156,14 +159,15 @@ struct WallElevationEditor: View {
                     let c = displayed(item, l)
                     let focus = item.trade == trade
                     let color = item.color.opacity(focus ? 1 : 0.3)
-                    let w = max(CGFloat(item.catalog.size.x) * l.scale, 22), h = max(CGFloat(item.catalog.size.z) * l.scale, 22)
+                    let size = item.resolvedSize
+                    let w = max(CGFloat(size.x) * l.scale, 22), h = max(CGFloat(size.z) * l.scale, 22)
                     let box = CGRect(x: c.x - w / 2, y: c.y - h / 2, width: w, height: h)
-                    let shape = Path(roundedRect: box, cornerRadius: 5)
-                    ctx.fill(shape, with: .color(.white))
-                    ctx.fill(shape, with: .color(item.color.opacity(focus ? 0.12 : 0.05)))
-                    ctx.stroke(shape, with: .color(color), style: StrokeStyle(lineWidth: item.id == selectedId ? 3 : 1.6,
-                                                                               dash: item.status == .existing ? [4, 3] : []))
-                    ctx.draw(Text(item.catalog.code).font(.system(size: 9, weight: .bold)).foregroundColor(color), at: c)
+                    // The element's front as it looks (from its 3D shape), small ones enlarged to stay readable
+                    ElevationShapes.draw(item, center: c, pointsPerMetre: l.scale, minimum: 22, context: &ctx, opacity: focus ? 1 : 0.35)
+                    if item.id == selectedId || item.status == .existing {
+                        ctx.stroke(Path(roundedRect: box.insetBy(dx: -3, dy: -3), cornerRadius: 5), with: .color(color),
+                                   style: StrokeStyle(lineWidth: item.id == selectedId ? 2.5 : 1.2, dash: item.status == .existing ? [4, 3] : []))
+                    }
                     if focus {
                         ctx.draw(Text(item.code).font(.system(size: 8)).foregroundColor(.secondary), at: CGPoint(x: c.x, y: box.maxY + 7))
                     }
@@ -356,5 +360,33 @@ struct WallElevationEditor: View {
         let n = walls.count
         wallId = walls[((i % n) + n) % n].id
         selectedId = nil
+    }
+}
+
+/// An element's front view on a wall elevation, drawn from its 3D shape: the plate and its rockers, the split unit and
+/// its louvre, the basin and its pedestal. The elevation is seen from the room, so the shape's x runs right to left.
+enum ElevationShapes {
+    static func draw(_ item: PlanItem, center c: CGPoint, pointsPerMetre scale: CGFloat, minimum: CGFloat,
+                     context ctx: inout GraphicsContext, opacity: Double) {
+        let parts = ItemShapes.parts(for: item).sorted { $0.center.y < $1.center.y }
+        let size = item.resolvedSize
+        let largest = CGFloat(max(size.x, size.z)) * scale
+        let k = largest < minimum ? minimum / max(largest, 1) : 1
+        let s = scale * k
+        let accent = item.status == .existing ? DrawingColor(0.20, 0.55, 0.30) : (Model3D.color(item.layer) ?? Model3D.color(item.trade))
+        for part in parts {
+            let wide: Double, tall: Double
+            switch part.kind {
+            case .box, .cylinderX, .cylinderZ: wide = part.size.x; tall = part.size.z
+            case .cylinderY: wide = part.size.x; tall = part.size.z
+            }
+            let rect = CGRect(x: c.x - CGFloat(part.center.x + wide / 2) * s, y: c.y - CGFloat(part.center.z + tall / 2) * s,
+                              width: CGFloat(wide) * s, height: CGFloat(tall) * s)
+            guard rect.width >= 0.3 || rect.height >= 0.3 else { continue }
+            let path = part.kind == .cylinderY ? Path(ellipseIn: rect) : Path(rect)
+            let colour = Color(uiColor: ItemShapes.color(part.tone, typeId: item.typeId, accent: accent).ui)
+            ctx.fill(path, with: .color(colour.opacity(opacity * (part.tone.opacity < 1 ? 0.6 : 1))))
+            ctx.stroke(path, with: .color(Color.black.opacity(0.35 * opacity)), lineWidth: 0.6)
+        }
     }
 }

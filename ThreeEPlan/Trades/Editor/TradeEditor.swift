@@ -43,6 +43,7 @@ struct TradeEditor: View {
     @State private var showSettings = false
     @State private var showLights = false
     @State private var showExport = false
+    @State private var showRuns = false
     @State private var confirmDelete = false
 
     enum Mode: String, CaseIterable, Identifiable {
@@ -53,7 +54,7 @@ struct TradeEditor: View {
             case .select: return tr("Select", "تحديد")
             case .add: return tr("Add", "إضافة")
             case .wall: return tr("Wall view", "واجهة حائط")
-            case .route: return tr("Routes", "مسارات")
+            case .route: return tr("Runs", "تمديدات")
             }
         }
         var icon: String {
@@ -110,7 +111,10 @@ struct TradeEditor: View {
                                               onWall: wallAction(for: item),
                                               onDelete: { confirmDelete = true },
                                               onClose: { selectedId = nil },
-                                              onCopy: { startCopy(item) })
+                                              onCopy: { startCopy(item) },
+                                              design: design,
+                                              onRun: { editingRoute = $0 },
+                                              onDesign: { design = $0 })
                                 .padding(10)
                                 .transition(.move(edge: .bottom).combined(with: .opacity))
                         }
@@ -140,8 +144,12 @@ struct TradeEditor: View {
             .onChange(of: mode) { _, _ in copyingId = nil; clearTransient() }
             .sheet(item: $editingItem) { item in
                 ItemForm(plan: plan, design: design, settings: settings, item: item,
-                         onSave: { value in update(value); editingItem = nil },
+                         onSave: { value, links in update(value, in: links); editingItem = nil },
                          onDelete: { delete(item.id); editingItem = nil })
+            }
+            .sheet(isPresented: $showRuns) {
+                RunsListView(design: $design, plan: plan, trade: trade, settings: settings,
+                             onDrawManual: { mode = .route; clearRoute() })
             }
             .sheet(item: $editingRoute) { route in
                 RouteForm(design: design, route: route,
@@ -171,6 +179,7 @@ struct TradeEditor: View {
             }
             .sheet(isPresented: $showSettings, onDismiss: syncLimits) { TradeSettingsView(initialTrade: trade) }
             .onAppear(perform: syncLimits)
+            .onAppear(perform: showDemo)
             .sheet(isPresented: $showExport) { ExportSheet(project: exportProject, projectDir: projectDir) }
             .fullScreenCover(item: $elevationWall) { wall in
                 WallElevationEditor(plan: plan, design: $design, startWall: wall, trade: $trade, typeId: $typeId, status: $status)
@@ -217,6 +226,11 @@ struct TradeEditor: View {
                         if routeStart != nil {
                             Button { if !waypoints.isEmpty { waypoints.removeLast() } else { clearRoute() } } label: { Image(systemName: "delete.left") }
                             Button(tr("Clear", "مسح")) { clearRoute() }.font(.caption)
+                        } else {
+                            Button { autoRoute() } label: { Label(tr("Auto", "تلقائي"), systemImage: "wand.and.stars") }
+                                .buttonStyle(.borderedProminent).font(.caption)
+                            Button { showRuns = true } label: { Label(tr("List", "القائمة"), systemImage: "list.bullet") }
+                                .buttonStyle(.bordered).font(.caption)
                         }
                     }.padding(.horizontal)
                 case .select, .wall:
@@ -313,7 +327,7 @@ struct TradeEditor: View {
                         Text(tr("Snap off", "بدون شبكة")).tag(0)
                         ForEach([50, 100, 250, 500], id: \.self) { mm in Text("\(mm / 10) " + tr("cm", "سم")).tag(mm) }
                     } label: { Label(tr("Grid", "الشبكة"), systemImage: "grid") }
-                    Button { showSettings = true } label: { Label(tr("Heights & rules", "الارتفاعات والقواعد"), systemImage: "slider.horizontal.3") }
+                    Button { showSettings = true } label: { Label(tr("Settings", "الإعدادات"), systemImage: "slider.horizontal.3") }
                     Button { showExport = true } label: { Label(tr("Export center", "مركز التصدير"), systemImage: "square.and.arrow.up") }
                 } label: { Label(tr("More", "المزيد"), systemImage: "ellipsis.circle") }
             }
@@ -523,8 +537,8 @@ struct TradeEditor: View {
     }
 
     /// Replaces an element and keeps plate groups consistent.
-    private func update(_ item: PlanItem) {
-        var d = design
+    private func update(_ item: PlanItem, in base: TradeDesign? = nil) {
+        var d = base ?? design
         d.put(item)
         TradeEditor.normalizeGroups(&d)
         design = d
@@ -555,7 +569,8 @@ struct TradeEditor: View {
                 editingRoute = TradeRoute(code: design.newRouteCode(for: routeLayer), layer: routeLayer, startId: a.id, endId: nearest.id,
                                           waypoints: PlanGeometry.waypoints(start: a.position.xy, vertices: waypoints, end: nearest.position.xy, orthogonal: orthogonal),
                                           elevation: plumbing ? settings.plumbing.pipeElevation : max(0, plan.maxHeight - 0.15),
-                                          diameterMM: plumbing ? settings.plumbing.defaultPipeDiameter : 20)
+                                          diameterMM: plumbing ? settings.plumbing.defaultPipeDiameter : settings.wiring.conduit(.manual),
+                                          kind: .manual, conductors: plumbing ? [] : settings.wiring.conductors(.manual))
             } else {
                 guard nearest.layer == routeLayer || (nearest.catalog.isSource && nearest.trade == routeLayer.trade) else {
                     toast = ToastMessage(text: tr("Choose an element of the selected network", "اختر عنصرًا من الشبكة المحددة"), isError: true); return
@@ -567,6 +582,14 @@ struct TradeEditor: View {
         } else {
             toast = ToastMessage(text: tr("Tap an element first", "اضغط على عنصر أولًا"), isError: true)
         }
+    }
+
+    /// Lays this trade's runs: switch to lights, room box to the panel, IT outlets to the IT box, water and drains
+    private func autoRoute() {
+        let out = RoutePlanner.run(plan, design: design, trade: trade, settings: settings.wiring)
+        design = out.design
+        layers.formUnion(SystemLayer.routable(for: trade))
+        toast = ToastMessage(text: RunsListView.outcomeText(out), isError: out.made == 0)
     }
 
     private func addLights(roomId: String, typeId: String, rows: Int, columns: Int) {
@@ -590,6 +613,14 @@ struct TradeEditor: View {
         restoring = true
         design.maxRunMeters = s.maxRunMeters
         design.maxBends = s.maxBends
+    }
+
+    /// For pictures of the editor: a switch chosen, its runs laid
+    private func showDemo() {
+        guard DemoMode.screen == "linkcard" else { return }
+        design = RoutePlanner.run(plan, design: design, trade: .electrical, settings: settings.wiring).design
+        mode = .select
+        selectedId = design.items.first { $0.gangCount > 1 }?.id
     }
 
     private func persist(_ value: TradeDesign) {
@@ -643,6 +674,11 @@ struct ItemInspectorCard: View {
     let onDelete: () -> Void
     let onClose: () -> Void
     var onCopy: (() -> Void)? = nil
+    /// The design, to list the runs joined to the element and their wires
+    var design: TradeDesign? = nil
+    var onRun: ((TradeRoute) -> Void)? = nil
+    /// Lamps and switches were given to one another
+    var onDesign: ((TradeDesign) -> Void)? = nil
 
     private var detail: String {
         var parts: [String] = []
@@ -680,6 +716,12 @@ struct ItemInspectorCard: View {
                 if let onRotate { action(tr("Rotate", "تدوير"), "rotate.right", onRotate) }
                 if let onWall { action(tr("Wall", "الحائط"), "rectangle.split.3x1", onWall) }
                 action(tr("Delete", "حذف"), "trash", onDelete, role: .destructive)
+            }
+            if let design, let onDesign {
+                LampLinkStrip(item: item, plan: plan, design: design, onDesign: onDesign)
+            }
+            if let design, let onRun {
+                ItemRunsStrip(item: item, design: design, onRun: onRun)
             }
         }
         .padding(12)

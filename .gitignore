@@ -6,6 +6,18 @@ DerivedData/
 ThreeEPlan.xcodeproj/
 ThreeEPlan/Info.plist
 
+# Web site: copied and built files
+web/core/Sources/E3Core/Shared/
+web/core/.build/
+web/core/Package.resolved
+web/site/node_modules/
+web/site/dist/
+web/site/public/core.bin
+web/site/public/pdfjs/
+web/site/public/viewer.js
+ThreeEPlan/Resources/viewer.js
+web/site/src/generated/
+
 # Personal data: phone backups, local notes
 Backup/
 LOCAL_NOTES.md

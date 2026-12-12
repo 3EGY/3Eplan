@@ -63,7 +63,7 @@ enum AIImageRenderer {
         scene.rootNode.addChildNode(container)
         SceneBuilder.populate(container, plan: plan,
                               options: ViewOptions(showCeiling: true, showDimensions: false, includeAnnotations: false,
-                                                   ceilingOpacity: 1))
+                                                   ceilingOpacity: 1, showOpenings: false))
 
         if depth {
             // Indoor views usually see only a few metres, so a fixed 0.3–6 m range separates near and far

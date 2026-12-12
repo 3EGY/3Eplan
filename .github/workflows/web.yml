@@ -1,0 +1,125 @@
+name: Web site
+
+# The web site runs the app's own Swift core as WebAssembly, so a change in ThreeEPlan/Core reaches the site too.
+on:
+  push:
+    branches: [ "main", "phase-*/**" ]
+    paths:
+      - "web/**"
+      - "ThreeEPlan/Core/**"
+      - "ThreeEPlan/Export/**"
+      - "ThreeEPlan/Resources/**"
+      - "ThreeEPlan/Localizable.xcstrings"
+      - "project.yml"
+      - ".github/workflows/web.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: web-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  core:
+    name: Swift core as WebAssembly
+    runs-on: ubuntu-latest
+    container: swift:6.4.3-noble
+    steps:
+      - uses: actions/checkout@v4
+
+      # The core takes minutes to build and rarely changes: it is kept until its sources change
+      - name: Fingerprint of the core's sources
+        id: sources
+        run: |
+          git config --global --add safe.directory "$PWD"
+          echo "key=core-2-$(git rev-parse HEAD:ThreeEPlan/Core HEAD:ThreeEPlan/Export HEAD:web/core | sha256sum | cut -c1-24)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@v4
+        id: kept
+        with:
+          path: core/core.bin
+          key: ${{ steps.sources.outputs.key }}
+
+      - name: Install the Swift SDK for WebAssembly
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          swift sdk install https://download.swift.org/swift-6.4.3-release/wasm-sdk/swift-6.4.3-RELEASE/swift-6.4.3-RELEASE_wasm.artifactbundle.tar.gz \
+            --checksum 5f24408dc9737ce4cb23b7e3ed4306cabfa02cc02f22ab260b14579b955d4b12
+          swift sdk list
+
+      - name: Build
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          bash web/core/prepare.sh
+          cd web/core
+          SDK=$(swift sdk list | grep -E '_wasm$' | head -1)
+          swift build -c release --swift-sdk "$SDK" -Xswiftc -Osize
+          ls -l .build/release/*.wasm
+
+      - uses: actions/setup-node@v4
+        if: steps.kept.outputs.cache-hit != 'true'
+        with:
+          node-version: 24
+
+      - name: Shrink
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p core
+          npx --yes --package=binaryen@132.0.0 -- wasm-opt -Oz --strip-debug --strip-producers \
+            --enable-bulk-memory --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals \
+            --enable-reference-types --enable-multivalue web/core/.build/release/E3Core.wasm -o core/core.wasm
+          gzip -9 -c core/core.wasm > core/core.bin
+          rm core/core.wasm
+          ls -l core
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: core
+          path: core/core.bin
+
+  site:
+    name: Site
+    needs: core
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: core
+          path: web/site/public
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/site/package-lock.json
+
+      - name: Build
+        working-directory: web/site
+        run: |
+          npm ci
+          node scripts/smoke.mjs public/core.bin
+          npm run build
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site
+          path: web/site/dist
+
+      # The published page is the gh-pages branch: https://3egy.github.io/3Eplan/
+      - name: Publish
+        if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/phase-3/web'
+        working-directory: web/site/dist
+        run: |
+          touch .nojekyll
+          git init -q -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Site of ${GITHUB_SHA::7}"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" gh-pages

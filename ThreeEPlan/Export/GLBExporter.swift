@@ -37,6 +37,7 @@ enum GLBExporter {
 
         meshes += wb.walls.map { box($0, material: 0) }
         meshes += wb.columns.map { box($0, material: 0) }
+        meshes += wb.stairs.map { box($0, material: 1) }
         meshes += wb.floors.map { slab($0, material: 1, up: true) }
         meshes += wb.ceilings.map { slab($0, material: 2, up: false) }
         meshes.removeAll { $0.indices.isEmpty }

@@ -2,33 +2,19 @@ import SwiftUI
 import UIKit
 
 /// Colours and plan symbols shared by the 2D plan, the wall elevation, the 3D model and the camera view.
+extension DrawingColor {
+    var ui: UIColor { UIColor(red: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: 1) }
+}
+
+/// Trade and network colours come from the shared table (with the ones set in Settings), so the plan, the 3D model and
+/// the exports agree
 extension Trade {
-    var ink: UIColor {
-        switch self {
-        case .electrical: return UIColor(red: 0.85, green: 0.45, blue: 0.05, alpha: 1)
-        case .plumbing: return UIColor(red: 0.10, green: 0.45, blue: 0.85, alpha: 1)
-        case .finishes: return UIColor(red: 0.55, green: 0.30, blue: 0.75, alpha: 1)
-        case .carpentry: return UIColor(red: 0.55, green: 0.36, blue: 0.20, alpha: 1)
-        case .furniture: return UIColor(red: 0.15, green: 0.55, blue: 0.45, alpha: 1)
-        }
-    }
+    var ink: UIColor { Model3D.color(self).ui }
     var color: Color { Color(uiColor: ink) }
 }
 
 extension SystemLayer {
-    var ink: UIColor {
-        switch self {
-        case .power: return UIColor(red: 0.78, green: 0.15, blue: 0.14, alpha: 1)
-        case .lighting: return UIColor(red: 0.80, green: 0.50, blue: 0.02, alpha: 1)
-        case .data: return UIColor(red: 0.10, green: 0.32, blue: 0.78, alpha: 1)
-        case .fire: return UIColor(red: 0.76, green: 0.28, blue: 0.04, alpha: 1)
-        case .camera: return UIColor(red: 0.49, green: 0.22, blue: 0.70, alpha: 1)
-        case .coldWater: return UIColor(red: 0.05, green: 0.55, blue: 0.85, alpha: 1)
-        case .hotWater: return UIColor(red: 0.85, green: 0.25, blue: 0.25, alpha: 1)
-        case .drain: return UIColor(red: 0.40, green: 0.40, blue: 0.40, alpha: 1)
-        case .none: return UIColor(red: 0.35, green: 0.35, blue: 0.35, alpha: 1)
-        }
-    }
+    var ink: UIColor { (Model3D.color(self) ?? DrawingColor(0.35, 0.35, 0.35)).ui }
 }
 
 extension ItemStatus {
@@ -114,46 +100,126 @@ struct ToastView: View {
 }
 
 enum PlanSymbols {
-    /// Draws one element on a plan canvas: wall and ceiling elements as a circle, floor elements as their rotated box.
-    static func draw(_ item: PlanItem, layout: PlanLayout, ctx: CGContext, scale k: CGFloat, emphasized: Bool, selected: Bool = false) {
+    /// Draws one element with its CAD symbol (the same shapes as the PDF and DXF). Signs keep a readable size on small
+    /// screens; furniture, fixtures and units are drawn to their real size.
+    static func draw(_ item: PlanItem, plan: FloorPlanData?, layout: PlanLayout, ctx: CGContext, scale k: CGFloat,
+                     emphasized: Bool, selected: Bool = false) {
         let color = item.ink.withAlphaComponent(emphasized ? 1 : 0.35)
-        let p = layout.pt(item.position.xy)
-        ctx.saveGState(); defer { ctx.restoreGState() }
-        if item.catalog.mount == .floor {
-            let size = item.resolvedSize
-            let w = CGFloat(size.x) * layout.s, d = CGFloat(size.y) * layout.s
-            ctx.translateBy(x: p.x, y: p.y)
-            ctx.rotate(by: -CGFloat(item.rotation * .pi / 180))
-            let rect = CGRect(x: -w / 2, y: -d / 2, width: w, height: d)
-            ctx.setFillColor(color.withAlphaComponent(emphasized ? 0.16 : 0.06).cgColor)
-            ctx.fill(rect)
-            ctx.setStrokeColor(color.cgColor)
-            ctx.setLineWidth((selected ? 2.4 : 1.3) * k)
-            if item.status == .existing { ctx.setLineDash(phase: 0, lengths: [4 * k, 3 * k]) }
-            ctx.stroke(rect)
-            ctx.setLineDash(phase: 0, lengths: [])
-            ctx.rotate(by: CGFloat(item.rotation * .pi / 180))
-            label(item.catalog.code, at: .zero, font: .systemFont(ofSize: 8 * k, weight: .bold), color: color, background: false)
-            return
-        }
-        let r: CGFloat = (selected ? 12 : 10) * k
-        let rect = CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)
-        ctx.setFillColor(UIColor.white.cgColor)
-        ctx.setStrokeColor(color.cgColor)
-        ctx.setLineWidth((selected ? 2.6 : 1.5) * k)
-        if item.catalog.mount == .ceiling {
-            ctx.fillEllipse(in: rect); ctx.strokeEllipse(in: rect)
-            ctx.move(to: CGPoint(x: rect.minX + r * 0.3, y: rect.minY + r * 0.3)); ctx.addLine(to: CGPoint(x: rect.maxX - r * 0.3, y: rect.maxY - r * 0.3))
-            ctx.move(to: CGPoint(x: rect.maxX - r * 0.3, y: rect.minY + r * 0.3)); ctx.addLine(to: CGPoint(x: rect.minX + r * 0.3, y: rect.maxY - r * 0.3))
-            ctx.setLineWidth(0.6 * k); ctx.strokePath()
+        let toScale = PlanSymbolLibrary.isToScale(item.typeId)
+        var shapes: [DrawingShape]
+        if toScale {
+            shapes = PlanSymbolLibrary.shapes(for: item, in: plan)
         } else {
-            ctx.fillEllipse(in: rect); ctx.strokeEllipse(in: rect)
+            let look = TradeLook.current.scale(for: item.trade)
+            let onScreen = TradeLook.symbolRadius * look * Double(layout.s)
+            let grow = max(1, Double(8 * k) / max(onScreen, 0.01))
+            shapes = PlanSymbolLibrary.shapes(typeId: item.typeId, size: item.resolvedSize,
+                                              at: PlanSymbolLibrary.placement(of: item, in: plan), scale: look * grow)
         }
-        if item.status == .existing {
-            ctx.setLineWidth(0.8 * k)
-            ctx.strokeEllipse(in: rect.insetBy(dx: 2.5 * k, dy: 2.5 * k))
+        if selected, let box = bounds(shapes, layout: layout) {
+            ctx.saveGState()
+            ctx.setFillColor(UIColor.systemBlue.withAlphaComponent(0.12).cgColor)
+            ctx.setStrokeColor(UIColor.systemBlue.cgColor)
+            ctx.setLineWidth(1.5 * k)
+            ctx.setLineDash(phase: 0, lengths: [4 * k, 3 * k])
+            let path = UIBezierPath(roundedRect: box.insetBy(dx: -5 * k, dy: -5 * k), cornerRadius: 5 * k)
+            ctx.addPath(path.cgPath); ctx.fillPath()
+            ctx.addPath(path.cgPath); ctx.strokePath()
+            ctx.restoreGState()
         }
-        label(item.catalog.code, at: p, font: .systemFont(ofSize: 7 * k, weight: .bold), color: color, background: false)
+        render(shapes, color: color, width: (toScale ? 0.9 : 1.15) * k * (selected ? 1.6 : 1), fill: emphasized ? 1 : 0.35,
+               ctx: ctx, map: layout.pt, pointsPerMetre: layout.s)
+        if item.status == .existing, !toScale, let box = bounds(shapes, layout: layout) {
+            // Existing elements: a small E in the corner
+            label("E", at: CGPoint(x: box.maxX + 3 * k, y: box.minY), font: .systemFont(ofSize: 6 * k, weight: .heavy), color: color, background: false)
+        }
+    }
+
+    /// Plan shapes on a canvas: `map` turns plan metres into canvas points
+    static func render(_ shapes: [DrawingShape], color: UIColor, width: CGFloat, fill: CGFloat = 1, ctx: CGContext,
+                       map: (Vec2) -> CGPoint, pointsPerMetre: CGFloat) {
+        ctx.saveGState(); defer { ctx.restoreGState() }
+        ctx.setStrokeColor(color.cgColor)
+        ctx.setFillColor(color.withAlphaComponent(min(1, 0.9 * fill)).cgColor)
+        ctx.setLineWidth(width)
+        ctx.setLineJoin(.round)
+        ctx.setLineCap(.round)
+        for shape in shapes {
+            switch shape {
+            case .line(let a, let b):
+                ctx.move(to: map(a)); ctx.addLine(to: map(b)); ctx.strokePath()
+            case .polyline(let points, let closed, let filled):
+                guard let first = points.first else { continue }
+                ctx.move(to: map(first))
+                for q in points.dropFirst() { ctx.addLine(to: map(q)) }
+                if closed { ctx.closePath() }
+                ctx.drawPath(using: filled ? .fillStroke : .stroke)
+            case .circle(let c, let radius, let filled):
+                let p = map(c), r = CGFloat(radius) * pointsPerMetre
+                let rect = CGRect(x: p.x - r, y: p.y - r, width: 2 * r, height: 2 * r)
+                if filled { ctx.fillEllipse(in: rect) }
+                ctx.strokeEllipse(in: rect)
+            case .arc(let c, let radius, let start, let end):
+                var sweep = end - start
+                while sweep <= 0 { sweep += 360 }
+                let n = max(6, Int(sweep / 10))
+                for k in 0...n {
+                    let a = (start + sweep * Double(k) / Double(n)) * .pi / 180
+                    let q = map(c + Vec2(cos(a), sin(a)) * radius)
+                    if k == 0 { ctx.move(to: q) } else { ctx.addLine(to: q) }
+                }
+                ctx.strokePath()
+            case .text(let text, let at, let height, let angle, _):
+                let size = max(4, CGFloat(height) * pointsPerMetre)
+                let p = map(at)
+                let attributes: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: size, weight: .bold), .foregroundColor: color]
+                let s = (text as NSString).size(withAttributes: attributes)
+                ctx.saveGState()
+                ctx.translateBy(x: p.x, y: p.y)
+                ctx.rotate(by: -CGFloat(angle * .pi / 180))
+                (text as NSString).draw(at: CGPoint(x: -s.width / 2, y: -s.height / 2), withAttributes: attributes)
+                ctx.restoreGState()
+            }
+        }
+    }
+
+    /// The canvas box around the shapes
+    static func bounds(_ shapes: [DrawingShape], layout: PlanLayout) -> CGRect? {
+        var pts: [CGPoint] = []
+        for shape in shapes {
+            switch shape {
+            case .line(let a, let b): pts += [layout.pt(a), layout.pt(b)]
+            case .polyline(let points, _, _): pts += points.map(layout.pt)
+            case .circle(let c, let r, _), .arc(let c, let r, _, _):
+                let p = layout.pt(c), d = CGFloat(r) * layout.s
+                pts += [CGPoint(x: p.x - d, y: p.y - d), CGPoint(x: p.x + d, y: p.y + d)]
+            case .text(_, let at, _, _, _): pts.append(layout.pt(at))
+            }
+        }
+        guard let first = pts.first else { return nil }
+        return pts.reduce(CGRect(origin: first, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+    }
+
+    /// A symbol on its own in a box (legends and pickers)
+    static func drawSample(typeId: String, in box: CGRect, ctx: CGContext, color: UIColor) {
+        let shapes = PlanSymbolLibrary.sample(typeId: typeId, at: Vec2(0, 0))
+        var lo = Vec2(Double.infinity, Double.infinity), hi = Vec2(-Double.infinity, -Double.infinity)
+        func add(_ p: Vec2) { lo = Vec2(min(lo.x, p.x), min(lo.y, p.y)); hi = Vec2(max(hi.x, p.x), max(hi.y, p.y)) }
+        for shape in shapes {
+            switch shape {
+            case .line(let a, let b): add(a); add(b)
+            case .polyline(let points, _, _): points.forEach(add)
+            case .circle(let c, let r, _), .arc(let c, let r, _, _): add(c - Vec2(r, r)); add(c + Vec2(r, r))
+            case .text(_, let at, _, _, _): add(at)
+            }
+        }
+        guard lo.x <= hi.x else { return }
+        let span = max(hi.x - lo.x, hi.y - lo.y, 0.05)
+        let s = CGFloat(Double(min(box.width, box.height)) / span)
+        let mid = (lo + hi) * 0.5
+        render(shapes, color: color, width: 1.1, ctx: ctx,
+               map: { p in CGPoint(x: box.midX + CGFloat(p.x - mid.x) * s, y: box.midY - CGFloat(p.y - mid.y) * s) },
+               pointsPerMetre: s)
     }
 
     static func label(_ text: String, at p: CGPoint, font: UIFont, color: UIColor, background: Bool) {

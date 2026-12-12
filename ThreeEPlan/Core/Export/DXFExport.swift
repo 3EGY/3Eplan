@@ -149,12 +149,13 @@ struct DXFWriter {
 
     // MARK: Sections
 
-    mutating func header(min lo: Vec2, max hi: Vec2) {
+    /// `units`: $INSUNITS, 4 = millimetres, 0 = no units
+    mutating func header(min lo: Vec2, max hi: Vec2, units: Int = 4) {
         pair(0, "SECTION"); pair(2, "HEADER")
         pair(9, "$ACADVER"); pair(1, "AC1021")
         pair(9, "$HANDSEED"); pair(5, "FFFFFF")
         pair(9, "$DWGCODEPAGE"); pair(3, "ANSI_1252")
-        pair(9, "$INSUNITS"); pair(70, 4)
+        pair(9, "$INSUNITS"); pair(70, units)
         pair(9, "$MEASUREMENT"); pair(70, 1)
         pair(9, "$LUNITS"); pair(70, 2)
         pair(9, "$LUPREC"); pair(70, 0)

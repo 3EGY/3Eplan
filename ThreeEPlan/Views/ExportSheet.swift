@@ -10,7 +10,11 @@ struct ExportSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var working: ExportKind?
     @State private var shared: SharedFiles?
+    /// The viewer file just made, opened in the app
+    @State private var viewing: SharedFiles?
     @State private var errorText: String?
+    /// How far the viewer's light has been worked out
+    @State private var percent = 0.0
 
     private var stamp: ExportStamp { ExportDocuments.prepared(project).stamp }
     private var layerCount: Int { PlanLayers.all.count }
@@ -37,6 +41,17 @@ struct ExportSheet: View {
                 }
 
                 Section {
+                    row(.viewer, icon: "lightbulb.max.fill", color: .orange, title: tr("Project viewer (HTML)", "ملف عرض المشروع (HTML)"),
+                        detail: tr("One file that opens in any browser, with no app: the plan by its layers and the lit 3D model. Turn the lamps on and off from their switches, pick the time of day, walk into the rooms. For viewing only.",
+                                   "ملف واحد يفتح في أي متصفح بدون تطبيق: المخطط بطبقاته والمجسم ثلاثي الأبعاد مضاءً. شغّل اللمبات وأطفئها من مفاتيحها، واختر وقت اليوم، وادخل الغرف. للعرض فقط."),
+                        file: ProjectViewer.fileName(stamp))
+                } header: {
+                    Text(tr("Interactive viewer", "ملف العرض التفاعلي"))
+                } footer: {
+                    Text(tr("Works the light out first: it takes a little while.", "يحسب الإضاءة أولًا، فيأخذ بعض الوقت."))
+                }
+
+                Section {
                     row(.pdf, icon: "doc.richtext", color: .red, title: tr("Layered PDF", "PDF بالطبقات"),
                         detail: tr("\(layerCount) layers: architecture and every trade, existing and proposed. A page per trade and a layers index. Show or hide layers in any PDF reader.",
                                    "\(layerCount) طبقة: المعماري وكل التخصصات (قائم ومقترح)، وصفحة لكل تخصص وفهرس للطبقات. يمكن إظهار الطبقات وإخفاؤها في أي قارئ PDF."),
@@ -48,6 +63,10 @@ struct ExportSheet: View {
                     row(.png, icon: "photo", color: .green, title: tr("Plan image", "صورة المخطط"),
                         detail: tr("Dimensioned plan with the elements of every trade", "المخطط بالأبعاد مع عناصر كل التخصصات"),
                         file: stamp.fileName("png"))
+                    row(.model3D, icon: "cube.transparent", color: .mint, title: tr("3D model with every trade", "المجسم ثلاثي الأبعاد بكل التخصصات"),
+                        detail: tr("GLB, OBJ and USDZ: walls, floors, ceilings, doors and windows, and every electrical, plumbing, carpentry and furnishing element and route, each with its code, type, system, room, height, size and notes.",
+                                   "GLB وOBJ وUSDZ: الحوائط والأرضيات والأسقف والأبواب والشبابيك، وكل عناصر ومسارات الكهرباء والسباكة والنجارة والفرش، ولكل عنصر كوده ونوعه وشبكته وغرفته وارتفاعه ومقاسه وملاحظاته."),
+                        file: stamp.fileBase + "_3D.glb")
                 } header: {
                     Text(tr("Drawings", "الرسومات"))
                 }
@@ -66,13 +85,33 @@ struct ExportSheet: View {
                 }
 
                 Section {
+                    row(.project, icon: "shippingbox.fill", color: .purple, title: tr("Project file (.3EQTO)", "ملف المشروع (.3EQTO)"),
+                        detail: tr("The whole project with all its details: plan, elements, photos, the original scan and the room map. Open it on another iPhone with 3Eplan, or keep it as a backup.",
+                                   "المشروع كاملًا بكل تفاصيله: المخطط والعناصر والصور والمسح الأصلي وخريطة الغرف. افتحه على آيفون آخر فيه 3Eplan، أو احتفظ به كنسخة احتياطية."),
+                        file: ProjectPackage.fileName(project.name))
+                } header: {
+                    Text(tr("Project", "المشروع"))
+                }
+
+                Section {
                     row(.package, icon: "doc.zipper", color: .blue, title: tr("Full package (ZIP)", "الحزمة الكاملة (ZIP)"),
-                        detail: tr("Everything above, plus the 3D model (OBJ / USDA / GLB), photos, scene.json and a guide for AI tools",
-                                   "كل ما سبق، مع النموذج ثلاثي الأبعاد (OBJ / USDA / GLB) والصور وملف scene.json ودليل لأدوات الذكاء الاصطناعي"),
+                        detail: tr("Everything above, plus the 3D model with every trade (GLB / OBJ), the empty-room whitebox (OBJ / USDA / GLB), photos, scene.json and a guide for AI tools",
+                                   "كل ما سبق، مع المجسم ثلاثي الأبعاد بكل التخصصات (GLB / OBJ)، والغرفة الفارغة (OBJ / USDA / GLB) والصور وملف scene.json ودليل لأدوات الذكاء الاصطناعي"),
                         file: stamp.fileName("zip"))
                 } footer: {
                     Text(tr("AirDrop it to your computer or save it to Files. Open the PDF layers panel or the DXF layer manager to turn layers on and off.",
                             "أرسله إلى الكمبيوتر بـ AirDrop أو احفظه في الملفات. افتح لوحة الطبقات في PDF أو مدير الطبقات في DXF لإظهار الطبقات وإخفائها."))
+                }
+
+                Section {
+                    Button {
+                        AppFolders.openInFiles(AppFolders.exports(for: project.name))
+                    } label: {
+                        Label(tr("Show in Files", "اعرضها في الملفات"), systemImage: "folder")
+                    }
+                } footer: {
+                    Text(tr("Every exported file is also kept in Files: ", "كل ملف تصدّره يُحفظ أيضًا في تطبيق الملفات: ")
+                         + tr("On My iPhone › ", "على الـ iPhone › ") + AppFolders.displayPath(AppFolders.exports(for: project.name)))
                 }
 
                 if let errorText {
@@ -87,6 +126,10 @@ struct ExportSheet: View {
                 }
             }
             .sheet(item: $shared) { files in ShareSheet(items: files.urls) }
+            .sheet(item: $viewing) { files in ViewerPreview(url: files.urls[0]) }
+            .task {
+                if DemoMode.screen == "exportviewer" { export(.viewer) }
+            }
         }
     }
 
@@ -104,7 +147,11 @@ struct ExportSheet: View {
                 }
                 Spacer(minLength: 4)
                 if working == kind {
-                    ProgressView()
+                    if kind == .viewer, percent > 0 {
+                        Text("\(Int(percent * 100))%").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    } else {
+                        ProgressView()
+                    }
                 } else {
                     Image(systemName: "square.and.arrow.up").foregroundStyle(.blue)
                 }
@@ -120,12 +167,26 @@ struct ExportSheet: View {
         let project = self.project
         let dir = projectDir
         let settings = SettingsStore.current
+        var light = ExportDocuments.ViewerLight()
+        if kind == .viewer {
+            percent = 0
+            if let dir { IESLibrary.shared.useProject(dir) }
+            light.photometry = IESLibrary.shared.photometry
+            light.state = LightingModel.savedState(project.id)
+            if DemoMode.isActive { light.points = 30_000 }
+            light.progress = { p in Task { @MainActor in percent = p } }
+        }
         Task.detached(priority: .userInitiated) {
             do {
-                let urls = try ExportDocuments.make(kind, project: project, projectDir: dir, settings: settings)
+                let made = try ExportDocuments.make(kind, project: project, projectDir: dir, settings: settings, light: light)
+                let urls = kind == .project ? made : AppFolders.keep(made, projectName: project.name)
                 await MainActor.run {
                     working = nil
-                    shared = SharedFiles(urls: urls)
+                    if kind == .viewer, !urls.isEmpty {
+                        viewing = SharedFiles(urls: urls)
+                    } else {
+                        shared = SharedFiles(urls: urls)
+                    }
                 }
             } catch {
                 await MainActor.run {

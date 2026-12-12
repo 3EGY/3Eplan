@@ -6,6 +6,8 @@ struct TradeSettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var tab: Trade
     @State private var confirmReset = false
+    @AppStorage(KeepAwake.key) private var keepAwake: KeepAwake = .camera
+    @ObservedObject private var torch = TorchController.shared
 
     init(initialTrade: Trade = .electrical) {
         _tab = State(initialValue: initialTrade)
@@ -14,6 +16,10 @@ struct TradeSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                building
+                screenAndCamera
+                CoolScanSettingsSection()
+                WidgetStatusSection()
                 Section {
                     TradeBar(selection: $tab, compact: true)
                         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
@@ -25,17 +31,57 @@ struct TradeSettingsView: View {
                 case .carpentry: carpentry
                 case .furniture: furniture
                 }
+                if tab == .electrical || tab == .plumbing { WiringSettingsSection(trade: tab) }
+                if tab.placesItems { TradeLookSection(trade: tab) }
                 Section {
                     Button(tr("Restore defaults", "استعادة القيم الافتراضية"), role: .destructive) { confirmReset = true }
                 }
             }
-            .navigationTitle(tr("Heights & rules", "الارتفاعات والقواعد"))
+            .navigationTitle(tr("Settings", "الإعدادات"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(tr("Done", "تم")) { dismiss() }.fontWeight(.semibold) } }
             .confirmationDialog(tr("Restore all default heights and rules?", "استعادة كل الارتفاعات والقواعد الافتراضية؟"),
                                 isPresented: $confirmReset, titleVisibility: .visible) {
                 Button(tr("Restore", "استعادة"), role: .destructive) { store.reset() }
             }
+        }
+    }
+
+    // MARK: - Screen and camera
+
+    /// Whether the screen stays on, and the torch while scanning
+    @ViewBuilder private var screenAndCamera: some View {
+        Section {
+            Picker(tr("Keep the screen on", "إبقاء الشاشة مضاءة"), selection: $keepAwake) {
+                ForEach(KeepAwake.allCases) { mode in Text(mode.title).tag(mode) }
+            }
+            .onChange(of: keepAwake) { _, _ in ScreenAwake.shared.apply() }
+            Picker(tr("Torch while scanning", "الكشاف أثناء المسح"), selection: $torch.mode) {
+                ForEach(TorchMode.allCases) { mode in Text(mode.title).tag(mode) }
+            }
+            .disabled(!torch.available)
+        } header: {
+            Text(tr("Screen and camera", "الشاشة والكاميرا"))
+        } footer: {
+            Text(tr("The torch button on the scan and camera screens switches between off, on and automatic; automatic lights it in the dark.",
+                    "زر الكشاف في شاشة المسح والكاميرا يبدّل بين إيقاف وتشغيل وتلقائي؛ التلقائي يشعله في الظلام."))
+        }
+    }
+
+    // MARK: - Building
+
+    /// Wall sizes that linked walls follow
+    @ViewBuilder private var building: some View {
+        Section {
+            CentimeterStepper(title: tr("Wall thickness", "سُمك الحائط"), value: $store.settings.building.wallThickness,
+                              range: 0.05...0.6, step: 0.01)
+            CentimeterStepper(title: tr("Wall height", "ارتفاع الحائط"), value: $store.settings.building.wallHeight,
+                              range: 2.0...8.0)
+        } header: {
+            Label(tr("Building", "المباني"), systemImage: "building.2")
+        } footer: {
+            Text(tr("Walls linked to these values change with them. In a wall's tools, untick the link to give that wall its own thickness or height. Scanned walls keep their measured height until you link them.",
+                    "الحوائط المرتبطة بهذه القيم تتغير معها. من أدوات الحائط أزل علامة الارتباط ليأخذ الحائط سُمكه أو ارتفاعه الخاص. الحوائط الممسوحة تحتفظ بارتفاعها المقاس حتى تربطها."))
         }
     }
 
@@ -181,14 +227,23 @@ struct CentimeterStepper: View {
     let title: String
     @Binding var value: Double
     let range: ClosedRange<Double>
+    /// What one press of − or + adds, in metres
+    var step: Double = 0.05
     @State private var text = ""
     @FocusState private var focused: Bool
+
+    init(title: String, value: Binding<Double>, range: ClosedRange<Double>, step: Double = 0.05) {
+        self.title = title
+        _value = value
+        self.range = range
+        self.step = step
+    }
 
     var body: some View {
         HStack {
             Text(title).lineLimit(2)
             Spacer(minLength: 6)
-            Button { set(value - 0.05) } label: { Image(systemName: "minus") }.buttonStyle(.bordered).buttonBorderShape(.circle)
+            Button { set(value - step) } label: { Image(systemName: "minus") }.buttonStyle(.bordered).buttonBorderShape(.circle)
             TextField("0", text: $text)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
@@ -197,7 +252,7 @@ struct CentimeterStepper: View {
                 .onSubmit { commit() }
                 .onChange(of: focused) { _, f in if !f { commit() } }
             Text(tr("cm", "سم")).font(.caption).foregroundStyle(.secondary)
-            Button { set(value + 0.05) } label: { Image(systemName: "plus") }.buttonStyle(.bordered).buttonBorderShape(.circle)
+            Button { set(value + step) } label: { Image(systemName: "plus") }.buttonStyle(.bordered).buttonBorderShape(.circle)
         }
         .onAppear { text = Units.cm(value) }
         .onChange(of: value) { _, v in if !focused { text = Units.cm(v) } }

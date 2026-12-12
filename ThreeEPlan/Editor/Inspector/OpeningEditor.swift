@@ -7,17 +7,80 @@ struct OpeningEditor: View {
     let isNew: Bool
     var onSave: (FloorPlanData.Opening) -> Void
     var onDelete: () -> Void
+    /// Gives this window's transparency and what is above and below it to every window
+    var onApplyGlass: ((FloorPlanData.Opening) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
     @State private var confirmDelete = false
+    @State private var glassApplied = false
 
     init(plan: FloorPlanData, opening: FloorPlanData.Opening, isNew: Bool,
-         onSave: @escaping (FloorPlanData.Opening) -> Void, onDelete: @escaping () -> Void) {
+         onSave: @escaping (FloorPlanData.Opening) -> Void, onDelete: @escaping () -> Void,
+         onApplyGlass: ((FloorPlanData.Opening) -> Void)? = nil) {
         self.plan = plan
         _opening = State(initialValue: opening)
         self.isNew = isNew
         self.onSave = onSave
         self.onDelete = onDelete
+        self.onApplyGlass = onApplyGlass
+    }
+
+    // MARK: - Glass and masonry
+
+    private var transparency: Binding<Double> {
+        Binding(get: { 1 - opening.glassOpacity }, set: { opening.opacity = 1 - $0 })
+    }
+
+    private var above: Binding<OpeningFill> {
+        Binding(get: { opening.fillAbove }, set: { opening.above = $0 == .wall ? nil : $0 })
+    }
+
+    private var below: Binding<OpeningFill> {
+        Binding(get: { opening.fillBelow }, set: { opening.below = $0 == .wall ? nil : $0 })
+    }
+
+    /// How see-through the window is, and what closes the wall above and below it
+    private var glassSection: some View {
+        let isWindow = opening.kind == .window
+        let windows = plan.openings.filter { $0.kind == .window }.count
+        return Section {
+            if isWindow {
+                VStack(alignment: .leading, spacing: 4) {
+                    LabeledContent(tr("Transparency", "الشفافية"), value: "\(Int((transparency.wrappedValue * 100).rounded()))%")
+                    Slider(value: transparency, in: 0...0.95)
+                }
+            }
+            fillPicker(isWindow ? tr("Above the window", "فوق الشباك") : tr("Above it", "فوقه"), above)
+            if isWindow {
+                fillPicker(tr("Below the window", "تحت الشباك"), below)
+                if windows > 1, let onApplyGlass {
+                    Button {
+                        onApplyGlass(opening)
+                        glassApplied = true
+                    } label: {
+                        Label(glassApplied ? tr("Applied to every window", "تم التطبيق على كل الشبابيك")
+                              : tr("Apply to all \(windows) windows", "تطبيق على كل الشبابيك (\(windows))"),
+                              systemImage: glassApplied ? "checkmark.circle.fill" : "square.on.square")
+                    }
+                }
+            }
+        } header: {
+            Text(isWindow ? tr("Glass and masonry in 3D", "الزجاج والمباني في 3D") : tr("Masonry in 3D", "المباني في 3D"))
+        } footer: {
+            Text(tr("Masonry continues the wall, glass is a fixed pane, nothing leaves it open.",
+                    "«مباني» تكمل الحائط، و«زجاج» لوح ثابت، و«بدون» تتركه مفتوحًا."))
+        }
+    }
+
+    private func fillPicker(_ title: String, _ value: Binding<OpeningFill>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+            Picker(title, selection: value) {
+                ForEach(OpeningFill.allCases) { fill in Text(fill.title).tag(fill) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+        }
     }
 
     private var wall: FloorPlanData.Wall? { plan.wall(opening.wallId) }
@@ -124,6 +187,8 @@ struct OpeningEditor: View {
                         numberRow("Sill height", value: mm(\.sillHeight))
                     }
                 }
+
+                glassSection
 
                 if let wall {
                     Section {
