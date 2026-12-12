@@ -18,7 +18,7 @@
   - `Web site` (`web.yml`) builds the core to WebAssembly and publishes https://3egy.github.io/3Eplan/ from `phase-3/web`.
 - Local web: copy the built core with `git show origin/gh-pages:core.bin > web/site/public/core.bin`, then `cd web/site && npm ci && npm run dev -- --port 5199`. Check with `npm run check`.
 - **Every build handed to the owner must change something visible.**
-  - Bump `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `project.yml`. The next one is 0.27.0 build 29.
+  - Bump `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `project.yml`. The next one is 0.28.0 build 30.
   - Look at the simulator pictures yourself.
   - Deliver `3Eplan-<version>-<build>-unsigned.ipa`. The owner installs it with Sideloadly.
   - Say plainly what was not tested on a real device.
