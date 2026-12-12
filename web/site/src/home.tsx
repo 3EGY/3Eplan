@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals'
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { call, callBytes } from './core'
+import { call } from './core'
 import { area, dateText, isArabic, L, setLanguage, tr } from './i18n'
 import { pickDrawing, pickProjectFile, removeProject, shareProjectFile } from './importing'
 import type { Project } from './model'
@@ -9,13 +9,14 @@ import { Onboarding } from './onboarding'
 import { RoomSheet } from './rooms'
 import { SettingsSheet } from './settings'
 import { addProject, drawings, go, projects, refresh, route, session } from './state'
+import type { LitModel } from './litturn'
 import * as store from './store'
 import { confirmDelete, Empty, Icon, IconButton, message, NavBar, openMenu, openSheet, Section, Sheet } from './ui'
 
 /** Pictures of the projects' models and of the drawings */
 export const thumbs = signal<Record<string, string>>({})
-/** The latest project's model, shown turning */
-const latestModel = signal<{ id: string; at: string; glb: Uint8Array } | null>(null)
+/** The latest project's model, lit, shown turning */
+const latestModel = signal<LitModel | null>(null)
 let making = false
 /** Something changed while pictures were being made */
 let again = false
@@ -27,9 +28,18 @@ async function makeThumbs(list: Project[]) {
   try {
     const first = list[0]
     const m = latestModel.value
-    if (first?.plan.walls.length && !session.value && !route.value[0] && !(m?.id === first.id && m.at === first.updatedAt)) {
-      call('project.open', { project: first })
-      latestModel.value = { id: first.id, at: first.updatedAt, glb: callBytes('export.glb:view') }
+    if (first?.plan.walls.length && !session.value && !route.value[0] && !(m?.id === first.id && m.at === first.updatedAt && m.done)) {
+      const lit = await import('./litturn')
+      const saved = await lit.kept(first)
+      if (saved) latestModel.value = saved
+      else {
+        try {
+          await lit.bake(first, (x) => { latestModel.value = x }, () => !!route.value[0] || !!session.value)
+        } catch (e) {
+          console.warn('lit model', e)
+          if (!route.value[0] && !session.value) latestModel.value = lit.unlit(first)
+        }
+      }
     }
     for (const p of list) {
       if (route.value[0]) return
@@ -171,24 +181,39 @@ function Thumb({ id, big, icon = 'cube' }: { id: string; big?: boolean; icon?: s
 function Latest({ p }: { p: Project }) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [live, setLive] = useState(false)
-  const model = latestModel.value
-  const glb = model?.id === p.id ? model.glb : null
+  const model = latestModel.value?.id === p.id ? latestModel.value : null
+  const glb = model?.glb ?? null
+  const lit = useRef<import('./litturn').LitTurntable | null>(null)
   const open = () => go(`/p/${p.id}`)
   useEffect(() => {
     if (!glb || !canvas.current) return
     const el = canvas.current
     let stop: (() => void) | null = null, gone = false
-    void import('./view3d').then((m) => m.turntable(el, glb)).then((end) => {
+    const shown = (end: () => void) => {
       if (gone) return end()
       stop = end
       setLive(true)
-    }).catch((e) => console.warn('turning model', e))
+    }
+    if (model?.lux) {
+      // Lit by its lamps: the light so far is shown, then more of it as it is worked out
+      void import('./litturn').then(async (m) => {
+        if (gone) return
+        const t = new m.LitTurntable(el, p)
+        lit.current = t
+        await t.show(latestModel.peek()!)
+        shown(() => t.stop())
+      }).catch((e) => console.warn('lit model', e))
+    } else {
+      void import('./view3d').then((m) => m.turntable(el, glb)).then(shown).catch((e) => console.warn('turning model', e))
+    }
     return () => {
       gone = true
+      lit.current = null
       stop?.()
       setLive(false)
     }
   }, [glb])
+  useEffect(() => { if (model?.lux) void lit.current?.show(model) }, [model])
   const down = useRef<{ x: number; y: number } | null>(null)
   return (
     <div class="latest">

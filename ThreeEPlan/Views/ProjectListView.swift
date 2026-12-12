@@ -576,12 +576,21 @@ struct ProjectListView: View {
             Section {
                 Button { path.append(latest.id) } label: {
                     VStack(alignment: .leading, spacing: 10) {
-                        TurntableView(plan: latest.plan)
-                            .frame(height: 200)
-                            .frame(maxWidth: .infinity)
-                            .background(
-                                LinearGradient(colors: [Color.blue.opacity(0.14), Color.blue.opacity(0.03)], startPoint: .top, endPoint: .bottom),
-                                in: RoundedRectangle(cornerRadius: 14))
+                        Group {
+                            if latest.plan.walls.isEmpty {
+                                TurntableView(plan: latest.plan)
+                            } else {
+                                // Lit by its lamps, at noon with the daylight at 5%
+                                LitTurntableView(project: latest, folder: store.directory(for: latest.id))
+                                    .id(latest.id)
+                            }
+                        }
+                        .frame(height: 200)
+                        .frame(maxWidth: .infinity)
+                        .background(
+                            LinearGradient(colors: [Color.blue.opacity(0.14), Color.blue.opacity(0.03)], startPoint: .top, endPoint: .bottom),
+                            in: RoundedRectangle(cornerRadius: 14))
+                        .clipShape(RoundedRectangle(cornerRadius: 14))
                         HStack {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(latest.name).font(.headline).foregroundStyle(.primary)

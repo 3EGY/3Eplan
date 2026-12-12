@@ -122,7 +122,7 @@ jobs:
           APP=$(ls -d build-tests/Build/Products/Debug-iphonesimulator/*.app | head -1)
           xcrun simctl install "$UDID" "$APP"
           mkdir -p shots
-          for S in export exportviewer lightin lightlinks lightfrom linkcard; do
+          for S in home export exportviewer lightin lightlinks lightfrom linkcard; do
             xcrun simctl launch --terminate-running-process "$UDID" com.essam.3E.plan -demo $S -AppleLanguages "(ar)" -AppleLocale ar
             if [ "$S" = exportviewer ]; then sleep 120; else sleep 45; fi
             xcrun simctl io "$UDID" screenshot "shots/$S.png"
